@@ -57,6 +57,13 @@ export function useScrollBars({ scroller, header, dock, pinned = false }: Bars) 
       if (dock) {
         dock.style.transform = dockVisual > 0.2 ? `translate3d(0,${dockVisual.toFixed(2)}px,0)` : "";
         dock.classList.toggle("is-away", T > 0 && dockVisual >= T - 0.5);
+        // 1.6.70 (Oscar, traído de Faro): los flotantes del rincón (Vista y Subir) viven
+        // SINCRONIZADOS con el escritorio: la misma zancada que lo baja se publica como
+        // --bz-dock-drop en el mismo cuadro, y ambos botones la restan de su fondo —
+        // cuando el escritorio se va, bajan a su esquina; cuando vuelve, suben con él.
+        // Un escritorio display:none (dividido/teclado) mide 0: publica 0 y los botones
+        // quedan en su sitio de siempre.
+        document.documentElement.style.setProperty("--bz-dock-drop", `${(dock.offsetHeight > 0 ? dockVisual : 0).toFixed(2)}px`);
       }
       if (Math.abs(headerTarget - headerVisual) > 0.2 || Math.abs(dockTarget - dockVisual) > 0.2) {
         raf = requestAnimationFrame(step);
@@ -97,6 +104,7 @@ export function useScrollBars({ scroller, header, dock, pinned = false }: Bars) 
       header?.classList.remove("is-away");
       dock?.style.removeProperty("transform");
       dock?.classList.remove("is-away");
+      if (dock) document.documentElement.style.removeProperty("--bz-dock-drop");
     };
   }, [scroller, header, dock, pinned]);
 }

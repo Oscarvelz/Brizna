@@ -1301,7 +1301,7 @@ function PhoneViewButton({
     </i>
   );
   return (
-    <div ref={box} className="fixed bottom-[calc(5.875rem+var(--bz-chin))] left-3 z-40 print:hidden" data-no-swipe>
+    <div ref={box} className="fixed bottom-[calc(5.875rem+var(--bz-chin)-var(--bz-dock-drop,0px))] left-3 z-40 print:hidden" data-no-swipe>
       {(
         <div role="menu" aria-label={tx("Vista", "View")} className={cn("bz-phone-view-menu absolute bottom-[calc(100%+8px)] left-0 grid w-64 gap-2.5 rounded-[20px] border border-border bg-surface p-3 shadow-[0_20px_50px_rgb(0_0_0/0.3)]", open && "is-open")} inert={!open} aria-hidden={!open}>
           <p className="text-[0.68rem] font-bold tracking-[0.08em] text-muted uppercase">{tx("Vista", "View")}</p>
@@ -1330,7 +1330,7 @@ function PhoneViewButton({
           (split || floatOn) && "bg-sun text-primary",
         )}
       >
-        {floatOn && !split ? <PictureInPicture2 className="size-[18px]" /> : <Rows2 className="size-[18px]" />}
+        {floatOn && !split ? <PictureInPicture2 className="size-[16.2px]" /> : <Rows2 className="size-[16.2px]" />}
       </button>
     </div>
   );

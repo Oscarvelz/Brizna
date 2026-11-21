@@ -165,7 +165,7 @@ function Home() {
         </span>
       }
     >
-      <ScrollTop aboveFab />
+      <ScrollTop />
       <HoyLayout
         head={
           <>

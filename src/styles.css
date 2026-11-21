@@ -1925,12 +1925,15 @@ html.theme-dark .bz-daynight, html.theme-amoled .bz-daynight {
 @media (prefers-reduced-motion: reduce) { .bz-daynight, .bz-daynight > svg { transition: none; } }
 
 /* 1.4.68 (Oscar): the floating round buttons (View on the left, Subir on the right) are one twin:
-   36px circle, 1px border + 1px ring, 18px icon at stroke 2, translucent surface, muted icon, card shadow. */
-.bz-roundfab { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 9999px;
+   36px circle, 1px border + 1px ring, 18px icon at stroke 2, translucent surface, muted icon, card shadow.
+   1.6.70 (Oscar, traído de Faro): la pareja vive junta en el rincón izquierdo y se mueve
+   sincronizada con el escritorio (su fondo resta --bz-dock-drop), y AMBOS bajan un 10%:
+   32.4px el círculo, 16.2px el icono — esta clase es la única medida, así ninguno se queda atrás. */
+.bz-roundfab { display: grid; place-items: center; width: 2.025rem; height: 2.025rem; border-radius: 9999px;
   border: 1px solid var(--color-border); background: color-mix(in srgb, var(--color-surface) 90%, transparent);
   color: var(--color-muted); box-shadow: var(--shadow-card), 0 0 0 1px var(--color-border); }
 .bz-roundfab.bg-sun { background: var(--color-sun); color: var(--color-primary); }
-.bz-roundfab > svg { width: 18px; height: 18px; stroke-width: 2; }
+.bz-roundfab > svg { width: 16.2px; height: 16.2px; stroke-width: 2; }
 
 /* 1.4.67 (Oscar): Inventario de clientes tiles get a fine hairline in their own tone, a little deeper
    than the fill (never grey, never thick). Night: a touch stronger so it reads over the dark fill. */
