@@ -413,9 +413,14 @@ function Home() {
       ) : null}
       />
 
+      {/* 1.6.72 (Oscar): el + también resta --bz-dock-drop — la columna derecha baja
+          entera con el escritorio, así Subir queda siempre ARRIBA del +, nunca encima
+          (la 1.6.71 bajó Subir solo y lo montó sobre el +). La misma resta vive en los
+          demás botones de esta familia: Clientes, Fichero, Nota nueva y la pastilla
+          de deshacer de Agenda. */}
       <Link
         to="/nuevo"
-        className="alive-fab fixed right-4 bottom-[calc(5.25rem+var(--bz-chin))] z-20 grid size-14 place-items-center rounded-full bg-primary text-primary-fg shadow-card md:hidden"
+        className="alive-fab fixed right-4 bottom-[calc(5.25rem+var(--bz-chin)-var(--bz-dock-drop,0px))] z-20 grid size-14 place-items-center rounded-full bg-primary text-primary-fg shadow-card md:hidden"
         aria-label={tx("Añadir cliente", "Add client")}
       >
         <Plus className="size-6" />

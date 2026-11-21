@@ -817,7 +817,7 @@ function AgendaPage() {
 
       <ScrollTop lift={undoPast + undoFuture > 0} />
       {undoPast + undoFuture > 0 ? (
-        <div className="fixed right-2 bottom-24 z-30 flex items-center rounded-full bg-surface/90 px-0.5 shadow-card ring-1 ring-border">
+        <div className="fixed right-2 bottom-[calc(6rem-var(--bz-dock-drop,0px))] z-30 flex items-center rounded-full bg-surface/90 px-0.5 shadow-card ring-1 ring-border">
           <UndoBar compact />
         </div>
       ) : null}

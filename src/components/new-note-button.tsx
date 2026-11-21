@@ -37,7 +37,7 @@ export function NewNoteButton({
       onClick={onPress}
       className={
         floating
-          ? "fixed right-4 bottom-[calc(5.25rem+var(--bz-chin))] z-20 grid size-14 place-items-center rounded-full bg-primary text-primary-fg shadow-card md:bottom-6"
+          ? "fixed right-4 bottom-[calc(5.25rem+var(--bz-chin)-var(--bz-dock-drop,0px))] z-20 grid size-14 place-items-center rounded-full bg-primary text-primary-fg shadow-card md:bottom-6"
           : cn("bz-nb-new", drafting && "is-on")
       }
       aria-label={floating ? label : undefined}
