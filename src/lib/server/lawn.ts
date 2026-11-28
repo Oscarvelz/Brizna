@@ -410,6 +410,7 @@ function mapClient(row: ClientDb, today = todayISO(), risk: number | RiskOpts = 
     seasonEvery: row.season_every == null ? null : Number(row.season_every) || null,
     daysSincePay: profile.daysSincePay,
     lastPaidDate: lastPaid,
+    unpaidJobs: intId(row.unpaid_jobs),
     unpaidSince,
     agingFromEntry,
     payTier: profile.payTier,
@@ -979,6 +980,14 @@ export async function ensureScheduleForUserInner(userId: string): Promise<void> 
           : md >= seasonStart || md <= seasonEnd;
       };
       const seasonal: string[] = [];
+      // Las fechas de la pasada por frecuencia que caen dentro de la ventana
+      // se descartan abajo (planned se queda con outside + seasonal): sus
+      // asientos en `assigned` se liberan antes de colocar las de temporada,
+      // o la misma fecha de temporada se empuja un día por una colisión
+      // consigo misma (visto con el libro falso del Asesor: el corte de
+      // diciembre de un cliente de temporada caía el domingo 6 en vez del
+      // sábado 5).
+      for (const d of planned) if (inWindow(d)) assigned.delete(d);
       for (const d of seasonCuts({
         seasonStart,
         seasonEnd,
@@ -3224,13 +3233,12 @@ export const listJobs = createServerFn({ method: "GET" })
     return jobs;
   });
 
-export const listBalances = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .handler(async ({ context }) => {
+/* Paso 2 del Asesor (2026-11-27): el cuerpo de listBalances, compartido
+ * con la lectura única (getLectura). El cuerpo conserva su forma original. */
+async function computeBalancesBook(sql: Awaited<ReturnType<typeof getSql>>, userId: string) {
     const today = todayISO();
-    const list = await loadClients(context.userId, today, "owing");
+    const list = await loadClients(userId, today, "owing");
     const sorted = sortClients(list, "balance_desc");
-    const sql = await getSql();
     const { year, month } = monthParts(today);
     const monthStart = `${year}-${String(month).padStart(2, "0")}-01`;
     const monthEnd = lastDayOfMonthISO(year, month);
@@ -3280,7 +3288,7 @@ export const listBalances = createServerFn({ method: "GET" })
            where user_id = $1 and status = 'done' and scheduled_date >= $2::date and scheduled_date <= $3::date) as cuts_month,
          (select count(*) from jobs
            where user_id = $1 and status = 'done' and scheduled_date >= $6::date and scheduled_date <= $7::date) as cuts_year`,
-      [context.userId, monthStart, monthEnd, weekStart, weekEnd, yearStart, yearEnd],
+      [userId, monthStart, monthEnd, weekStart, weekEnd, yearStart, yearEnd],
     );
     const payments = await sql.query<{
       id: number;
@@ -3299,7 +3307,7 @@ export const listBalances = createServerFn({ method: "GET" })
         where p.user_id = $1 and p.paid_at >= $2::date and p.paid_at < ($3::date + interval '1 day')
         order by p.paid_at desc, p.id desc
         limit 2500`,
-      [context.userId, yearStart, yearEnd],
+      [userId, yearStart, yearEnd],
     );
     const doneRows = await sql.query<JobDb>(
       `select j.id, j.client_id, c.name as client_name, c.phone as client_phone,
@@ -3312,7 +3320,7 @@ export const listBalances = createServerFn({ method: "GET" })
           and j.scheduled_date >= $2::date and j.scheduled_date <= $3::date
         order by j.scheduled_date desc, c.name asc
         limit 400`,
-      [context.userId, weekStart, weekEnd],
+      [userId, weekStart, weekEnd],
     );
     // month window might start before week; fetch month separately if needed
     const monthDoneRows = await sql.query<JobDb>(
@@ -3326,7 +3334,7 @@ export const listBalances = createServerFn({ method: "GET" })
           and j.scheduled_date >= $2::date and j.scheduled_date <= $3::date
         order by j.scheduled_date desc, c.name asc
         limit 800`,
-      [context.userId, monthStart, monthEnd],
+      [userId, monthStart, monthEnd],
     );
     const yearDoneRows = await sql.query<JobDb>(
       `select j.id, j.client_id, c.name as client_name, c.phone as client_phone,
@@ -3339,7 +3347,7 @@ export const listBalances = createServerFn({ method: "GET" })
           and j.scheduled_date >= $2::date and j.scheduled_date <= $3::date
         order by j.scheduled_date desc, c.name asc
         limit 2500`,
-      [context.userId, yearStart, yearEnd],
+      [userId, yearStart, yearEnd],
     );
     const weekDoneRows = doneRows;
     const t = totals[0];
@@ -3380,6 +3388,15 @@ export const listBalances = createServerFn({ method: "GET" })
       doneMonth: monthDoneRows.map((r) => mapJob(r, today)),
       doneYear: yearDoneRows.map((r) => mapJob(r, today)),
     };
+}
+
+export type BalancesBook = Awaited<ReturnType<typeof computeBalancesBook>>;
+
+export const listBalances = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    const sql = await getSql();
+    return computeBalancesBook(sql, context.userId);
   });
 
 export const getSettings = createServerFn({ method: "GET" })
@@ -4497,10 +4514,9 @@ function monthLabel(year: number, month: number): string {
   return `${names[month - 1] ?? month} ${String(year).slice(2)}`;
 }
 
-export const getFinanceStats = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<FinanceStats> => {
-    const sql = await getSql();
+/* Paso 2 del Asesor (2026-11-27): el cuerpo de getFinanceStats, compartido
+ * con la lectura única (getLectura). El cuerpo conserva su forma original. */
+async function computeFinanceStats(sql: Awaited<ReturnType<typeof getSql>>, userId: string): Promise<FinanceStats> {
     const today = todayISO();
     const weekStart = startOfWeekISO(today);
     const { year, month } = monthParts(today);
@@ -4544,7 +4560,7 @@ export const getFinanceStats = createServerFn({ method: "GET" })
            (select coalesce(sum(amount),0) from jobs
              where user_id = $1 and status = 'done' and kind = 'one_time'
                and scheduled_date >= $2::date and scheduled_date <= $3::date) as once_amount`,
-        [context.userId, start, end],
+        [userId, start, end],
       );
       weekSeries.push({
         key: start,
@@ -4600,7 +4616,7 @@ export const getFinanceStats = createServerFn({ method: "GET" })
            (select coalesce(sum(amount),0) from jobs
              where user_id = $1 and status = 'done' and kind = 'one_time'
                and scheduled_date >= $2::date and scheduled_date <= $3::date) as once_amount`,
-        [context.userId, from, to],
+        [userId, from, to],
       );
       monthSeries.push({
         key: from,
@@ -4656,12 +4672,12 @@ export const getFinanceStats = createServerFn({ method: "GET" })
            (select coalesce(sum(amount),0) from jobs
              where user_id = $1 and status = 'done' and kind = 'one_time'
                and scheduled_date >= $2::date and scheduled_date <= $3::date) as once_amount`,
-        [context.userId, from, to],
+        [userId, from, to],
       );
       const workRows = await sql.query<{ clock_in: string | null; clock_out: string | null }>(
         `select clock_in, clock_out from work_days
           where user_id = $1 and confirmed = true and work_date >= $2::date and work_date <= $3::date`,
-        [context.userId, from, to],
+        [userId, from, to],
       );
       yearSeries.push({
         minutes: workRows.reduce((t, r) => t + minutesBetween(r.clock_in, r.clock_out), 0),
@@ -4691,7 +4707,7 @@ export const getFinanceStats = createServerFn({ method: "GET" })
            (select count(*) from clients
              where user_id = $1 and deactivated_at >= $2::date
                and deactivated_at < ($3::date + interval '1 day')) as bajas`,
-        [context.userId, from, to],
+        [userId, from, to],
       );
       clientFlow.push({
         key: from,
@@ -4704,7 +4720,7 @@ export const getFinanceStats = createServerFn({ method: "GET" })
     const jobs = await sql.query<{ scheduled_date: unknown; status: string }>(
       `select scheduled_date, status from jobs
         where user_id = $1 and scheduled_date >= $2::date and scheduled_date <= $3::date`,
-      [context.userId, weekStart, endOfWeekISO(today)],
+      [userId, weekStart, endOfWeekISO(today)],
     );
     const weekEffort: DayEffort[] = [];
     for (let i = 0; i < 7; i += 1) {
@@ -4724,7 +4740,7 @@ export const getFinanceStats = createServerFn({ method: "GET" })
       // Ola 5 (BZ-15): unpaid_since viaja para que el atraso no tenga amnesia de calendario.
       `select pay_due_day, balance, ${UNPAID_SINCE_SQL} as unpaid_since from clients c
         where user_id = $1 and is_active = true and blacklisted = false and balance > 0`,
-      [context.userId],
+      [userId],
     );
     const latePayers = owing.filter((c) =>
       isPaymentLate(c.pay_due_day, today, money(c.balance), c.unpaid_since ? asIsoDate(c.unpaid_since) : null),
@@ -4750,7 +4766,7 @@ export const getFinanceStats = createServerFn({ method: "GET" })
         group by 1
         order by count(*) desc
         limit 8`,
-      [context.userId, addDaysISO(today, -90)],
+      [userId, addDaysISO(today, -90)],
     );
 
     // Median of the same last 4 weeks the average uses (the hint says "those weeks").
@@ -4768,7 +4784,7 @@ export const getFinanceStats = createServerFn({ method: "GET" })
       `select coalesce(avg(amount),0) as avg_ticket, count(*) as n
          from jobs
         where user_id = $1 and status = 'done' and scheduled_date >= $2::date and scheduled_date <= $3::date`,
-      [context.userId, yearStart, today],
+      [userId, yearStart, today],
     );
     const tipRows = await sql.query<{ tips_year: unknown; tips_month: unknown }>(
       `select
@@ -4776,7 +4792,7 @@ export const getFinanceStats = createServerFn({ method: "GET" })
          coalesce(sum(tip) filter (where paid_at >= $3::date),0) as tips_month
        from payments
        where user_id = $1 and paid_at >= $2::date and paid_at < ($4::date + interval '1 day')`,
-      [context.userId, yearStart, monthStart, today],
+      [userId, yearStart, monthStart, today],
     );
     const lifeRows = await sql.query<{ collected: unknown; cuts: unknown; jobs: unknown }>(
       `select
@@ -4786,9 +4802,9 @@ export const getFinanceStats = createServerFn({ method: "GET" })
            where user_id = $1 and status = 'done' and kind = 'cut') as cuts,
          (select count(*) from jobs
            where user_id = $1 and status = 'done') as jobs`,
-      [context.userId],
+      [userId],
     );
-    const owingClients = await loadClients(context.userId, today, "owing");
+    const owingClients = await loadClients(userId, today, "owing");
     const waitPeople = owingClients.filter((c) => c.payTier === "espera").length;
     const seriousPeople = owingClients.filter((c) => c.payTier === "serio").length;
 
@@ -4817,8 +4833,15 @@ export const getFinanceStats = createServerFn({ method: "GET" })
       lifetimeCollected: money(lifeRows[0]?.collected),
       lifetimeCuts: intId(lifeRows[0]?.cuts),
       lifetimeJobs: intId(lifeRows[0]?.jobs),
-      ...(await workFigures(context.userId, today)),
+      ...(await workFigures(userId, today)),
     };
+}
+
+export const getFinanceStats = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<FinanceStats> => {
+    const sql = await getSql();
+    return computeFinanceStats(sql, context.userId);
   });
 
 export const rescheduleJob = createServerFn({ method: "POST" })
@@ -7801,17 +7824,15 @@ export type AdvisorReading = {
   groups: { key: AdvisorGroupKey; count: number; money: number; people: AdvisorPerson[] }[];
 };
 
-export const getAdvisor = createServerFn({ method: "GET" })
-  .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<AdvisorReading> => {
-    const sql = await getSql();
-    const uid = context.userId;
-    const today = todayISO();
+/* Paso 2 del Asesor (2026-11-27): la recolección de datos del Asesor vive aquí,
+ * una sola vez, y la consumen tanto getAdvisor (el juicio: pilares, grupos y
+ * acciones) como la lectura única (getLectura). Antes estas diez consultas y
+ * sus derivadas vivían dentro del handler de getAdvisor: era la tercera
+ * lectura de dinero de la casa. El cuerpo conserva la indentación original. */
+async function computeAdvisorData(sql: Awaited<ReturnType<typeof getSql>>, uid: string, today: string) {
     const from12 = addDaysISO(today, -364);
     const from90 = addDaysISO(today, -89);
     const to28 = addDaysISO(today, 27);
-    const r2 = (n: number) => Math.round(n * 100) / 100;
-    const clamp01 = (n: number) => Math.max(0, Math.min(1, Number.isFinite(n) ? n : 0));
     const median = (xs: number[]) => {
       const s = xs.filter((x) => x > 0).sort((a, b) => a - b);
       if (!s.length) return 0;
@@ -7959,6 +7980,32 @@ export const getAdvisor = createServerFn({ method: "GET" })
       bookedBy.set(id, (bookedBy.get(id) ?? 0) + 1);
       bookedDays.add(asIsoDate(row.d));
     }
+
+    return { clients, statRows, stat, paid90, done90, avgCut, monthRows, loadRows, business, dayRows, soonRows, offRows, prefs, visitsOf, bucketOf, typicalBy, typicalAll, typicalFor, minutesOf, bookedBy, bookedDays, thisMonthKey };
+}
+
+export type AdvisorData = Awaited<ReturnType<typeof computeAdvisorData>>;
+
+export const getAdvisor = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<AdvisorReading> => {
+    const sql = await getSql();
+    const uid = context.userId;
+    const today = todayISO();
+    const from12 = addDaysISO(today, -364);
+    const from90 = addDaysISO(today, -89);
+    const to28 = addDaysISO(today, 27);
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const clamp01 = (n: number) => Math.max(0, Math.min(1, Number.isFinite(n) ? n : 0));
+    const median = (xs: number[]) => {
+      const s = xs.filter((x) => x > 0).sort((a, b) => a - b);
+      if (!s.length) return 0;
+      const m = Math.floor(s.length / 2);
+      return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+    };
+
+    const { clients, statRows, stat, paid90, done90, avgCut, monthRows, loadRows, business, dayRows, offRows, prefs, visitsOf, typicalBy, typicalAll, typicalFor, minutesOf, bookedBy, bookedDays, thisMonthKey } =
+      await computeAdvisorData(sql, uid, today);
 
     const people: AdvisorPerson[] = [];
     const lostIds = new Set<number>();
@@ -8325,6 +8372,236 @@ export const getAdvisor = createServerFn({ method: "GET" })
       actions,
       pillars,
       groups: groupList,
+    };
+  });
+
+/* ------------------------------------------------------------------ la lectura única (Paso 2 del Asesor, 2026-11-27)
+   Un solo objeto de lectura del libro: los clientes de CLIENT_SELECT, las
+   cifras de Estudio, los totales de Cobros y los datos del Asesor salen de
+   las mismas funciones compartidas, así que ninguna pantalla puede diferir
+   de otra. Cada cifra titular lleva su evidencia: valor, conteo, base y
+   exclusiones nombradas. Responder nunca escribe: esta lectura solo lee. */
+
+export type CifraEvidencia = {
+  valor: number;
+  /** Cuántos registros componen la cifra. */
+  conteo: number;
+  /** La base, en palabras de la casa: quién entra en la cuenta. La
+   *  evidencia habla el idioma de la app: los dos, desde la fuente. */
+  base: { es: string; en: string };
+  /** Lo que quedó fuera, nombrado y con su cifra. */
+  exclusiones: { nombre: { es: string; en: string }; valor: number }[];
+};
+
+export type ClienteLectura = {
+  id: number;
+  hechos12: number;
+  valor12: number;
+  primerHecho: string | null;
+  movidos90: number;
+  hechos90: number;
+  /** Visitas al mes según su ritmo (la misma cuenta del Asesor). */
+  visitasMes: number;
+  /** Minutos medianos por visita; solo con 3 o más visitas medidas. */
+  minutos: number | null;
+  /** Valor de un mes normal: visitas al mes por precio. Nunca deuda ni ingreso. */
+  mensual: number;
+  /** Trabajos pendientes en los próximos 14 días. */
+  agendados14: number;
+};
+
+export type Lectura = {
+  hoy: string;
+  negocio: string;
+  clientes: ClientRow[];
+  cifras: FinanceStats;
+  totales: BalancesBook["totals"];
+  porCliente: ClienteLectura[];
+  pagado90: number;
+  hecho90: number;
+  precioMedio: number;
+  precioTipico: number;
+  meses: { ym: string; valor: number }[];
+  cargaSemanal: { dow: number; n: number }[];
+  /** Hay metas semanales puestas (la misma regla del Asesor: algún día de trabajo con meta mayor que cero). */
+  metasPuestas: boolean;
+  /** Lo de hoy: trabajos pendientes de hoy y lo ya hecho hoy, sin mezclar. */
+  deHoy: {
+    pendientes: { clienteId: number; nombre: string; monto: number; clase: string }[];
+    hecho: number;
+    hechoConteo: number;
+  };
+  /** Los pagos del año (la misma lista de Cobros), para nombrar fechas y clases. */
+  pagos: { clienteId: number; nombre: string; monto: number; clase: string; fecha: string; propina: number }[];
+  /** El trabajo hecho de la semana y del mes, separado por clase: un trabajo único no es un corte. */
+  hechosDetalle: {
+    semana: { cortes: number; unicos: number; extras: number };
+    mes: { cortes: number; unicos: number; extras: number };
+    /** Cuántos trabajos se hicieron la semana pasada (su conteo, para no dejar la cifra sola). */
+    pasadaTrabajos: number;
+    /** Los trabajos únicos del mes, con nombre y monto: preguntados por su clase, se nombran. */
+    unicosMes: { nombre: string; monto: number; fecha: string }[];
+  };
+  evidencia: {
+    deudaViva: CifraEvidencia;
+    cobradoSemana: CifraEvidencia;
+    cobradoMes: CifraEvidencia;
+    hechoSemana: CifraEvidencia;
+    hechoMes: CifraEvidencia;
+  };
+};
+
+export const getLectura = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<Lectura> => {
+    const sql = await getSql();
+    const uid = context.userId;
+    const today = todayISO();
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+
+    const data = await computeAdvisorData(sql, uid, today);
+    const cifras = await computeFinanceStats(sql, uid);
+    const book = await computeBalancesBook(sql, uid);
+
+    const weekStart = startOfWeekISO(today);
+    const { year, month } = monthParts(today);
+    const monthStart = `${year}-${String(month).padStart(2, "0")}-01`;
+    const counts = await sql.query<{
+      pagos_semana_n: unknown; pagos_mes_n: unknown; hechos_semana_n: unknown; hechos_mes_n: unknown; hechos_pasada_n: unknown;
+    }>(
+      `select
+         (select count(*) from payments where user_id = $1 and kind in ('paid','prepaid')
+            and paid_at >= $2::date and paid_at < ($3::date + interval '1 day')) as pagos_semana_n,
+         (select count(*) from payments where user_id = $1 and kind in ('paid','prepaid')
+            and paid_at >= $4::date and paid_at < ($3::date + interval '1 day')) as pagos_mes_n,
+         (select count(*) from jobs where user_id = $1 and status = 'done'
+            and scheduled_date >= $2::date and scheduled_date <= $3::date) as hechos_semana_n,
+         (select count(*) from jobs where user_id = $1 and status = 'done'
+            and scheduled_date >= $4::date and scheduled_date <= $3::date) as hechos_mes_n,
+         (select count(*) from jobs where user_id = $1 and status = 'done'
+            and scheduled_date >= ($2::date - interval '7 days') and scheduled_date < $2::date) as hechos_pasada_n`,
+      [uid, weekStart, today, monthStart],
+    );
+    const cn = counts[0];
+
+    // La deuda viva, bajo la regla única de la casa; lo demás se declara aparte.
+    const owing = data.clients.filter((c) => c.isActive && !c.blacklisted && c.balance > 0);
+    const lost = data.clients.filter(
+      (c) => !c.isActive && !c.blacklisted && c.deactivatedAt != null && daysBetween(stampDay(c.deactivatedAt), today) <= 120 && c.balance > 0,
+    );
+    const vetoed = data.clients.filter((c) => c.blacklisted && c.balance > 0);
+    const sumBal = (xs: ClientRow[]) => r2(xs.reduce((t, c) => t + c.balance, 0));
+
+    const porCliente: ClienteLectura[] = data.clients.map((c) => {
+      const s = data.stat.get(c.id);
+      return {
+        id: c.id,
+        hechos12: intId(s?.done12),
+        valor12: money(s?.value12),
+        primerHecho: s?.first_done ? asIsoDate(s.first_done) : null,
+        movidos90: intId(s?.moved90) + intId(s?.cancel90),
+        hechos90: intId(s?.done90),
+        visitasMes: data.visitsOf(c),
+        minutos: data.minutesOf(c.id),
+        mensual: r2(data.visitsOf(c) * c.pricePerCut),
+        agendados14: data.bookedBy.get(c.id) ?? 0,
+      };
+    });
+
+    const thisWeek = cifras.weekSeries[cifras.weekSeries.length - 1];
+    const hoyRows = await sql.query<{
+      client_id: unknown; client_name: string; amount: unknown; kind: string; status: string;
+    }>(
+      `select j.client_id, c.name as client_name, j.amount, j.kind, j.status
+         from jobs j
+         join clients c on c.id = j.client_id
+        where j.user_id = $1 and j.scheduled_date = $2::date
+        order by j.sort_order asc, j.id asc`,
+      [uid, today],
+    );
+    const goalsMap = (data.prefs?.weekGoals ?? {}) as Record<string, number>;
+    const excludedDays = new Set<number>((data.prefs?.excludedWeekdays ?? []) as number[]);
+    const metasPuestas = [1, 2, 3, 4, 5, 6].some((d) => !excludedDays.has(d) && Number(goalsMap[String(d)]) > 0);
+    return {
+      hoy: today,
+      negocio: data.business,
+      clientes: data.clients,
+      cifras,
+      totales: book.totals,
+      porCliente,
+      pagado90: data.paid90,
+      hecho90: data.done90,
+      precioMedio: data.avgCut,
+      precioTipico: data.typicalAll,
+      meses: data.monthRows.map((r) => ({ ym: r.ym, valor: money(r.v) })),
+      cargaSemanal: data.loadRows.map((r) => ({ dow: intId(r.dow), n: intId(r.n) })),
+      metasPuestas,
+      deHoy: {
+        pendientes: hoyRows
+          .filter((j) => j.status === "pending")
+          .map((j) => ({ clienteId: intId(j.client_id), nombre: j.client_name, monto: money(j.amount), clase: j.kind })),
+        hecho: r2(hoyRows.filter((j) => j.status === "done").reduce((t, j) => t + money(j.amount), 0)),
+        hechoConteo: hoyRows.filter((j) => j.status === "done").length,
+      },
+      pagos: book.payments.map((p) => ({
+        clienteId: p.clientId,
+        nombre: p.clientName,
+        monto: p.amount,
+        clase: p.kind,
+        fecha: (p.paidAt ?? "").slice(0, 10),
+        propina: p.tip,
+      })),
+      hechosDetalle: {
+        semana: {
+          cortes: book.doneWeek.filter((j) => j.kind === "cut").length,
+          unicos: book.doneWeek.filter((j) => j.kind === "one_time").length,
+          extras: book.doneWeek.filter((j) => j.kind === "extra").length,
+        },
+        mes: {
+          cortes: book.doneMonth.filter((j) => j.kind === "cut").length,
+          unicos: book.doneMonth.filter((j) => j.kind === "one_time").length,
+          extras: book.doneMonth.filter((j) => j.kind === "extra").length,
+        },
+        pasadaTrabajos: intId(cn?.hechos_pasada_n),
+        unicosMes: book.doneMonth
+          .filter((j) => j.kind === "one_time")
+          .map((j) => ({ nombre: j.clientName, monto: money(j.amount), fecha: j.scheduledDate })),
+      },
+      evidencia: {
+        deudaViva: {
+          valor: sumBal(owing),
+          conteo: owing.length,
+          base: { es: "clientes activos, no vetados, con saldo mayor que cero", en: "active clients, not blacklisted, with a balance above zero" },
+          exclusiones: [
+            { nombre: { es: "archivados recientes (su deuda se declara aparte)", en: "recently archived (their debt is declared apart)" }, valor: sumBal(lost) },
+            { nombre: { es: "en lista negra (su saldo vive solo en su ficha)", en: "blacklisted (their balance lives only on their file)" }, valor: sumBal(vetoed) },
+          ],
+        },
+        cobradoSemana: {
+          valor: cifras.thisWeekCollected,
+          conteo: intId(cn?.pagos_semana_n),
+          base: { es: "pagos cobrados o adelantados desde el lunes", en: "payments collected or prepaid since Monday" },
+          exclusiones: [],
+        },
+        cobradoMes: {
+          valor: book.totals.collectedMonth,
+          conteo: intId(cn?.pagos_mes_n),
+          base: { es: "pagos cobrados o adelantados del mes en curso", en: "payments collected or prepaid in the current month" },
+          exclusiones: [],
+        },
+        hechoSemana: {
+          valor: money(thisWeek?.completed),
+          conteo: intId(cn?.hechos_semana_n),
+          base: { es: "trabajos marcados hechos desde el lunes (hecho, no cobrado)", en: "jobs marked done since Monday (done, not collected)" },
+          exclusiones: [],
+        },
+        hechoMes: {
+          valor: book.totals.completedMonth,
+          conteo: intId(cn?.hechos_mes_n),
+          base: { es: "trabajos marcados hechos del mes en curso (hecho, no cobrado)", en: "jobs marked done in the current month (done, not collected)" },
+          exclusiones: [],
+        },
+      },
     };
   });
 

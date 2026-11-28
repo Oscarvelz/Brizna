@@ -1571,9 +1571,37 @@ export const MANUAL_CHAPTERS: Chapter[] = [
           "Sin trabajos hechos todavía: Asesor espera a tener datos.\nUn cliente en la lista negra: no cuenta en nada del Asesor.",
           "No finished jobs yet: Advisor waits for data.\nA blacklisted client: does not count anywhere in Advisor.",
         ],
-        related: ["asesor-chequeos", "asesor-pasos", "asesor-grupos", "estudio"],
+        related: ["asesor-preguntas", "asesor-chequeos", "asesor-pasos", "asesor-grupos", "estudio"],
         go: { to: "/estadisticas", view: "asesor", where: ["Estudio, botón Asesor", "Stats, Advisor button"] },
         terms: [["Puntaje", "Score"], ["Asesor", "Advisor"]],
+      },
+      {
+        id: "asesor-preguntas",
+        title: ["Asesor: pregúntale a tu libro", "Advisor: ask your book"],
+        sum: ["Preguntas con respuesta desde tus propios datos.", "Questions answered from your own data."],
+        what: [
+          "Una puerta en la vista Asesor donde escribes o dictas una pregunta sobre tu negocio, y el Asesor responde solo con lo que tu libro trae: tus cifras, tus nombres y tus fechas.",
+          "A gate on the Advisor view where you type or dictate a question about your business, and the Advisor answers only with what your book holds: your figures, your names and your dates.",
+        ],
+        how: [
+          "Escribe la pregunta y toca la flecha, o pulsa Enter.\\nCon el micrófono la dictas: es el mismo dictado de las notas, pensado para las manos ocupadas; cuando termina de oír, la pregunta se hace sola y la respuesta enseña la pregunta tal como la oyó.\\nLa respuesta trae su base (quién entra en la cuenta) y lo que quedó fuera, declarado aparte.\\nCasi cada respuesta trae además su Puente: un botón que te lleva al lugar exacto donde esa cifra vive (la ficha del cliente, Cobros, la Agenda), para verla o actuar sobre ella.\\nSi la pregunta no se puede responder desde el libro, el Asesor lo dice tal cual y ofrece ejemplos de lo que sí sabe.",
+          "Type the question and tap the arrow, or press Enter.\\nWith the microphone you dictate it: it is the same dictation the notes use, made for busy hands; when it finishes listening, the question is asked on its own and the answer shows the question as it was heard.\\nThe answer carries its basis (who enters the count) and what was left out, declared apart.\\nMost answers also carry their Bridge: a button that takes you to the exact place where that figure lives (the client's file, Payments, the Schedule), to see it or act on it.\\nIf the question cannot be answered from the book, the Advisor says so plainly and offers examples of what it does know.",
+        ],
+        calc: [
+          "Cada respuesta sale de una sola lectura de tu libro, la misma que alimenta Estudio y Cobros: la cifra de la respuesta es la cifra de las demás pantallas.\\nLa deuda cuenta solo clientes activos, no vetados, con saldo mayor que cero; la deuda de los archivados recientes y la de los vetados se declaran aparte, nunca dentro.\\nCobrado y hecho nunca se mezclan: cada respuesta de dinero nombra los dos, cada uno con su nombre.\\nLa hora solo se nombra con 3 o más visitas medidas de ese cliente; sin tiempo medido no hay hora.",
+          "Every answer comes from a single reading of your book, the same one that feeds Studio and Payments: the answer's figure is the figure on the other screens.\\nDebt counts only active, non-blacklisted clients with a balance above zero; the debt of recently archived clients and of blacklisted clients is declared apart, never inside.\\nCollected and completed are never mixed: every money answer names both, each under its own name.\\nThe hour is only named with 3 or more measured visits for that client; without measured time there is no hour.",
+        ],
+        example: [
+          "«¿Quién me debe?» lista cada cliente con su saldo y desde cuándo, el total y su base.\\n«¿Cuánto cobré esta semana?» da lo cobrado y, aparte, el trabajo hecho de la semana.\\n«¿Cuánto gané neto este mes?» no tiene respuesta en el libro: Brizna no lleva tus gastos, y el Asesor lo declara en vez de inventar un neto.",
+          "\"Who owes me?\" lists each client with their balance and since when, the total and its basis.\\n\"How much did I collect this week?\" gives the collected and, apart, the week's completed work.\\n\"What was my net this month?\" has no answer in the book: Brizna does not track your expenses, and the Advisor declares that instead of inventing a net.",
+        ],
+        cases: [
+          "Un nombre que no está en el libro: el Asesor lo declara y no lo acomoda a otro cliente ni inventa su cifra.\\nUna pregunta que el libro no puede responder: lo dice y ofrece ejemplos, sin inventar nada.",
+          "A name that is not in the book: the Advisor declares it and does not fit it to another client or invent their figure.\\nA question the book cannot answer: it says so and offers examples, without inventing anything.",
+        ],
+        related: ["asesor", "este-mes", "por-hora", "ficha-deuda"],
+        go: { to: "/estadisticas", view: "asesor", where: ["Estudio, botón Asesor, bajo el puntaje", "Stats, Advisor button, below the score"] },
+        terms: [["Lectura", "Reading"], ["Asesor", "Advisor"]],
       },
       {
         id: "asesor-pasos",

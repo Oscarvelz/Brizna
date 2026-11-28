@@ -307,3 +307,59 @@ html.theme-dark .as-bang, html.theme-amoled .as-bang { color: #ff7a72; -webkit-t
 .as-check-do { margin-top: 0.55rem; }
 .as-check-do > * { flex: 0 1 auto; }
 .as-season.as-trend { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+
+/* ---------------------------------------------------------------- la puerta (Paso 3 del Asesor) */
+.as-ask-row { display: flex; align-items: flex-end; gap: 0.5rem; }
+.as-ask-input {
+  flex: 1; min-width: 0; resize: none; overflow-y: auto;
+  border-radius: var(--radius-md); background: var(--color-surface-2);
+  box-shadow: inset 0 0 0 1px var(--color-border);
+  padding: 0.7rem 0.8rem; font-size: 1rem; line-height: 1.35; color: var(--color-fg);
+}
+.as-ask-input::placeholder { color: var(--color-muted); }
+.as-ask-input:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 1px; }
+/* El micrófono se distingue sin gritar: tinte del acento contra el lleno del botón de preguntar. */
+.as-ask-mic {
+  flex-shrink: 0; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 999px;
+  background: color-mix(in srgb, var(--color-primary) 13%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-primary) 45%, transparent);
+  color: var(--color-primary);
+}
+.as-ask-mic svg { width: 1.25rem; height: 1.25rem; }
+.as-ask-mic:active { transform: scale(0.96); }
+.as-ask-mic.is-on { background: var(--color-primary); color: var(--color-primary-fg); animation: as-shimmer 1.1s ease-in-out infinite; }
+.as-ask-mic:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
+.as-ask-go {
+  flex-shrink: 0; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 999px;
+  background: var(--color-primary); color: var(--color-primary-fg);
+  box-shadow: 0 6px 16px -8px color-mix(in srgb, var(--color-primary) 80%, transparent);
+}
+.as-ask-go svg { width: 1.2rem; height: 1.2rem; }
+.as-ask-go:active { transform: scale(0.96); }
+.as-ask-go:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
+.as-ask-live { margin-top: 0.6rem; font-size: 0.9rem; font-weight: 600; color: var(--color-muted); }
+.as-ask-err { margin-top: 0.6rem; font-size: 0.9rem; font-weight: 600; line-height: 1.4; color: var(--color-late); display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.as-ask-err-btn { font-weight: 750; color: var(--color-primary); text-decoration: underline; text-underline-offset: 2px; }
+.as-ask-answer { margin-top: 0.85rem; border-top: 1px solid var(--color-border); padding-top: 0.8rem; animation: as-rise 0.22s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.as-ask-q { font-size: 0.82rem; font-weight: 750; letter-spacing: 0.02em; color: var(--color-muted); }
+.as-ask-text { margin-top: 0.3rem; font-size: 1.02rem; font-weight: 600; line-height: 1.45; color: var(--color-fg); text-wrap: pretty; }
+.as-ask-base { margin-top: 0.5rem; font-size: 0.82rem; font-weight: 600; line-height: 1.4; color: var(--color-muted); }
+.as-ask-exc { margin-top: 0.35rem; display: grid; gap: 0.2rem; font-size: 0.82rem; font-weight: 600; line-height: 1.4; color: var(--color-muted); }
+.as-ask-bridge {
+  margin-top: 0.7rem; display: inline-flex; align-items: center; gap: 0.3rem;
+  border-radius: 999px; padding: 0.45rem 0.8rem; font-size: 0.88rem; font-weight: 700; color: var(--color-primary);
+  background: color-mix(in srgb, var(--color-primary) 13%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-primary) 45%, transparent);
+  text-decoration: none;
+}
+.as-ask-bridge svg { width: 1rem; height: 1rem; }
+.as-ask-bridge:active { transform: scale(0.97); }
+.as-ask-bridge:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }
+.as-ask-chips { margin-top: 0.7rem; display: flex; flex-wrap: wrap; gap: 0.45rem; }
+.as-ask-chip {
+  border-radius: 999px; padding: 0.42rem 0.75rem; font-size: 0.85rem; font-weight: 650; color: var(--color-fg);
+  background: color-mix(in srgb, var(--color-primary) 13%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--color-primary) 45%, transparent);
+}
+.as-ask-chip:active { transform: scale(0.97); }
+.as-ask-chip:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 2px; }

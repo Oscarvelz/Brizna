@@ -154,6 +154,7 @@ export const ANCHORS: readonly AnchorRec[] = [
   /* ================= Ola 2 (AD) · B1 spot — raíces y secciones de la casa ================= */
   { id: "estudio", by: "spot", value: "estudio", file: "routes/estadisticas.tsx", serves: "AD9 ad9-dos-vistas/ad9-informes (la píldora Estudio|Asesor)", presence: "siempre" },
   { id: "asesor", by: "spot", value: "asesor", file: "components/asesor.tsx", serves: "AD9 ad9-ir-asesor/ad9-heroe/ad9-reglas (la tarjeta héroe del Asesor)", presence: "siempre" },
+  { id: "asesor-preguntas", by: "spot", value: "asesor-preguntas", file: "components/asesor.tsx", serves: "la pista (?) de la puerta de preguntas del Asesor (tema asesor-preguntas del Manual)", presence: "siempre" },
   { id: "asesor-pasos", by: "spot", value: "asesor-pasos", file: "components/asesor.tsx", serves: "AD9 ad9-pasos (la sección de pasos del Asesor)", presence: "siempre" },
   { id: "asesor-grupos", by: "spot", value: "asesor-grupos", file: "components/asesor.tsx", serves: "AD9 ad9-grupos-chequeos (la sección de grupos del Asesor)", presence: "siempre" },
   { id: "asesor-chequeos", by: "spot", value: "asesor-chequeos", file: "components/asesor.tsx", serves: "AD9 ad9-grupos-chequeos (la sección de chequeos del Asesor)", presence: "siempre" },

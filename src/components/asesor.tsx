@@ -28,7 +28,11 @@ import { CountUp, useArrived } from "@/components/cifras-visuals";
 import { MessageComposer } from "@/components/message-composer";
 import { FigureTap, useFigureInfo, type Figure } from "@/components/figure-info";
 import { money } from "@/lib/format";
-import { useTx } from "@/lib/i18n";
+import { useI18n, useTx } from "@/lib/i18n";
+import { getLectura } from "@/lib/server/lawn";
+import { preguntar, type Respuesta } from "@/lib/asesor/ask";
+import { dictMessage, openDictationSettings, startDictation, type DictSession } from "@/lib/dictate";
+import { Mic, Send } from "lucide-react";
 import {
   getAdvisor,
   type AdvisorAction,
@@ -1186,6 +1190,142 @@ export function AsesorPanel() {
   return <AsesorBoard r={r} />;
 }
 
+/* ------------------------------------------------------------------ la puerta (Paso 3 del Asesor)
+   Pregúntale a tu libro: la pregunta se escribe o se dicta (el mismo dictado
+   de las notas, para las manos ocupadas) y la respuesta sale solo de la
+   lectura única, con su base y lo declarado aparte. Responder nunca escribe. */
+
+function PuertaAsesor() {
+  const tx = useTx();
+  const { locale } = useI18n();
+  const [texto, setTexto] = useState("");
+  const [pedida, setPedida] = useState(false);
+  const [pregunta, setPregunta] = useState("");
+  const [resp, setResp] = useState<Respuesta | null>(null);
+  const [oyendo, setOyendo] = useState(false);
+  const [dictError, setDictError] = useState<{ text: string; action?: "retry" | "settings" } | null>(null);
+  const sesionRef = useRef<DictSession | null>(null);
+  const areaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const q = useQuery({ queryKey: ["lectura"], queryFn: () => getLectura(), gcTime: STUDY_GC, refetchOnMount: false, enabled: pedida });
+
+  useEffect(() => () => { sesionRef.current?.cancel(); }, []);
+
+  useEffect(() => {
+    if (q.data && pregunta) setResp(preguntar(q.data, pregunta, locale));
+  }, [q.data, pregunta, locale]);
+
+  useEffect(() => {
+    const el = areaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 132) + "px";
+  }, [texto]);
+
+  const hacerPregunta = (raw: string) => {
+    const p = raw.trim();
+    if (!p) return;
+    setDictError(null);
+    setResp(null);
+    setPregunta(p);
+    setPedida(true);
+    if (q.data) setResp(preguntar(q.data, p, locale));
+  };
+
+  const dictar = () => {
+    if (oyendo) { sesionRef.current?.stop(); return; }
+    setDictError(null);
+    setOyendo(true);
+    sesionRef.current = startDictation(locale === "en" ? "en-US" : "es-US", {
+      onPartial: (piece) => setTexto(piece),
+      onFinal: (piece) => { setTexto(piece); hacerPregunta(piece); },
+      onError: (e) => { setDictError(dictMessage(e)); },
+      onEnd: () => setOyendo(false),
+    });
+  };
+
+  const esperando = pedida && !resp && q.isFetching;
+  return (
+    <section className="as-card as-ask" data-spot-alt="asesor-preguntas">
+      <h3 className="as-h3">
+        <Sprout aria-hidden className="text-[var(--color-primary)]" />
+        {tx("Pregúntale a tu libro", "Ask your book")}
+        <span className="as-h3-note">{tx("Escribe o dicta", "Type or dictate")}</span>
+      </h3>
+      <div className="as-ask-row">
+        <textarea
+          ref={areaRef}
+          className="as-ask-input"
+          rows={1}
+          value={texto}
+          placeholder={tx("¿Quién me debe? ¿Cuánto cobré esta semana?", "Who owes me? How much did I collect this week?")}
+          onChange={(e) => setTexto(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); hacerPregunta(texto); } }}
+          aria-label={tx("Tu pregunta", "Your question")}
+        />
+        <button type="button" className={`as-ask-mic${oyendo ? " is-on" : ""}`} onClick={dictar} aria-label={tx("Dictar la pregunta", "Dictate the question")}>
+          <Mic aria-hidden />
+        </button>
+        <button type="button" className="as-ask-go" onClick={() => hacerPregunta(texto)} aria-label={tx("Preguntar", "Ask")}>
+          <Send aria-hidden />
+        </button>
+      </div>
+      {oyendo ? <p className="as-ask-live">{tx("Oyendo… habla ahora.", "Listening… speak now.")}</p> : null}
+      {dictError ? (
+        <p className="as-ask-err">
+          {dictError.text}
+          {dictError.action ? (
+            <button type="button" className="as-ask-err-btn" onClick={() => (dictError.action === "settings" ? openDictationSettings() : dictar())}>
+              {dictError.action === "settings" ? tx("Abrir ajustes", "Open settings") : tx("Intentar de nuevo", "Try again")}
+            </button>
+          ) : null}
+        </p>
+      ) : null}
+      {esperando ? <p className="as-ask-live">{tx("Leyendo tu libro…", "Reading your book…")}</p> : null}
+      {q.isError && pregunta && !resp ? (
+        <p className="as-ask-err">
+          {tx("No pude leer tu libro. Tus datos están a salvo.", "I couldn't read your book. Your data is safe.")}
+          <button type="button" className="as-ask-err-btn" onClick={() => void q.refetch()}>{tx("Reintentar", "Retry")}</button>
+        </p>
+      ) : null}
+      {resp ? (
+        <div className="as-ask-answer">
+          <p className="as-ask-q">{pregunta}</p>
+          <p className="as-ask-text">{resp.texto}</p>
+          {resp.base ? <p className="as-ask-base">{tx("Base: ", "Basis: ")}{resp.base}</p> : null}
+          {resp.exclusiones && resp.exclusiones.length > 0 ? (
+            <ul className="as-ask-exc">
+              {resp.exclusiones.map((x) => <li key={x}>{tx("Aparte: ", "Apart: ")}{x}</li>)}
+            </ul>
+          ) : null}
+          {resp.puente ? (
+            "params" in resp.puente ? (
+              <Link to="/clientes/$id" params={resp.puente.params} className="as-ask-bridge">
+                {resp.puente.etiqueta}
+                <ChevronRight aria-hidden />
+              </Link>
+            ) : (
+              <Link to={resp.puente.ruta} className="as-ask-bridge">
+                {resp.puente.etiqueta}
+                <ChevronRight aria-hidden />
+              </Link>
+            )
+          ) : null}
+          {resp.ejemplos && resp.ejemplos.length > 0 ? (
+            <div className="as-ask-chips">
+              {resp.ejemplos.map((ej) => (
+                <button key={ej.es} type="button" className="as-ask-chip" onClick={() => { const t = locale === "en" ? ej.en : ej.es; setTexto(t); hacerPregunta(t); }}>
+                  {locale === "en" ? ej.en : ej.es}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
 /** Phones: one column. Large screens: verdict and actions across, the rest in steady columns. */
 function AsesorBoard({ r }: { r: AdvisorReading }) {
   const wrap = useRef<HTMLDivElement | null>(null);
@@ -1194,6 +1334,7 @@ function AsesorBoard({ r }: { r: AdvisorReading }) {
   return (
     <div ref={wrap} className="as-wrap">
       <Hero r={r} />
+      <PuertaAsesor />
       <Actions r={r} />
       <Groups r={r} />
       <Checks r={r} />
