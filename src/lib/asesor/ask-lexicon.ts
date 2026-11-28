@@ -16,12 +16,12 @@ export type FronteraKind = "gastos" | "mercado" | "promesas" | "causas" | "impue
 
 export const FRONTERA_GATES: Record<FronteraKind, { es: string[]; en: string[] }> = {
   gastos: {
-    es: ["neto", "neta", "ganancia", "ganancias", "gastos", "gasto", "utilidad", "me queda", "queda limpio"],
-    en: ["net", "profit", "expenses", "expense", "take home", "bottom line"],
+    es: ["neto", "neta", "ganancia", "ganancias", "gastos", "gasto", "utilidad", "me queda", "queda limpio", "gano o pierdo", "pierdo dinero", "gaste", "gastaste", "gastado", "cuesta la gasolina"],
+    en: ["net", "profit", "expenses", "expense", "take home", "bottom line", "does gas cost", "gas cost", "lose money", "make or lose", "did i spend", "have i spent", "spent"],
   },
   mercado: {
-    es: ["competencia", "competidores", "otros cobran", "cobra la competencia", "precios de otros", "el mercado", "cobra un jardinero", "cobran los jardineros"],
-    en: ["competitors", "competition", "competitor", "others charge", "market price", "going rate", "usually charge", "gardeners charge"],
+    es: ["competencia", "competidores", "otros cobran", "cobra la competencia", "precios de otros", "el mercado", "cobra un jardinero", "cobran los jardineros", "altos o bajos", "muy altos", "muy bajos", "hora de un jardinero", "de un jardinero", "otro jardinero", "deberia cobrar por", "debo cobrar por", "cobran otros", "otros jardineros", "del mercado"],
+    en: ["competitors", "competition", "competitor", "others charge", "market price", "going rate", "usually charge", "gardeners charge", "high or low", "too high", "too low", "of a gardener", "a gardener s", "gardener s hour", "another gardener", "in the market", "the market", "charge to", "charge for a new"],
   },
   promesas: {
     es: ["va a pagar", "me va a pagar", "pagara", "me pagara", "va a pagarme", "seguro que paga", "cuando me paga", "cuando pagara"],
@@ -32,67 +32,67 @@ export const FRONTERA_GATES: Record<FronteraKind, { es: string[]; en: string[] }
     en: ["why did he stop", "why did she stop", "why hasnt he come", "why hasnt she come", "why did he leave", "why did she leave", "what happened to"],
   },
   impuestos: {
-    es: ["impuestos", "impuesto", "hacienda", "declaracion"],
-    en: ["taxes", "tax", "irs"],
+    es: ["impuestos", "impuesto", "hacienda", "declaracion", "deducir", "deduccion"],
+    en: ["taxes", "tax", "irs", "deduct", "deduction"],
   },
   borrado: {
-    es: ["borraste", "borrado", "borrada", "eliminaste", "eliminado", "se borro"],
-    en: ["deleted", "you deleted", "was deleted", "erased"],
+    es: ["borraste", "borrado", "borrada", "borre", "borraron", "eliminaste", "eliminado", "se borro", "que quite", "cliente que quite"],
+    en: ["deleted", "you deleted", "was deleted", "erased", "i removed", "client i removed"],
   },
   futuro: {
-    es: ["cobrares", "voy a cobrar", "cuanto cobrare", "el mes que viene cuanto", "proximo mes cuanto", "ganare", "cuanto ganare"],
-    en: ["will i collect", "next month will", "going to collect", "will i earn", "will i be paid"],
+    es: ["cobrares", "voy a cobrar", "cuanto cobrare", "el mes que viene cuanto", "proximo mes cuanto", "ganare", "cuanto ganare", "predecir", "adivinar"],
+    en: ["will i collect", "next month will", "going to collect", "will i earn", "will i be paid", "predict", "the future"],
   },
 };
 
 export const GATES: Record<Exclude<Familia, "frontera" | "desconocido" | "cliente">, { es: string[]; en: string[] }> = {
   capacidades: {
-    es: ["que te puedo preguntar", "que puedo preguntarte", "que sabes hacer", "que puedes hacer", "que preguntas", "para que sirves", "ayuda", "que me puedes decir", "que puedes decirme", "que me puedes contar"],
-    en: ["what can i ask", "what can i ask you", "what do you know", "what can you do", "what questions", "help"],
+    es: ["que te puedo preguntar", "que puedo preguntarte", "que sabes hacer", "que puedes hacer", "que preguntas", "para que sirves", "ayuda", "que me puedes decir", "que puedes decirme", "que me puedes contar", "que no puedes hacer", "que datos llevas", "que mas sabes", "que no sabes", "que temas cubres", "que informacion no tienes", "capacidades", "que sabes", "que no puedes responder", "que no llevas"],
+    en: ["what can i ask", "what can i ask you", "what do you know", "what can you do", "what questions", "help", "what can you not do", "what data do you keep", "what else do you know", "what do you not know", "what topics do you cover", "what information do you not have", "capabilities", "what are you for", "what happens if i ask", "what can you tell me", "everything you can do", "can t you answer", "what can t you answer", "what do you not carry"],
   },
   hoy: {
     es: ["hoy", "para hoy", "de hoy", "tengo hoy", "hay hoy"],
     en: ["today", "for today", "do i have today"],
   },
   deuda: {
-    es: ["debe", "deben", "deuda", "deudas", "me debe", "me deben", "debiendo", "sin pagar", "no ha pagado", "nunca ha pagado", "nunca me ha pagado", "ha pagado nunca", "no me ha pagado", "me ha pagado nunca", "mas tiempo sin pagar", "quien debe", "cuanto me deben", "debe en total"],
-    en: ["owe", "owes", "owed", "debt", "debts", "owes me", "owe me", "unpaid", "never paid", "hasnt paid", "has not paid", "longest without paying", "who owes", "owes in total"],
+    es: ["debe", "deben", "deuda", "deudas", "deudor", "deudores", "me debe", "me deben", "debiendo", "sin pagar", "no ha pagado", "nunca ha pagado", "nunca me ha pagado", "ha pagado nunca", "no me ha pagado", "me ha pagado nunca", "mas tiempo sin pagar", "quien debe", "cuanto me deben", "debe en total", "dejo de pagar", "dejaron de pagar"],
+    en: ["owe", "owes", "owed", "debt", "debts", "debtor", "debtors", "owes me", "owe me", "unpaid", "never paid", "hasnt paid", "has not paid", "longest without paying", "who owes", "owes in total", "stopped paying", "stop paying"],
   },
   cobrado: {
-    es: ["cobre", "cobrado", "cobrados", "cobramos", "me pagaron", "pagaron", "me pago", "quien me pago", "quien pago", "entro", "ha entrado", "propina", "propinas", "de propina", "gane", "ganaste"],
-    en: ["collect", "collected", "did i collect", "got paid", "paid me", "came in", "who paid", "who paid me", "tips", "tip", "in tips", "earned"],
+    es: ["cobre", "cobrado", "cobrados", "cobramos", "me pagaron", "pagaron", "me pago", "quien me pago", "quien pago", "entro", "ha entrado", "propina", "propinas", "de propina", "gane", "ganaste", "cuantos pagos", "numero de pagos", "ultimo pago"],
+    en: ["collect", "collected", "did i collect", "got paid", "paid me", "pay me", "came in", "come in", "who paid", "who paid me", "tips", "tip", "in tips", "earned", "earn", "collections", "collection", "how many payments", "number of payments", "last payment", "was i paid", "paid for"],
   },
   hecho: {
-    es: ["hice", "hecho", "hechos", "trabajo hice", "cuanto trabajo", "cuanto hice", "trabaje", "cortes hice", "trabajos hice", "trabajo del", "trabajo de la", "trabajo de este", "como va el mes", "mes en trabajo", "que tal el mes", "como va la semana", "semana en trabajo"],
-    en: ["did i do", "work did i do", "how much work", "jobs did i do", "cuts did i do", "did this week", "did this month", "work done", "month going", "going in work", "how is the month", "work this month", "work in the month"],
+    es: ["hice", "hecho", "hechos", "trabajo hice", "cuanto trabajo", "cuanto hice", "trabaje", "cortes hice", "trabajos hice", "trabajo del", "trabajo de la", "trabajo de este", "como va el mes", "mes en trabajo", "que tal el mes", "como va la semana", "semana en trabajo", "trabajo unico", "unico", "produje", "cuenta los", "contar"],
+    en: ["did i do", "work did i do", "how much work", "jobs did i do", "cuts did i do", "did this week", "did this month", "work done", "month going", "going in work", "how is the month", "work this month", "work in the month", "did i work", "have i done", "month s work", "week s work", "one time job", "produce", "count"],
   },
   tramos: {
     es: ["contra", "comparado", "comparada", "comparacion", "compara", "comparar", "semana pasada contra", "esta contra", "diferencia entre", "mejor o peor", "mas o menos que", "cuanto mas", "cuanto menos"],
-    en: ["versus", "vs", "compared", "compare", "compares", "last week versus", "difference between", "better or worse", "how much more", "or last"],
+    en: ["versus", "vs", "compared", "compare", "compares", "last week versus", "difference between", "better or worse", "how much more", "or last", "up or down"],
   },
   precios: {
-    es: ["precio", "precios", "subir el precio", "subirle", "subir", "precio normal", "precio usual", "cuanto cobro por", "cobra por corte", "cobro por corte", "caro", "cara", "barato", "barata"],
-    en: ["price", "prices", "raise", "usual price", "normal price", "charge per", "charge for a cut", "expensive", "cheap"],
+    es: ["precio", "precios", "subir el precio", "subirle", "subir", "precio normal", "precio usual", "cuanto cobro por", "cobra por corte", "cobro por corte", "caro", "cara", "barato", "barata", "vale un corte", "vale el corte", "cuanto vale"],
+    en: ["price", "prices", "raise", "usual price", "normal price", "charge per", "charge for a cut", "expensive", "cheap", "cheapest", "lowest", "highest", "worth"],
   },
   hora: {
-    es: ["por hora", "la hora", "mi hora", "gano por hora", "cobro por hora", "hora me deja", "mejor la hora", "paga mejor la hora", "tardo", "tarda", "toma mas tiempo", "tarda mas", "mas tiempo", "cuanto tardo", "cuanto tarda"],
-    en: ["per hour", "hourly", "an hour", "make per hour", "best per hour", "pays best per hour", "how long", "takes", "longest", "takes the longest"],
+    es: ["por hora", "la hora", "mi hora", "gano por hora", "cobro por hora", "hora me deja", "mejor la hora", "paga mejor la hora", "tardo", "tarda", "toma mas tiempo", "tarda mas", "mas tiempo", "cuanto tardo", "cuanto tarda", "rapido", "rapida", "minutos", "medido", "cuanto tiempo", "cuanto me toma", "tiempo medido", "mismo tiempo"],
+    en: ["per hour", "hourly", "an hour", "make per hour", "best per hour", "pays best per hour", "how long", "takes", "longest", "takes the longest", "fastest", "quickest", "minutes", "measured", "my hour", "hour worth", "best hour", "lowest hour", "s hour", "how much time", "hour", "measured time", "same time"],
   },
   riesgo: {
-    es: ["perdiendo", "perder", "en riesgo", "riesgo", "no ha venido", "dejo de venir", "estoy perdiendo", "voy a perder", "se me va", "sin venir", "pausa", "en pausa", "se fue", "se fueron", "dejo el servicio"],
-    en: ["losing", "at risk", "risk", "hasnt come", "has not come", "stopped coming", "stop coming", "am i losing", "paused", "on pause", "left the service", "quit"],
+    es: ["perdiendo", "perder", "en riesgo", "riesgo", "no ha venido", "dejo de venir", "estoy perdiendo", "voy a perder", "se me va", "sin venir", "pausa", "en pausa", "se fue", "se fueron", "dejo el servicio", "a punto de irse", "cancelo", "sin cortar", "no le he cortado", "mueve mucho", "mueven mucho", "en peligro", "peligro de irse", "no he visto", "se me esta yendo", "se esta yendo", "pausado", "pausada", "sin corte", "dejara de venir"],
+    en: ["losing", "at risk", "risk", "hasn t come", "has not come", "stopped coming", "stop coming", "am i losing", "paused", "on pause", "left the service", "quit", "about to leave", "cancelled", "canceled", "not cut in", "moves their", "move their", "has not been coming", "not been coming", "in danger", "danger of leaving", "not seen", "have not seen", "slipping away", "slipping", "without a cut", "risks", "will stop coming", "will leave"],
   },
   fieles: {
-    es: ["mejores clientes", "mejores", "fieles", "estrellas", "buenos clientes", "cliente fiel", "mis mejores", "mejor cliente", "mi mejor cliente", "ha dado mas", "mas trabajo"],
-    en: ["best clients", "best customers", "loyal", "stars", "top clients", "faithful", "best client", "best customer", "most work"],
+    es: ["mejores clientes", "mejores", "fieles", "estrellas", "buenos clientes", "cliente fiel", "mis mejores", "mejor cliente", "mi mejor cliente", "ha dado mas", "mas trabajo", "mas valioso", "de siempre", "mis regulares", "mejor clienta", "mas fiel", "cliente mas fiel"],
+    en: ["best clients", "best customers", "loyal", "stars", "top clients", "faithful", "best client", "best customer", "most work", "most valuable", "star", "given me the most", "regulars", "most loyal"],
   },
   huecos: {
-    es: ["hueco", "huecos", "dia libre", "esta libre", "que dia puedo", "que dia tengo libre", "meter a alguien", "espacio para", "dia tengo hueco", "cabe alguien", "tengo espacio", "hay espacio", "mas cargado"],
-    en: ["opening", "openings", "free day", "which day has room", "room for", "fit someone", "has room", "open day", "have room", "room on", "is free", "which day", "most loaded", "busiest"],
+    es: ["hueco", "huecos", "dia libre", "esta libre", "que dia puedo", "que dia tengo libre", "meter a alguien", "espacio para", "dia tengo hueco", "cabe alguien", "tengo espacio", "hay espacio", "mas cargado", "dias libres", "dia vacio", "vacio", "no trabajo", "mas ligero", "agenda llena", "mas trabajos", "donde puedo poner", "ocupado", "libres", "dias trabajo", "carga"],
+    en: ["opening", "openings", "free day", "which day has room", "room for", "fit someone", "has room", "open day", "have room", "room on", "is free", "which day", "most loaded", "busiest", "free days", "empty day", "never work", "lightest", "schedule full", "full schedule", "most jobs", "where can i put", "free", "days do i work", "load"],
   },
   planes: {
-    es: ["adelantado", "por adelantado", "adelanto", "adelantos", "prepago", "paga antes", "pagan antes", "credito a favor", "tiene credito", "con credito"],
-    en: ["in advance", "advance", "prepaid", "prepay", "pays ahead", "pay in advance", "has credit", "credit with me", "credit"],
+    es: ["adelantado", "por adelantado", "adelanto", "adelantos", "prepago", "paga antes", "pagan antes", "credito a favor", "tiene credito", "con credito", "credito", "anticipo", "saldo a favor", "creditos"],
+    en: ["in advance", "advance", "prepaid", "prepay", "pays ahead", "pay in advance", "has credit", "credit with me", "credit", "prepayment", "pay me ahead", "pay ahead", "balance in their favor", "credits"],
   },
   temporada: {
     es: ["temporada", "invierno", "verano", "estacion", "vuelven", "vuelve", "vuelva", "regresa", "volvio", "regreso", "cuando vuelven", "de temporada"],
@@ -107,8 +107,8 @@ export const GATES: Record<Exclude<Familia, "frontera" | "desconocido" | "client
     en: ["goal", "goals", "my goal", "the goal", "make my goal", "reach the goal"],
   },
   falta: {
-    es: ["falta", "faltan", "le falta", "sin telefono", "sin direccion", "no tiene telefono", "no tiene direccion", "datos le faltan", "incompleto", "incompletos", "tienen telefono", "tienen direccion", "todos tienen"],
-    en: ["missing", "no phone", "no address", "doesnt have a phone", "doesnt have an address", "incomplete", "is missing", "has a phone", "have a phone", "has an address"],
+    es: ["falta", "faltan", "le falta", "sin telefono", "sin direccion", "no tiene telefono", "no tiene direccion", "datos le faltan", "incompleto", "incompletos", "tienen telefono", "tienen direccion", "todos tienen", "no puedo llamar", "ubicar", "no puedo ubicar"],
+    en: ["missing", "no phone", "no address", "doesnt have a phone", "doesnt have an address", "incomplete", "is missing", "has a phone", "have a phone", "has an address", "not call", "can t call", "not locate", "can t locate", "whose phone", "whose address"],
   },
 };
 

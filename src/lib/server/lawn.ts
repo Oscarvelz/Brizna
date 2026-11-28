@@ -8408,6 +8408,9 @@ export type ClienteLectura = {
   mensual: number;
   /** Trabajos pendientes en los próximos 14 días. */
   agendados14: number;
+  /** Trabajo hecho en el mes en curso: cifra y conteo (la misma lista del mes de Cobros). */
+  hechoMes: number;
+  hechosMes: number;
 };
 
 export type Lectura = {
@@ -8433,6 +8436,10 @@ export type Lectura = {
   };
   /** Los pagos del año (la misma lista de Cobros), para nombrar fechas y clases. */
   pagos: { clienteId: number; nombre: string; monto: number; clase: string; fecha: string; propina: number }[];
+  /** Los trabajos terminados de los últimos 90 días, para buscar por fecha exacta. */
+  hechos: { nombre: string; monto: number; fecha: string; clase: string }[];
+  /** La fecha desde la que la lista de hechos alcanza. */
+  hechosDesde: string;
   /** El trabajo hecho de la semana y del mes, separado por clase: un trabajo único no es un corte. */
   hechosDetalle: {
     semana: { cortes: number; unicos: number; extras: number };
@@ -8492,6 +8499,13 @@ export const getLectura = createServerFn({ method: "GET" })
     const vetoed = data.clients.filter((c) => c.blacklisted && c.balance > 0);
     const sumBal = (xs: ClientRow[]) => r2(xs.reduce((t, c) => t + c.balance, 0));
 
+    const hechoMesPor = new Map<number, { monto: number; n: number }>();
+    for (const j of book.doneMonth) {
+      const e = hechoMesPor.get(j.clientId) ?? { monto: 0, n: 0 };
+      e.monto += money(j.amount);
+      e.n += 1;
+      hechoMesPor.set(j.clientId, e);
+    }
     const porCliente: ClienteLectura[] = data.clients.map((c) => {
       const s = data.stat.get(c.id);
       return {
@@ -8505,6 +8519,8 @@ export const getLectura = createServerFn({ method: "GET" })
         minutos: data.minutesOf(c.id),
         mensual: r2(data.visitsOf(c) * c.pricePerCut),
         agendados14: data.bookedBy.get(c.id) ?? 0,
+        hechoMes: r2(hechoMesPor.get(c.id)?.monto ?? 0),
+        hechosMes: hechoMesPor.get(c.id)?.n ?? 0,
       };
     });
 
@@ -8517,6 +8533,17 @@ export const getLectura = createServerFn({ method: "GET" })
          join clients c on c.id = j.client_id
         where j.user_id = $1 and j.scheduled_date = $2::date
         order by j.sort_order asc, j.id asc`,
+      [uid, today],
+    );
+    const hechosRows = await sql.query<{
+      client_name: string; amount: unknown; kind: string; scheduled_date: unknown;
+    }>(
+      `select c.name as client_name, j.amount, j.kind, j.scheduled_date
+         from jobs j
+         join clients c on c.id = j.client_id
+        where j.user_id = $1 and j.status = 'done'
+          and j.scheduled_date >= ($2::date - interval '90 days') and j.scheduled_date <= $2::date
+        order by j.scheduled_date asc, j.id asc`,
       [uid, today],
     );
     const goalsMap = (data.prefs?.weekGoals ?? {}) as Record<string, number>;
@@ -8551,6 +8578,17 @@ export const getLectura = createServerFn({ method: "GET" })
         fecha: (p.paidAt ?? "").slice(0, 10),
         propina: p.tip,
       })),
+      hechos: hechosRows.map((j) => ({
+        nombre: j.client_name,
+        monto: money(j.amount),
+        fecha: asIsoDate(j.scheduled_date),
+        clase: j.kind,
+      })),
+      hechosDesde: (() => {
+        const d = new Date(`${today}T00:00:00Z`);
+        d.setUTCDate(d.getUTCDate() - 90);
+        return d.toISOString().slice(0, 10);
+      })(),
       hechosDetalle: {
         semana: {
           cortes: book.doneWeek.filter((j) => j.kind === "cut").length,
