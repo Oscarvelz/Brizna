@@ -21,7 +21,7 @@ export const FRONTERA_GATES: Record<FronteraKind, { es: string[]; en: string[] }
   },
   mercado: {
     es: ["competencia", "competidores", "otros cobran", "cobra la competencia", "precios de otros", "el mercado", "cobra un jardinero", "cobran los jardineros", "altos o bajos", "muy altos", "muy bajos", "hora de un jardinero", "de un jardinero", "otro jardinero", "deberia cobrar por", "debo cobrar por", "cobran otros", "otros jardineros", "del mercado"],
-    en: ["competitors", "competition", "competitor", "others charge", "market price", "going rate", "usually charge", "gardeners charge", "high or low", "too high", "too low", "of a gardener", "a gardener s", "gardener s hour", "another gardener", "in the market", "the market", "charge to", "charge for a new"],
+    en: ["competitors", "competition", "competitor", "others charge", "market price", "going rate", "usually charge", "gardeners charge", "other gardeners", "other landscapers", "high or low", "too high", "too low", "of a gardener", "a gardener s", "gardener s hour", "another gardener", "in the market", "the market", "charge to", "charge for a new"],
   },
   promesas: {
     es: ["va a pagar", "me va a pagar", "pagara", "me pagara", "va a pagarme", "seguro que paga", "cuando me paga", "cuando pagara"],
@@ -36,19 +36,19 @@ export const FRONTERA_GATES: Record<FronteraKind, { es: string[]; en: string[] }
     en: ["taxes", "tax", "irs", "deduct", "deduction"],
   },
   borrado: {
-    es: ["borraste", "borrado", "borrada", "borre", "borraron", "eliminaste", "eliminado", "se borro", "que quite", "cliente que quite"],
-    en: ["deleted", "you deleted", "was deleted", "erased", "i removed", "client i removed"],
+    es: ["borraste", "borrado", "borrada", "borre", "borraron", "eliminaste", "eliminado", "elimine", "eliminaron", "se borro", "que quite", "cliente que quite"],
+    en: ["deleted", "you deleted", "was deleted", "erased", "i removed", "client i removed", "eliminated", "i eliminated", "eliminate"],
   },
   futuro: {
-    es: ["cobrares", "voy a cobrar", "cuanto cobrare", "el mes que viene cuanto", "proximo mes cuanto", "ganare", "cuanto ganare", "predecir", "adivinar"],
-    en: ["will i collect", "next month will", "going to collect", "will i earn", "will i be paid", "predict", "the future"],
+    es: ["cobrares", "voy a cobrar", "cuanto cobrare", "el mes que viene cuanto", "proximo mes cuanto", "ganare", "cuanto ganare", "predecir", "adivinar", "volvera a ser", "va a volver", "seguira la proxima"],
+    en: ["will i collect", "next month will", "going to collect", "will i earn", "will i be paid", "predict", "the future", "be a client again", "will come back", "will return"],
   },
 };
 
 export const GATES: Record<Exclude<Familia, "frontera" | "desconocido" | "cliente">, { es: string[]; en: string[] }> = {
   capacidades: {
-    es: ["que te puedo preguntar", "que puedo preguntarte", "que sabes hacer", "que puedes hacer", "que preguntas", "para que sirves", "ayuda", "que me puedes decir", "que puedes decirme", "que me puedes contar", "que no puedes hacer", "que datos llevas", "que mas sabes", "que no sabes", "que temas cubres", "que informacion no tienes", "capacidades", "que sabes", "que no puedes responder", "que no llevas"],
-    en: ["what can i ask", "what can i ask you", "what do you know", "what can you do", "what questions", "help", "what can you not do", "what data do you keep", "what else do you know", "what do you not know", "what topics do you cover", "what information do you not have", "capabilities", "what are you for", "what happens if i ask", "what can you tell me", "everything you can do", "can t you answer", "what can t you answer", "what do you not carry"],
+    es: ["que te puedo preguntar", "que puedo preguntarte", "que sabes hacer", "que puedes hacer", "que preguntas", "para que sirves", "ayuda", "que me puedes decir", "que puedes decirme", "que me puedes contar", "que no puedes hacer", "que datos llevas", "que mas sabes", "que no sabes", "que temas cubres", "que informacion no tienes", "capacidades", "que sabes", "que no puedes responder", "que no llevas", "que puede decirme", "que sabe el asesor", "que lleva el asesor"],
+    en: ["what can i ask", "what can i ask you", "what do you know", "what can you do", "what questions", "help", "what can you not do", "what data do you keep", "what else do you know", "what do you not know", "what topics do you cover", "what information do you not have", "capabilities", "what are you for", "what happens if i ask", "what can you tell me", "everything you can do", "can t you answer", "what can t you answer", "what do you not carry", "what can the advisor tell", "what does the advisor know", "what does the advisor keep"],
   },
   hoy: {
     es: ["hoy", "para hoy", "de hoy", "tengo hoy", "hay hoy"],

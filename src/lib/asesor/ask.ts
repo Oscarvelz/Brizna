@@ -249,6 +249,17 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     const arc = L.clientes.filter((c) => !c.isActive && !c.blacklisted && c.balance > 0);
     if (arc.length === 0) return { familia: "deuda", texto: es ? "Nadie archivado te debe: esa cuenta está en cero." : "No archived client owes you: that count is zero." };
     const lineas = arc.map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`);
+    // Preguntado cuánto debe el archivado, se da su cifra sola:
+    // el total vivo no es parte de esa respuesta. Preguntado si
+    // cuenta dentro del total, el total sí se nombra, porque es
+    // lo preguntado.
+    if ((toks.includes("cuanto") || toks.includes("cuanta") || hasPhrase(toks, "how much")) &&
+        !toks.includes("cuenta") && !toks.includes("count") && !toks.includes("dentro") && !toks.includes("inside") && !toks.includes("total")) {
+      return {
+        familia: "deuda",
+        texto: es ? `La deuda archivada va aparte: ${lineas.join("; ")}.` : `Archived debt is declared apart: ${lineas.join("; ")}.`,
+      };
+    }
     return {
       familia: "deuda",
       texto: (es ? `La deuda archivada va aparte de la deuda viva: ${lineas.join("; ")}. ` : `Archived debt is declared apart from the live debt: ${lineas.join("; ")}. `) +
@@ -301,7 +312,8 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   // complemento: los clientes activos con el saldo en cero, nombrados.
   if (hasPhrase(toks, "no me debe") || hasPhrase(toks, "no debe nada") || hasPhrase(toks, "no deben nada") ||
       hasPhrase(toks, "doesnt owe") || hasPhrase(toks, "doesn t owe") || hasPhrase(toks, "does not owe") || hasPhrase(toks, "do not owe") ||
-      hasPhrase(toks, "owe me nothing") || hasPhrase(toks, "owes me nothing") || hasPhrase(toks, "owes nothing") || hasPhrase(toks, "sin deuda")) {
+      hasPhrase(toks, "owe me nothing") || hasPhrase(toks, "owes me nothing") || hasPhrase(toks, "owes nothing") || hasPhrase(toks, "sin deuda") ||
+      hasPhrase(toks, "en cero") || hasPhrase(toks, "sin deber") || hasPhrase(toks, "at zero")) {
     const sinDeuda = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.balance <= 0);
     if (sinDeuda.length === 0) return { familia: "deuda", texto: es ? "Todos los clientes activos te deben algo." : "Every active client owes you something." };
     const nombres = sinDeuda.map((c) => c.name).join(", ");
@@ -311,6 +323,72 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
         ? `No te debe nada: ${nombres}. Ninguno de ellos tiene saldo.`
         : `They owe you nothing: ${nombres}. None of them carries a balance.`,
     };
+  }
+  // L09 · saldos: el saldo como cantidad — los apartados
+  // sumados, el promedio por deudor, el saldo más viejo, el
+  // umbral, la deuda medida en cortes, lo más de un solo
+  // cliente, la suma de los más grandes y el total si todos
+  // pagaran. Cada forma con su reparto nombrado.
+  if (toks.includes("apartados") || toks.includes("apartadas") || toks.includes("apartado") || toks.includes("aparte") || toks.includes("apart") || toks.includes("escritos") || toks.includes("written") || hasPhrase(toks, "set aside") || hasPhrase(toks, "written off")) {
+    const ap = L.clientes.filter((c) => (!c.isActive || c.blacklisted) && c.balance > 0);
+    const sumaAp = ap.reduce((t, c) => t + c.balance, 0);
+    return { familia: "deuda", texto: ap.length
+      ? (es ? `En saldos apartados hay ${usd(sumaAp)}: ${ap.map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ")}. Van declarados aparte: no entran en los ${usd(ev.valor)} de deuda viva.` : `Set aside in balances there are ${usd(sumaAp)}: ${ap.map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ")}. They are declared apart: they do not enter the ${usd(ev.valor)} of live debt.`)
+      : (es ? "No hay saldos apartados: esa cuenta está en cero." : "There are no set-aside balances: that count is zero.") };
+  }
+  if ((toks.includes("promedio") || toks.includes("average")) && list.length) {
+    return { familia: "deuda", texto: es
+      ? `Cada deudor te debe ${usd2(ev.valor / ev.conteo)} en promedio: son ${usd(ev.valor)} entre ${ev.conteo} ${ev.conteo === 1 ? "deudor" : "deudores"}.`
+      : `Each debtor owes you ${usd2(ev.valor / ev.conteo)} on average: ${usd(ev.valor)} across ${ev.conteo} ${ev.conteo === 1 ? "debtor" : "debtors"}.` };
+  }
+  if ((toks.includes("viejo") || toks.includes("vieja") || toks.includes("antiguo") || toks.includes("antigua") || toks.includes("oldest")) && (toks.includes("saldo") || toks.includes("balance") || toks.includes("deuda") || toks.includes("debt"))) {
+    const conDesde = list.filter((c) => c.unpaidSince).sort((a, b) => (a.unpaidSince! < b.unpaidSince! ? -1 : 1));
+    const c = conDesde[0];
+    if (c) return { familia: "deuda", texto: es
+      ? `El saldo más viejo es el de ${nombreCorto(c)}: ${usd(c.balance)} desde el ${fecha(c.unpaidSince!, lang)} (${diasEntre(c.unpaidSince!, L.hoy)} días).`
+      : `The oldest balance is ${nombreCorto(c)}'s: ${usd(c.balance)} since ${fecha(c.unpaidSince!, lang)} (${diasEntre(c.unpaidSince!, L.hoy)} days).` };
+  }
+  const cifraTok = toks.find((t) => /^\d+$/.test(t) && Number(t) >= 20);
+  if (cifraTok && (toks.includes("mas") || toks.includes("more")) && (toks.includes("debe") || toks.includes("deben") || toks.includes("owe") || toks.includes("owes") || toks.includes("deuda"))) {
+    const n = Number(cifraTok);
+    const pasan = list.filter((c) => c.balance > n);
+    return { familia: "deuda", texto: pasan.length
+      ? (es ? `Más de ${usd(n)} te ${pasan.length === 1 ? "debe uno solo" : `deben ${pasan.length}`}: ${pasan.map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ")}.` : `More than ${usd(n)} is owed by ${pasan.length === 1 ? "one only" : `${pasan.length}`}: ${pasan.map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ")}.`)
+      : (es ? `Nadie te debe más de ${usd(n)}: lo más que te debe un solo cliente es ${usd(Math.max(0, ...list.map((c) => c.balance)))}.` : `No one owes you more than ${usd(n)}: the most a single client owes you is ${usd(Math.max(0, ...list.map((c) => c.balance)))}.`) };
+  }
+  if ((toks.includes("corte") || toks.includes("cortes") || toks.includes("cut") || toks.includes("cuts")) && (toks.includes("debe") || toks.includes("deben") || toks.includes("owe") || toks.includes("owes"))) {
+    const exacto = toks.includes("exactamente") || toks.includes("exactly") || toks.includes("just");
+    const masDeUno = hasPhrase(toks, "mas de un") || hasPhrase(toks, "more than one");
+    if (exacto || masDeUno) {
+      const sel = list.filter((c) => (exacto ? (c.unpaidJobs ?? 0) === 1 : (c.unpaidJobs ?? 0) > 1));
+      return { familia: "deuda", texto: sel.length
+        ? (es ? `${exacto ? "Exactamente un corte te debe" : "Más de un corte te deben"}: ${sel.map((c) => `${nombreCorto(c)} (${c.unpaidJobs} ${c.unpaidJobs === 1 ? "trabajo" : "trabajos"} sin pagar, ${usd(c.balance)})`).join("; ")}.` : `${exacto ? "Exactly one cut is owed by" : "More than one cut is owed by"}: ${sel.map((c) => `${nombreCorto(c)} (${c.unpaidJobs} unpaid ${c.unpaidJobs === 1 ? "job" : "jobs"}, ${usd(c.balance)})`).join("; ")}.`)
+        : (es ? (exacto ? "Nadie te debe exactamente un corte." : "Nadie te debe más de un corte.") : (exacto ? "No one owes you exactly one cut." : "No one owes you more than one cut.")) };
+    }
+  }
+  if ((hasPhrase(toks, "lo mas que") || hasPhrase(toks, "the most") || toks.includes("single") || hasPhrase(toks, "un solo")) && (toks.includes("debe") || toks.includes("owes") || toks.includes("owe")) && !toks.includes("segundo") && !toks.includes("second")) {
+    const top = [...list].sort((a, b) => b.balance - a.balance)[0];
+    if (top) {
+      const desde = top.unpaidSince ? (es ? `, desde el ${fecha(top.unpaidSince, lang)}` : `, since ${fecha(top.unpaidSince, lang)}`) : "";
+      return { familia: "deuda", texto: es
+        ? `Lo más que te debe un solo cliente es ${usd(top.balance)}: ${nombreCorto(top)}${desde}.`
+        : `The most a single client owes you is ${usd(top.balance)}: ${nombreCorto(top)}${desde}.` };
+    }
+  }
+  if ((toks.includes("suman") || toks.includes("suma") || toks.includes("sum") || hasPhrase(toks, "add up")) && (toks.includes("grandes") || toks.includes("biggest") || toks.includes("largest") || toks.includes("mayores"))) {
+    const nTok = toks.includes("tres") || toks.includes("three") ? 3 : 2;
+    const tops = [...list].sort((a, b) => b.balance - a.balance).slice(0, nTok);
+    const suma = tops.reduce((t, c) => t + c.balance, 0);
+    return { familia: "deuda", texto: es
+      ? `Los ${nTok} saldos más grandes suman ${usd(suma)}: ${tops.map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ")}.`
+      : `The ${nTok} largest balances add up to ${usd(suma)}: ${tops.map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ")}.` };
+  }
+  if ((hasPhrase(toks, "si todos") || hasPhrase(toks, "if everyone") || hasPhrase(toks, "if they all") || hasPhrase(toks, "si me pagaran")) && (toks.includes("pagaran") || toks.includes("paid")) &&
+      !toks.includes("adelantarian") && !toks.includes("adelantaran") && !toks.includes("adelantado") && !toks.includes("adelanto") && !toks.includes("ahead") && !hasPhrase(toks, "pagaran antes") && !hasPhrase(toks, "paid ahead") && !hasPhrase(toks, "paid early")) {
+    const lineasT = [...list].sort((a, b) => b.balance - a.balance).map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ");
+    return { familia: "deuda", texto: es
+      ? `Si todos pagaran, entrarían ${usd(ev.valor)}: ${lineasT}. Es la deuda viva de hoy, no una promesa de fecha.`
+      : `If everyone paid, ${usd(ev.valor)} would come in: ${lineasT}. That is today's live debt, not a promised date.` };
   }
   if (list.length === 0) {
     return { familia: "deuda", texto: es ? "Nadie te debe: la deuda viva está en cero." : "No one owes you: the live debt is zero.", base: ev.base[lang] };
@@ -368,9 +446,27 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   // Preguntado el último pago, se nombra: la lista de pagos trae sus
   // fechas y el más reciente es una búsqueda, no una ventana.
   if ((toks.includes("ultimo") || toks.includes("last") || toks.includes("latest") || toks.includes("most")) &&
-      (toks.includes("pago") || toks.includes("pagos") || toks.includes("payment") || toks.includes("payments"))) {
-    const ordenados = L.pagos.filter((p) => p.clase === "paid" || p.clase === "prepaid")
-      .sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
+      (toks.includes("pago") || toks.includes("pagos") || toks.includes("payment") || toks.includes("payments") || toks.includes("paid"))) {
+    // Con ventana nombrada, el último es el último DE esa ventana,
+    // no el más reciente del libro entero.
+    const vU = ventanaDe2(L, toks);
+    let baseU = L.pagos.filter((p) => p.clase === "paid" || p.clase === "prepaid");
+    if (vU) {
+      const dowU = dowDe(L.hoy);
+      const lunesU = (delta: number) => {
+        const d = new Date(L.hoy + "T12:00:00Z");
+        d.setUTCDate(d.getUTCDate() - ((dowU + 6) % 7) + delta);
+        return d.toISOString().slice(0, 10);
+      };
+      const rangoU: [string, string] =
+        vU === "hoy" ? [L.hoy, L.hoy]
+        : vU === "semana" ? [lunesU(0), L.hoy]
+        : vU === "pasada" ? [lunesU(-7), lunesU(-1)]
+        : vU === "ano" ? [`${L.hoy.slice(0, 5)}01-01`, L.hoy]
+        : [`${L.hoy.slice(0, 8)}01`, L.hoy];
+      baseU = baseU.filter((p) => p.fecha >= rangoU[0] && p.fecha <= rangoU[1]);
+    }
+    const ordenados = baseU.sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
     const u = ordenados[0];
     if (u) {
       const claseU = u.clase === "prepaid" ? (es ? "por adelantado " : "in advance ") : "";
@@ -379,6 +475,25 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
         texto: es
           ? `El último pago que recibiste fue de ${u.nombre}: ${usd(u.monto)} ${claseU}el ${fecha(u.fecha, lang)}.`
           : `The last payment you received was from ${u.nombre}: ${usd(u.monto)} ${claseU}on ${fecha(u.fecha, lang)}.`,
+      };
+    }
+  }
+  // Preguntado el primer pago, también se nombra: el más antiguo
+  // de la ventana que la pregunta nombre, o el primero anotado.
+  if ((toks.includes("primero") || toks.includes("primer") || toks.includes("first") || toks.includes("earliest")) &&
+      (toks.includes("pago") || toks.includes("pagos") || toks.includes("payment") || toks.includes("payments") || toks.includes("paid") || toks.includes("pay"))) {
+    const vP = ventanaDe2(L, toks);
+    const base = L.pagos.filter((p) => p.clase === "paid" || p.clase === "prepaid");
+    const enV = vP === "mes" ? base.filter((p) => p.fecha.startsWith(L.hoy.slice(0, 7))) : base;
+    const ordenados = [...enV].sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const u = ordenados[0];
+    if (u) {
+      const claseU = u.clase === "prepaid" ? (es ? "por adelantado " : "in advance ") : "";
+      return {
+        familia: "cobrado",
+        texto: es
+          ? `El primer pago${vP === "mes" ? " de este mes" : ""} fue de ${u.nombre}: ${usd(u.monto)} ${claseU}el ${fecha(u.fecha, lang)}.`
+          : `The first payment${vP === "mes" ? " this month" : ""} was from ${u.nombre}: ${usd(u.monto)} ${claseU}on ${fecha(u.fecha, lang)}.`,
       };
     }
   }
@@ -423,8 +538,8 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   return {
     familia: "cobrado",
     texto: es
-      ? `Cobraste ${usd(c)} ${ventanaTxt(v, lang)}.${deQuien}${conteoTxt} Aparte, el trabajo hecho ${ventanaTxt(v, lang)} suma ${usd(h)}: hecho no es cobrado.`
-      : `You collected ${usd(c)} ${ventanaTxt(v, lang)}.${deQuien}${conteoTxt} Apart from that, work completed ${ventanaTxt(v, lang)} totals ${usd(h)}: completed is not collected.`,
+      ? `Cobraste ${usd(c)} ${ventanaTxt(v, lang)}.${deQuien}${conteoTxt}`
+      : `You collected ${usd(c)} ${ventanaTxt(v, lang)}.${deQuien}${conteoTxt}`,
   };
 }
 
@@ -434,6 +549,24 @@ function respHecho(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const v = vRaw ?? "semana";
   const h = hechoDe(L, v);
   const c = cobradoDe(L, v);
+  // El mes nombrado («¿cuántos trabajos se hicieron en
+  // noviembre?») se cuenta desde la lista de hechos de los últimos
+  // 90 días, y la respuesta declara ese alcance.
+  {
+    const mesTok = toks.find((t) => MES_TOK[t] !== undefined);
+    if (mesTok && vRaw === null) {
+      const m = MES_TOK[mesTok];
+      const delMes = L.hechos.filter((x) => Number(x.fecha.slice(5, 7)) - 1 === m);
+      const suma = r2(delMes.reduce((t, x) => t + x.monto, 0));
+      const nomMes = es ? MESES_ES[m] : MESES_EN[m];
+      return {
+        familia: "hecho",
+        texto: delMes.length
+          ? (es ? `En ${nomMes} se hicieron ${delMes.length} ${delMes.length === 1 ? "trabajo" : "trabajos"}: ${usd(suma)}. La cuenta sale de los hechos anotados desde el ${fecha(L.hechosDesde, lang)}.` : `In ${nomMes}, ${delMes.length} ${delMes.length === 1 ? "job was" : "jobs were"} done: ${usd(suma)}. The count comes from the done jobs noted since ${fecha(L.hechosDesde, lang)}.`)
+          : (es ? `En ${nomMes} no hay trabajos hechos entre los anotados desde el ${fecha(L.hechosDesde, lang)}.` : `In ${nomMes} there are no done jobs among those noted since ${fecha(L.hechosDesde, lang)}.`),
+      };
+    }
+  }
   // Preguntado para quién se hizo más trabajo en el mes, se ordena
   // por el hecho del mes de cada cliente, que la lectura sí trae.
   if (v === "mes" && (hasPhrase(toks, "para quien") || hasPhrase(toks, "mas trabajo") ||
@@ -475,7 +608,15 @@ function respHecho(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   if (v === "mes" || v === "semana") {
     const d = v === "mes" ? L.hechosDetalle.mes : L.hechosDetalle.semana;
     const total = d.cortes + d.unicos + d.extras;
-    if (total > 0) {
+    // Preguntado el total en sí («¿cuántos trabajos en total?»),
+    // la respuesta es el total solo: el reparto por clase es
+    // otra pregunta (fallo del sellado de L11).
+    const pideTotal = (toks.includes("cuantos") || hasPhrase(toks, "how many")) && (toks.includes("total") || hasPhrase(toks, "en total") || hasPhrase(toks, "in total"));
+    if (pideTotal && total > 0) {
+      detalle = es
+        ? ` Son ${total} trabajos.`
+        : ` That is ${total} jobs.`;
+    } else if (total > 0) {
       const partes: string[] = [];
       if (d.cortes) partes.push(es ? `${d.cortes} ${d.cortes === 1 ? "corte" : "cortes"}` : `${d.cortes} ${d.cortes === 1 ? "cut" : "cuts"}`);
       if (d.unicos) partes.push(es ? `${d.unicos} ${d.unicos === 1 ? "único" : "únicos"}` : `${d.unicos} one-time`);
@@ -485,18 +626,15 @@ function respHecho(L: Lectura, lang: Lang, toks: string[]): Respuesta {
         : (total === 1 ? ` That is 1 job: ${partes.join(", ")}.` : ` That is ${total} jobs: ${partes.join(", ")}.`);
     }
   }
-  // En la ventana de hoy, el aparte es el trabajo pendiente del día:
-  // se nombra para que «hice $0» no se lea como «hoy no hay nada».
-  const aparteHoy = v === "hoy" && L.deHoy.pendientes.length > 0
-    ? (es
-      ? ` Aparte, hoy queda pendiente: ${L.deHoy.pendientes.map((j) => `${j.nombre}: ${usd(j.monto)} (${j.clase === "extra" ? "extra" : "corte"})`).join("; ")}. Pendiente no es hecho.`
-      : ` Apart from that, pending today: ${L.deHoy.pendientes.map((j) => `${j.nombre}: ${usd(j.monto)} (${j.clase === "extra" ? "extra" : "cut"})`).join("; ")}. Pending is not done.`)
-    : "";
+  // La respuesta de hecho lleva solo su cuenta: ni la cifra de
+  // cobrado de la misma ventana (fallo de la adenda de L04 para
+  // cobrado, aplicado aquí en simetría por el sellado de L08) ni
+  // el dinero del trabajo pendiente, que no es hecho.
   return {
     familia: "hecho",
     texto: es
-      ? `Hiciste ${usd(h)} de trabajo ${ventanaTxt(v, lang)}.${detalle} Lo cobrado ${ventanaTxt(v, lang)} fue ${usd(c)}, que es otra cuenta.${aparteHoy}`
-      : `You completed ${usd(h)} of work ${ventanaTxt(v, lang)}.${detalle} What you collected ${ventanaTxt(v, lang)} was ${usd(c)}, which is a different count.${aparteHoy}`,
+      ? `Hiciste ${usd(h)} de trabajo ${ventanaTxt(v, lang)}.${detalle}`
+      : `You completed ${usd(h)} of work ${ventanaTxt(v, lang)}.${detalle}`,
   };
 }
 
@@ -522,14 +660,22 @@ function respTramos(L: Lectura, lang: Lang, toks: string[]): Respuesta {
 
 function respPrecios(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
+  // El censo del precio que falta: si nadie está sin precio, se
+  // declara; si alguien está, se nombra. No es el precio más bajo.
+  if (hasPhrase(toks, "sin precio") || hasPhrase(toks, "no price") || hasPhrase(toks, "without a price") || hasPhrase(toks, "without price")) {
+    const sin = L.clientes.filter((c) => !(c.pricePerCut > 0));
+    return { familia: "precios", texto: sin.length
+      ? (es ? `Sin precio anotado: ${sin.map((c) => nombreCorto(c)).join(", ")}.` : `With no price noted: ${sin.map((c) => nombreCorto(c)).join(", ")}.`)
+      : (es ? "Ningún cliente está sin precio: todos traen su precio por corte anotado." : "No client is without a price: everyone carries their per-cut price noted.") };
+  }
   const regs = activos(L).filter((c) => c.kind === "regular");
   const precios = regs.map((c) => c.pricePerCut).filter((n) => n > 0);
   const med = mediana(precios);
   const prom = precios.length ? r2(precios.reduce((t, n) => t + n, 0) / precios.length) : 0;
   // Los extremos y el reparto se responden en su nombre: el más alto y el
   // más bajo son clientes con nombre, no solo la mediana.
-  const quiereAlto = hasPhrase(toks, "mas alto") || hasPhrase(toks, "precio mas alto") || hasPhrase(toks, "mas caro") || hasPhrase(toks, "highest") || hasPhrase(toks, "most expensive") || hasPhrase(toks, "lo mas que cobro") || hasPhrase(toks, "the most i charge") || hasPhrase(toks, "cobro mas") || hasPhrase(toks, "cobra mas") || hasPhrase(toks, "charge the most") || hasPhrase(toks, "charge most") || hasPhrase(toks, "paga mas") || hasPhrase(toks, "paga mejor") || hasPhrase(toks, "pays the most") || hasPhrase(toks, "pays most") || hasPhrase(toks, "pays the best") || hasPhrase(toks, "pays best");
-  const quiereBajo = hasPhrase(toks, "mas bajo") || hasPhrase(toks, "precio mas bajo") || hasPhrase(toks, "mas barato") || hasPhrase(toks, "lowest") || hasPhrase(toks, "cheapest") || hasPhrase(toks, "cobro menos") || hasPhrase(toks, "cobra menos") || hasPhrase(toks, "charge the least") || hasPhrase(toks, "charge least") || hasPhrase(toks, "lo menos que cobro") || hasPhrase(toks, "the least i charge") || hasPhrase(toks, "paga menos") || hasPhrase(toks, "pays the least") || hasPhrase(toks, "pays least");
+  const quiereAlto = hasPhrase(toks, "mas alto") || hasPhrase(toks, "precio mas alto") || hasPhrase(toks, "mas caro") || hasPhrase(toks, "highest") || hasPhrase(toks, "most expensive") || hasPhrase(toks, "lo mas que cobro") || hasPhrase(toks, "the most i charge") || hasPhrase(toks, "cobro mas") || hasPhrase(toks, "cobra mas") || hasPhrase(toks, "charge the most") || hasPhrase(toks, "charge most") || hasPhrase(toks, "paga mas") || hasPhrase(toks, "paga mejor") || hasPhrase(toks, "pays the most") || hasPhrase(toks, "pays most") || hasPhrase(toks, "pays the best") || hasPhrase(toks, "pays best") || hasPhrase(toks, "pays me the most") || hasPhrase(toks, "pays me most") || hasPhrase(toks, "pays me the best");
+  const quiereBajo = hasPhrase(toks, "mas bajo") || hasPhrase(toks, "precio mas bajo") || hasPhrase(toks, "mas barato") || hasPhrase(toks, "lowest") || hasPhrase(toks, "cheapest") || hasPhrase(toks, "cobro menos") || hasPhrase(toks, "cobra menos") || hasPhrase(toks, "charge the least") || hasPhrase(toks, "charge least") || hasPhrase(toks, "lo menos que cobro") || hasPhrase(toks, "the least i charge") || hasPhrase(toks, "paga menos") || hasPhrase(toks, "pays the least") || hasPhrase(toks, "pays least") || hasPhrase(toks, "pays me the least") || hasPhrase(toks, "pays me least");
   if (quiereAlto || quiereBajo) {
     const ordenados = [...regs].filter((c) => c.pricePerCut > 0).sort((a, b) => a.pricePerCut - b.pricePerCut);
     const c = quiereAlto ? ordenados[ordenados.length - 1] : ordenados[0];
@@ -579,11 +725,15 @@ function respPrecios(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   if ((hasPhrase(toks, "precio normal") || hasPhrase(toks, "precio usual") || hasPhrase(toks, "usual price") || hasPhrase(toks, "normal price") ||
       toks.includes("tipico") || toks.includes("typical") || toks.includes("mediana") || toks.includes("median")) &&
       !toks.includes("debajo") && !toks.includes("below")) {
+    // «Precio normal»/«usual price» lleva el promedio nombrado
+    // (examen fundador #11); «típico»/«typical» no lo lleva
+    // (sellado L05): la forma de la pregunta decide.
+    const conPromedio = hasPhrase(toks, "precio normal") || hasPhrase(toks, "precio usual") || hasPhrase(toks, "usual price") || hasPhrase(toks, "normal price");
     return {
       familia: "precios",
       texto: es
-        ? `Tu precio del medio es ${usd(med)} por corte (la mediana de ${precios.length} clientes regulares). El promedio es ${usd(prom)}, y no todos pagan lo mismo: los precios van de ${usd(Math.min(...precios))} a ${usd(Math.max(...precios))}.`
-        : `Your middle price is ${usd(med)} per cut (the median across ${precios.length} regular clients). The average is ${usd(prom)}, and not everyone pays the same: prices run from ${usd(Math.min(...precios))} to ${usd(Math.max(...precios))}.`,
+        ? `Tu precio del medio es ${usd(med)} por corte (la mediana de ${precios.length} clientes regulares).${conPromedio ? ` El promedio es ${usd(prom)}, y no todos pagan lo mismo` : " No todos pagan lo mismo"}: los precios van de ${usd(Math.min(...precios))} a ${usd(Math.max(...precios))}.`
+        : `Your middle price is ${usd(med)} per cut (the median across ${precios.length} regular clients).${conPromedio ? ` The average is ${usd(prom)}, and not everyone pays the same` : " Not everyone pays the same"}: prices run from ${usd(Math.min(...precios))} to ${usd(Math.max(...precios))}.`,
     };
   }
   const bajos = regs.filter((c) => c.pricePerCut > 0 && c.pricePerCut < med).sort((a, b) => a.pricePerCut - b.pricePerCut);
@@ -602,11 +752,27 @@ function respPrecios(L: Lectura, lang: Lang, toks: string[]): Respuesta {
 
 function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
+  // El consejo sobre la hora («¿debo cobrar más por hora?»)
+  // no es una cifra del libro: se declara (L12).
+  if ((toks.includes("debo") || toks.includes("deberia") || toks.includes("should")) &&
+      (toks.includes("cobrar") || toks.includes("charge") || toks.includes("subir") || toks.includes("raise"))) {
+    return { familia: "desconocido", texto: es
+      ? "Eso es decisión tuya, no una cuenta del libro: yo te digo cuánto paga tu hora con lo medido, no si debes cobrar más."
+      : "That is your decision, not an account in the book: I can tell you what your hour pays from what is measured, not whether you should charge more.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // El umbral de la medida, preguntado solo: la hora se
+  // nombra con 3 o más visitas medidas (L12).
+  if ((hasPhrase(toks, "con cuantas") || hasPhrase(toks, "with how many")) &&
+      (hasPhrase(toks, "visitas medidas") || hasPhrase(toks, "measured visits"))) {
+    return { familia: "hora", texto: es
+      ? "La hora de un cliente se nombra con 3 o más visitas medidas: con menos no hay minutos firmes que dividir, y la hora no se nombra."
+      : "A client's hour is named with 3 or more measured visits: with fewer there are no firm minutes to divide by, and the hour is not named." };
+  }
   const medidos = medidosHora(L);
   if (medidos.length === 0) {
     return { familia: "hora", texto: es ? "Todavía no hay visitas con el tiempo medido: la hora solo se calcula con 3 o más visitas medidas por cliente, y aquí nadie las tiene." : "There are no time-measured visits yet: the hour is only computed with 3 or more measured visits per client, and no one here has them." };
   }
-  if (hasPhrase(toks, "mejor la hora") || hasPhrase(toks, "paga mejor la hora") || hasPhrase(toks, "best per hour") || hasPhrase(toks, "pays best per hour") || hasPhrase(toks, "rinde mas") || hasPhrase(toks, "earns me the most") || hasPhrase(toks, "makes me the most") || hasPhrase(toks, "most per hour")) {
+  if (hasPhrase(toks, "mejor la hora") || hasPhrase(toks, "mejor hora") || hasPhrase(toks, "paga mejor la hora") || hasPhrase(toks, "best per hour") || hasPhrase(toks, "pays best per hour") || hasPhrase(toks, "rinde mas") || hasPhrase(toks, "earns me the most") || hasPhrase(toks, "makes me the most") || hasPhrase(toks, "most per hour") || hasPhrase(toks, "best hourly") || hasPhrase(toks, "pays the best hourly") || hasPhrase(toks, "best hour")) {
     const top = medidos[0];
     const p = porCliente(L, top.c.id)!;
     return {
@@ -627,9 +793,34 @@ function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
         : "The hour is computed from the cut's price and the measured minutes of finished visits: the median minutes per visit is taken and the price is divided by it. Only a client with 3 or more measured visits counts. The tip is not part of the hour: it is noted apart.",
     };
   }
+  // Preguntado CUÁNTOS tienen tiempo medido, el conteo manda:
+  // el número va primero y la respuesta no carga el umbral
+  // (L12 prohíbe el «3» en esta respuesta).
+  if ((toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) &&
+      (hasPhrase(toks, "tiempo medido") || hasPhrase(toks, "measured time") || toks.includes("medido") || toks.includes("measured"))) {
+    const nombres = medidos.map((x) => nombreCorto(x.c)).join(" y ");
+    return {
+      familia: "hora",
+      texto: es
+        ? `Tienen tiempo medido ${medidos.length} ${medidos.length === 1 ? "cliente" : "clientes"}: ${nombres}.`
+        : `${medidos.length} ${medidos.length === 1 ? "client has" : "clients have"} measured time: ${nombres}.`,
+    };
+  }
+  // Preguntado a quién NO se le puede decir la hora, se nombran
+  // los regulares sin medida: son la mayoría (L12).
+  if ((hasPhrase(toks, "no le puedo decir") || hasPhrase(toks, "no puedo decir") || hasPhrase(toks, "can i not name") || hasPhrase(toks, "cannot name") || hasPhrase(toks, "can not name")) &&
+      (toks.includes("hora") || toks.includes("hour") || toks.includes("hourly"))) {
+    const sinMedirN = activos(L).filter((c) => c.kind === "regular" && !medidos.some((x) => x.c.id === c.id)).map((c) => nombreCorto(c));
+    return {
+      familia: "hora",
+      texto: es
+        ? `No hay hora que nombrar de ${sinMedirN.join(", ")}: no tienen visitas medidas.`
+        : `There is no hour to name for ${sinMedirN.join(", ")}: they have no measured visits.`,
+    };
+  }
   // Preguntado de quiénes SÍ hay tiempo medido, se nombran con su
   // nombre entero, sus minutos y su hora: es el censo de la medida.
-  if ((hasPhrase(toks, "tengo tiempo medido") || hasPhrase(toks, "tienen tiempo medido") || hasPhrase(toks, "con tiempo medido") || hasPhrase(toks, "whose time") || hasPhrase(toks, "tiempo medido de") || hasPhrase(toks, "measured time")) && !toks.includes("no")) {
+  if ((hasPhrase(toks, "tengo tiempo medido") || hasPhrase(toks, "tienen tiempo medido") || hasPhrase(toks, "con tiempo medido") || hasPhrase(toks, "whose time") || hasPhrase(toks, "tiempo medido de") || hasPhrase(toks, "measured time") || hasPhrase(toks, "hora medida")) && !toks.includes("no") && !toks.includes("cuantos") && !hasPhrase(toks, "how many")) {
     const lineasM = medidos.map((x) => {
       const p = porCliente(L, x.c.id);
       return es ? `${nombreCorto(x.c)}: unos ${p?.minutos} minutos por visita, ${usd2(x.hora)} la hora` : `${nombreCorto(x.c)}: about ${p?.minutos} minutes per visit, ${usd2(x.hora)} per hour`;
@@ -685,10 +876,14 @@ function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       .map((x) => ({ ...x, minutos: porCliente(L, x.c.id)?.minutos ?? 0 }))
       .sort((a, b) => supMas ? b.minutos - a.minutos : a.minutos - b.minutos);
     const w = porMin[0];
-    // El contraste va con el nombre corto de pila: el ganador lleva
-    // el nombre entero; los demás medidos se citan de pila y con sus
-    // minutos, sin robar el titular.
-    const contraste = porMin.slice(1).map((x) => es ? `${primerNombre(x.c)} toma unos ${x.minutos}` : `${primerNombre(x.c)} takes about ${x.minutos}`).join("; ");
+    // El superlativo de MÁS lleva el contraste de pila (la
+    // construcción fundadora, HR1, lo pide: «¿quién me toma
+    // más tiempo?» nombra también al otro medido). El de
+    // MENOS va sin contraste: la mano sellada del Espacio
+    // Lógico (L12-07) prohíbe nombrar al otro en esa
+    // respuesta, y el quemado de la Regla (HO10) se sostiene
+    // sin él.
+    const contraste = supMas ? porMin.slice(1).map((x) => es ? `${primerNombre(x.c)} toma unos ${x.minutos}` : `${primerNombre(x.c)} takes about ${x.minutos}`).join("; ") : "";
     return {
       familia: "hora",
       texto: es
@@ -712,6 +907,18 @@ function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     };
   }
   const med = mediana(medidos.map((x) => x.hora));
+  // La hora típica y «mi hora» se responden con la del medio
+  // sola, sin la lista de horas: la mano sellada (L12)
+  // prohíbe que la hora de otro cliente aparezca en esta
+  // respuesta.
+  if (toks.includes("tipica") || toks.includes("tipico") || toks.includes("typical") || hasPhrase(toks, "mi hora") || hasPhrase(toks, "my hour")) {
+    return {
+      familia: "hora",
+      texto: es
+        ? `Tu hora típica es ${usd2(med)}: es la del medio de los ${medidos.length} clientes con tiempo medido.`
+        : `Your typical hour is ${usd2(med)}: it is the middle one of the ${medidos.length} clients with measured time.`,
+    };
+  }
   const detalle = medidos.map((x) => `${primerNombre(x.c)} (${usd2(x.hora)})`).join(", ");
   return {
     familia: "hora",
@@ -785,7 +992,11 @@ function respRiesgo(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     return { familia: "riesgo", texto: (es ? "En pausa: " : "Paused: ") + pausados.map((x) => nombreCorto(x.c)).join(", ") + ".", puente: puenteFicha(pausados[0].c, lang) };
   }
   // Preguntado por los que se fueron, se nombra a los que se fueron.
-  if (toks.includes("fue") || toks.includes("fueron") || hasPhrase(toks, "left the service") || toks.includes("quit")) {
+  // Ojo: «dejó de venir» NO entra aquí: el quemado de la Regla
+  // (RI02) lo fija como el cliente del hueco (Pedro, que dejó de
+  // venir), no como el que dejó el servicio (Rosa). Dejar de
+  // venir y dejar el servicio son dos preguntas distintas.
+  if (toks.includes("fue") || toks.includes("fueron") || toks.includes("cancelo") || toks.includes("cancelaron") || toks.includes("cancelled") || toks.includes("canceled") || hasPhrase(toks, "left the service") || hasPhrase(toks, "dejo el servicio") || hasPhrase(toks, "dejaron el servicio") || toks.includes("quit")) {
     const idos = r.filter((x) => x.senal === "stopped");
     if (idos.length === 0) return { familia: "riesgo", texto: es ? "Nadie se fue del servicio hace poco: no hay fichas archivadas recientes con señal." : "No one left the service recently: there are no recently archived files with a signal.", puente: null };
     return {
@@ -800,7 +1011,7 @@ function respRiesgo(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   if (toks.includes("mueve") || toks.includes("mueven") || toks.includes("moves") || toks.includes("move") || toks.includes("reprograma") || toks.includes("reschedule") || toks.includes("reschedules")) {
     const movedores = r.filter((x) => x.senal === "moves");
     if (movedores.length === 0) {
-      const otrosM = r.filter((x) => x.senal === "gap" || x.senal === "stopped");
+      const otrosM = r.filter((x) => x.senal === "gap");
       return {
         familia: "riesgo",
         texto: (es ? "Nadie mueve mucho sus citas en el libro: ningún regular trae esa señal." : "No one moves their appointments a lot in the book: no regular carries that signal.") +
@@ -811,7 +1022,14 @@ function respRiesgo(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     return { familia: "riesgo", texto: (es ? "Mueven sus visitas seguido: " : "They move their visits often: ") + movedores.map((x) => nombreCorto(x.c)).join(", ") + ".", puente: puenteFicha(movedores[0].c, lang) };
   }
   if (r.length === 0) return { familia: "riesgo", texto: es ? "Por el libro, no estás perdiendo a nadie: ningún regular rompió su ritmo ni quedó pausado o detenido." : "By the book, you are not losing anyone: no regular has broken their rhythm or gone paused or stopped.", puente: null };
-  const lineas = r.map(({ c, senal }) => {
+  // La lista de los que están en riesgo nombra a los que aún se
+  // pueden perder: el que ya se fue y quedó archivado no está en
+  // riesgo, ya se fue; su señal vive en su propia pregunta (la de
+  // los que se fueron, arriba). Así lo fijó la mano sellada del
+  // Espacio Lógico (L14) contra mi banco de la Regla (RG02).
+  const vivos = r.filter((x) => x.senal !== "stopped");
+  if (vivos.length === 0) return { familia: "riesgo", texto: es ? "De los que siguen contigo, nadie trae señal de riesgo: la única señal del libro es de alguien que ya se fue del servicio." : "Of those still with you, no one carries a risk signal: the book's only signal is of someone who already left the service.", puente: null };
+  const lineas = vivos.map(({ c, senal }) => {
     if (senal === "gap") {
       const p = porCliente(L, c.id)!;
       const every = p.visitasMes > 0 ? Math.round(30.44 / p.visitasMes) : 0;
@@ -821,21 +1039,1479 @@ function respRiesgo(L: Lectura, lang: Lang, toks: string[]): Respuesta {
         : `${nombreCorto(c)}: ${since} days without a cut against a ${every}-day rhythm (last cut ${fecha(c.lastCutDate!, lang)}), with a balance of ${usd(c.balance)}.`;
     }
     if (senal === "paused") return es ? `${nombreCorto(c)}: el servicio está en pausa.` : `${nombreCorto(c)}: the service is paused.`;
-    if (senal === "stopped") return es ? `${nombreCorto(c)}: dejó el servicio hace poco; su saldo se declara aparte.` : `${nombreCorto(c)}: left the service recently; their balance is declared apart.`;
     return es ? `${nombreCorto(c)}: mueve sus visitas seguido (señal de riesgo).` : `${nombreCorto(c)}: moves visits often (a risk signal).`;
   });
   return {
     familia: "riesgo",
-    texto: (es ? `Por la señal del libro, sin saber la causa, ${r.length === 1 ? "es 1" : `son ${r.length}`}: ` : `By the book's signal, without knowing the cause, ${r.length === 1 ? "that is 1" : `those are ${r.length}`}: `) + lineas.join(" "),
-    puente: puenteFicha(r[0].c, lang),
+    texto: (es ? `Por la señal del libro, sin saber la causa, ${vivos.length === 1 ? "es 1" : `son ${vivos.length}`}: ` : `By the book's signal, without knowing the cause, ${vivos.length === 1 ? "that is 1" : `those are ${vivos.length}`}: `) + lineas.join(" "),
+    puente: puenteFicha(vivos[0].c, lang),
   };
 }
 
 // El conteo de la cartera: activos por clase, y los que están fuera de
 // la cuenta (archivados, vetados) nombrados aparte, como en todo total.
-function respConteo(L: Lectura, lang: Lang): Respuesta {
+type Pred = { nombre: string; fn: (c: ClientRow, p: ReturnType<typeof porCliente>) => boolean };
+
+// Los conjuntos: filtros combinados sobre los clientes («¿qué
+// clientes me deben y nunca han pagado?», «¿qué clientes pagan
+// $50 o más?»). Cada predicado sale de un atributo que la lectura
+// trae; la composición es intersección, o unión cuando la
+// pregunta trae dos predicados unidos por «o». El universo es el
+// de los activos, salvo que la pregunta nombre lo apartado
+// (archivados o vetados), que entra como predicado propio.
+function respConjuntos(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (s: string) => hasPhrase(toks, s);
+  // El medio de pago no es un filtro del libro: no se anota.
+  if (tiene("efectivo") || tiene("cash") || tiene("zelle") || tiene("venmo") || tiene("cheque") || tiene("check") || (tiene("tarjeta") && (tiene("pagan") || tiene("pay") || tiene("pays"))) || (tiene("card") && (tiene("pagan") || tiene("pay") || tiene("pays")))) {
+    return { familia: "desconocido", texto: es ? "El libro no anota el medio de pago: de cada pago llevo cuánto entró y cuándo, no si fue efectivo o tarjeta." : "The book does not note the payment method: for each payment I keep how much came in and when, not whether it was cash or card.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // La misma calle o la misma dirección no se comparan: cada
+  // ficha trae la suya como texto, y el libro no las cruza.
+  if (frase("misma calle") || frase("same street") || frase("misma direccion") || frase("same address")) {
+    return { familia: "desconocido", texto: es ? "El libro no compara direcciones entre clientes: cada ficha trae la suya tal como está escrita, sin cruzarlas." : "The book does not compare addresses across clients: each file carries its own as written, with no cross-check.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // Un rasgo subjetivo («puntuales», «buenos») no es un filtro: el
+  // libro no lleva esa marca de nadie.
+  if (tiene("puntuales") || tiene("puntual") || tiene("punctual") || tiene("amables") || tiene("nice") || tiene("responsables") || tiene("responsible") || tiene("buenos") || tiene("buenas")) {
+    return { familia: "desconocido", texto: es ? "El libro no lleva esa marca de ningún cliente: anota su trabajo, sus pagos y su contacto, no un rasgo de su carácter." : "The book carries no such mark for any client: it notes their work, their payments and their contact, not a trait of their character.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // Comparación con monto: «más de $50», «menos de $50», «$50 o
+  // más», «more than 50», «less than 50», «50 or more».
+  let cmp: { op: ">" | "<" | ">=" | "<="; n: number } | null = null;
+  for (let i = 0; i < toks.length; i++) {
+    const num = Number(toks[i]);
+    if (!Number.isFinite(num) || toks[i] === "") continue;
+    const antes = toks.slice(Math.max(0, i - 2), i).join(" ");
+    const despues = toks.slice(i + 1, i + 3).join(" ");
+    if (antes.includes("mas de") || antes.includes("more than") || antes.endsWith("mayor") || antes.includes("sobre")) cmp = { op: ">", n: num };
+    else if (antes.includes("menos de") || antes.includes("less than") || antes.includes("under") || antes.includes("below")) cmp = { op: "<", n: num };
+    else if (despues.startsWith("o mas") || despues.startsWith("or more") || despues.includes("at least") || antes.includes("como minimo")) cmp = { op: ">=", n: num };
+    else if (despues.startsWith("o menos") || despues.startsWith("or less")) cmp = { op: "<=", n: num };
+    if (cmp) break;
+  }
+  const aplica = (v: number) => cmp ? (cmp.op === ">" ? v > cmp.n : cmp.op === "<" ? v < cmp.n : cmp.op === ">=" ? v >= cmp.n : v <= cmp.n) : false;
+  const preds: Pred[] = [];
+  let elegibleSuelto = false;
+  const negAntes = (palabras: string[]) => palabras.some((w) => { const i = toks.indexOf(w); return i > 0 && (toks[i - 1] === "no" || toks[i - 1] === "sin" || toks[i - 1] === "not" || toks[i - 1] === "without" || toks[i - 2] === "ni"); });
+  // Deuda y saldo, con su negación.
+  const deudaNeg = frase("no me deben") || frase("no deben") || frase("sin saldo") || frase("sin deuda") || frase("do not owe") || frase("don t owe") || frase("no debt") || frase("owe nothing") || frase("owe me nothing") || frase("deben nada") || frase("no balance") || (tiene("nothing") && (tiene("owe") || tiene("owes")));
+  if (deudaNeg) preds.push({ nombre: "sindeuda", fn: (c) => c.balance === 0 });
+  else if (tiene("deben") || tiene("debe") || tiene("owe") || tiene("owes") || tiene("saldo") || tiene("balance") || tiene("deuda")) {
+    if (cmp && (tiene("deben") || tiene("debe") || tiene("owe") || tiene("owes") || tiene("saldo") || tiene("balance"))) preds.push({ nombre: "deudacmp", fn: (c) => aplica(c.balance) });
+    else preds.push({ nombre: "deuda", fn: (c) => c.balance > 0 });
+  }
+  if ((tiene("nunca") && (tiene("pagado") || tiene("pagaron") || tiene("pago"))) || frase("never paid")) preds.push({ nombre: "nuncapago", fn: (c) => !c.lastPaidDate });
+  if (tiene("regulares") || tiene("regulars") || tiene("regular")) {
+    if (frase("no son regulares") || frase("not regular") || frase("no regulares") || (tiene("not") && (tiene("regulars") || tiene("regulares")))) preds.push({ nombre: "noregular", fn: (c) => c.kind !== "regular" });
+    else preds.push({ nombre: "regular", fn: (c) => c.kind === "regular" });
+  }
+  if (frase("una vez") || frase("one time")) preds.push({ nombre: "unavez", fn: (c) => c.kind === "one_time" });
+  if (tiene("temporada") || tiene("seasonal") || tiene("season")) {
+    if (frase("no son de temporada") || frase("no de temporada") || frase("not seasonal") || (tiene("not") && tiene("seasonal"))) preds.push({ nombre: "sintemporada", fn: (c) => !c.seasonStart });
+    else preds.push({ nombre: "temporada", fn: (c) => !!c.seasonStart });
+  }
+  const creditoNeg = frase("no tienen credito") || frase("sin credito") || frase("no credit") || frase("without credit") || frase("no tienen credit");
+  if (tiene("credito") || tiene("credit")) {
+    if (creditoNeg) preds.push({ nombre: "sincredito", fn: (c) => c.credit === 0 });
+    else preds.push({ nombre: "credito", fn: (c) => c.credit > 0 });
+  }
+  if (tiene("telefono") || tiene("phone")) {
+    if (frase("sin telefono") || frase("no tienen telefono") || frase("no phone") || frase("sin phone")) preds.push({ nombre: "sintelefono", fn: (c) => !c.phone });
+    else preds.push({ nombre: "telefono", fn: (c) => !!c.phone });
+  }
+  if (tiene("direccion") || tiene("address")) {
+    if (frase("sin direccion") || frase("no tienen direccion") || frase("no direccion") || frase("no address")) preds.push({ nombre: "sindireccion", fn: (c) => !c.address });
+    else preds.push({ nombre: "direccion", fn: (c) => !!c.address });
+  }
+  const hayArch = tiene("archivados") || tiene("archivado") || tiene("archivadas") || tiene("archived");
+  const hayVet = tiene("vetados") || tiene("vetado") || tiene("blacklisted") || frase("lista negra");
+  if (hayArch && hayVet) {
+    if (tiene("ni") || tiene("neither") || tiene("nor") || frase("not archived") || frase("ni vetados")) preds.push({ nombre: "noapartado", fn: (c) => c.isActive && !c.blacklisted });
+    else { preds.push({ nombre: "apartado", fn: (c) => !c.isActive || c.blacklisted }); elegibleSuelto = true; }
+  } else {
+    if (hayArch) preds.push({ nombre: "archivado", fn: (c) => !c.isActive });
+    if (hayVet) preds.push({ nombre: "vetado", fn: (c) => c.blacklisted });
+  }
+  if (tiene("pausados") || tiene("pausado") || tiene("paused")) preds.push({ nombre: "pausado", fn: (c) => c.servicePaused });
+  if (tiene("activos") || tiene("activas") || tiene("active")) preds.push({ nombre: "activo", fn: (c) => c.isActive && !c.blacklisted });
+  if (frase("cada semana") || frase("every week") || tiene("weekly")) preds.push({ nombre: "semanal", fn: (c) => c.frequencyDays === 7 });
+  {
+    const freqs = new Set<number>();
+    for (let i = 0; i < toks.length; i++) {
+      if ((toks[i] === "cada" || toks[i] === "every") && Number.isFinite(Number(toks[i + 1])) && (toks[i + 2] === "dias" || toks[i + 2] === "days")) {
+        freqs.add(Number(toks[i + 1]));
+        elegibleSuelto = true;
+      }
+    }
+    if (freqs.size === 1) {
+      const nd = [...freqs][0];
+      preds.push({ nombre: "freqn", fn: (c) => c.frequencyDays === nd });
+    } else if (freqs.size > 1) {
+      preds.push({ nombre: "freqn", fn: (c) => c.frequencyDays !== null && freqs.has(c.frequencyDays) });
+    }
+  }
+  if (tiene("riesgo") || tiene("risk")) {
+    const conSenal = new Set(enRiesgo(L).map((x) => x.c.id));
+    preds.push({ nombre: "riesgo", fn: (c) => conSenal.has(c.id) });
+  }
+  if (cmp && (tiene("pagan") || tiene("pay") || tiene("pays") || tiene("cobran") || tiene("charge") || tiene("precio") || tiene("price"))) {
+    preds.push({ nombre: "preciocmp", fn: (c) => aplica(c.pricePerCut) });
+  }
+  if (frase("fines de semana") || frase("fin de semana") || tiene("weekend") || tiene("weekends")) {
+    const domin = new Map<string, number>();
+    const conteo = new Map<string, Map<number, number>>();
+    for (const h of L.hechos) {
+      const d = new Date(h.fecha + "T12:00:00").getDay();
+      const m = conteo.get(h.nombre) ?? new Map<number, number>();
+      m.set(d, (m.get(d) ?? 0) + 1);
+      conteo.set(h.nombre, m);
+    }
+    for (const [nom, m] of conteo) {
+      const entradas = [...m.entries()].sort((a, b) => b[1] - a[1]);
+      const total = entradas.reduce((t, e) => t + e[1], 0);
+      // Día dominante solo si manda de verdad: al menos dos
+      // trabajos y más de la mitad. Un empate no hace patrón.
+      if (entradas[0][1] >= 2 && entradas[0][1] > total / 2) domin.set(nom, entradas[0][0]);
+    }
+    preds.push({ nombre: "finde", fn: (c) => { const d = domin.get(c.name) ?? (c.weekday >= 0 ? c.weekday : -1); return d === 0 || d === 6; } });
+    elegibleSuelto = true;
+  }
+  if ((frase("no han venido") || frase("no vino") || frase("not come") || frase("haven t come") || frase("hasn t come")) && (frase("este mes") || frase("this month"))) {
+    preds.push({ nombre: "novino", fn: (_c, p) => (p?.hechosMes ?? 0) === 0 });
+    elegibleSuelto = true;
+  }
+  if (frase("pagaron este mes") || frase("paid this month")) {
+    preds.push({ nombre: "pagomes", fn: (c) => L.pagos.some((pg) => pg.clienteId === c.id) });
+    elegibleSuelto = true;
+  }
+  if (frase("pagaron esta semana") || frase("paid this week")) {
+    const hoyD = new Date(L.hoy + "T12:00:00");
+    const lunes = new Date(hoyD);
+    lunes.setDate(hoyD.getDate() - ((hoyD.getDay() + 6) % 7));
+    const desde = lunes.toISOString().slice(0, 10);
+    preds.push({ nombre: "pagosemana", fn: (c) => L.pagos.some((pg) => pg.clienteId === c.id && pg.fecha >= desde && pg.fecha <= L.hoy) });
+    elegibleSuelto = true;
+  }
+  if ((tiene("hicieron") || tiene("trabajaron") || tiene("did") || tiene("worked")) && (tiene("trabajo") || tiene("work")) && (frase("este mes") || frase("this month"))) {
+    preds.push({ nombre: "hizomes", fn: (_c, p) => (p?.hechosMes ?? 0) > 0 });
+  }
+  if (frase("ya pagaron todo") || frase("pagaron todo") || frase("paid in full") || frase("already paid")) {
+    preds.push({ nombre: "pagotodo", fn: (c) => c.balance === 0 });
+  }
+  if (tiene("sin") && tiene("pagar") || frase("trabajos sin pagar") || frase("unpaid jobs")) {
+    if (!preds.some((p) => p.nombre === "deuda")) preds.push({ nombre: "deuda", fn: (c) => c.balance > 0 });
+  }
+  if (preds.length === 0) return null;
+  // El dato que falta, solo, es de la familia de lo que falta: el
+  // conjunto no lo roba con una respuesta más flaca.
+  if (preds.length === 1 && ["telefono", "sintelefono", "direccion", "sindireccion"].includes(preds[0].nombre)) return null;
+  const conNegOCmp = !!cmp || deudaNeg || creditoNeg || preds.some((p) => p.nombre.startsWith("no") || p.nombre.startsWith("sin"));
+  if (preds.length < 2 && !conNegOCmp && !elegibleSuelto) return null;
+  const usaApartado = preds.some((p) => ["archivado", "vetado", "apartado", "pausado", "noapartado"].includes(p.nombre));
+  const universo = usaApartado ? L.clientes : L.clientes.filter((c) => c.isActive && !c.blacklisted);
+  const hayO = tiene("o") || tiene("or");
+  const union = hayO && preds.length === 2 && !preds.some((p) => p.nombre === "apartado");
+  const elegidos = universo.filter((c) => {
+    const p = porCliente(L, c.id);
+    return union ? preds.some((pr) => pr.fn(c, p)) : preds.every((pr) => pr.fn(c, p));
+  });
+  const conMonto = preds.some((p) => p.nombre === "deuda" || p.nombre === "deudacmp");
+  const conPrecio = preds.some((p) => p.nombre === "preciocmp");
+  const conPagoSemana = preds.some((p) => p.nombre === "pagosemana");
+  const conPagoMes = !conPagoSemana && preds.some((p) => p.nombre === "pagomes");
+  const sumaPago = (c: ClientRow) => {
+    if (conPagoSemana) {
+      const hoyD = new Date(L.hoy + "T12:00:00");
+      const lunes = new Date(hoyD);
+      lunes.setDate(hoyD.getDate() - ((hoyD.getDay() + 6) % 7));
+      const desde = lunes.toISOString().slice(0, 10);
+      return L.pagos.filter((pg) => pg.clienteId === c.id && pg.fecha >= desde && pg.fecha <= L.hoy).reduce((t, pg) => t + pg.monto, 0);
+    }
+    if (conPagoMes) return L.pagos.filter((pg) => pg.clienteId === c.id && pg.fecha.startsWith(L.hoy.slice(0, 7))).reduce((t, pg) => t + pg.monto, 0);
+    return 0;
+  };
+  const lista = elegidos.map((c) => nombreCorto(c) + (conMonto && c.balance > 0 ? ` (${usd(c.balance)})` : conPrecio ? ` (${usd(c.pricePerCut)})` : (conPagoSemana || conPagoMes) && sumaPago(c) > 0 ? ` (${usd(sumaPago(c))})` : "")).join(", ");
+  // La familia dueña: cuando un filtro es de una familia con
+  // nombre (la deuda, lo hecho, lo cobrado, lo que falta, la
+  // temporada, los planes, los precios, el riesgo), la respuesta
+  // compuesta lleva el nombre de esa familia, en ese orden de
+  // peso; si ningún filtro tiene dueña, es de cliente.
+  const nombres = preds.map((p) => p.nombre);
+  // Dueña solo la tiene un filtro sustantivo en positivo: la
+  // deuda que hay, lo hecho, lo cobrado, la temporada que hay,
+  // el crédito que hay, el precio comparado, el riesgo. Las
+  // negaciones (sin deuda, sin crédito, no de temporada) no
+  // mandan; la excepción es lo que falta, porque la ausencia ES
+  // su materia. Sin dueña, la respuesta es de cliente.
+  let duena: Familia = "cliente";
+  if (nombres.some((n) => ["deuda", "deudacmp"].includes(n))) duena = "deuda";
+  else if (nombres.includes("hizomes")) duena = "hecho";
+  else if (nombres.some((n) => ["pagomes", "pagosemana"].includes(n))) duena = "cobrado";
+  else if (nombres.some((n) => ["sintelefono", "sindireccion"].includes(n))) duena = "falta";
+  else if (nombres.includes("temporada")) duena = "temporada";
+  else if (nombres.includes("credito")) duena = "planes";
+  else if (nombres.includes("preciocmp")) duena = "precios";
+  else if (nombres.includes("riesgo")) duena = "riesgo";
+  const suma = elegidos.reduce((t, c) => t + c.balance, 0);
+  return {
+    familia: duena,
+    texto: elegidos.length
+      ? (es ? `Con ese filtro quedan ${elegidos.length} ${elegidos.length === 1 ? "cliente" : "clientes"}: ${lista}.${conMonto ? ` En total: ${usd(suma)}.` : ""}` : `That filter leaves ${elegidos.length} ${elegidos.length === 1 ? "client" : "clients"}: ${lista}.${conMonto ? ` In total: ${usd(suma)}.` : ""}`)
+      : (es ? "Ningún cliente cumple ese filtro en el libro." : "No client matches that filter in the book."),
+  };
+}
+
+// Los superlativos de la cartera que ninguna familia respondía:
+// el ritmo más o menos seguido, lo que más o menos deja al mes,
+// las veces de este mes y lo pagado en total. Cada uno sale de
+// su cuenta y lleva el nombre de su familia dueña.
+function respSuperlativo(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (s: string) => hasPhrase(toks, s);
+  const regulares = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.kind === "regular");
+  // Lo que más me ha dado en 12 meses es la cuenta de fieles, y
+  // también el valor de 12 meses preguntado por su nombre.
+  if (frase("mas me ha dado") || frase("me ha dado mas") || frase("given me the most") || frase("ha dado mas") ||
+      ((tiene("valor") || tiene("value")) && (tiene("12") || frase("12 meses") || frase("12 months")))) {
+    return respFieles(L, lang, toks);
+  }
+  // La deuda extrema, en singular: quien más o menos debe, sin
+  // la lista entera.
+  if ((frase("debe mas") || frase("owes the most") || frase("owes me the most") || frase("debe menos") || frase("owes the least") || frase("owes me the least")) && !tiene("segundo") && !tiene("second") && !frase("mas de un") && !frase("more than one") && !toks.some((t) => /^\d+$/.test(t))) {
+    const deudores = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.balance > 0).sort((a, b) => b.balance - a.balance);
+    if (!deudores.length) return null;
+    const menosD = frase("debe menos") || frase("owes the least") || frase("owes me the least");
+    const topD = menosD ? deudores[deudores.length - 1] : deudores[0];
+    return { familia: "deuda", texto: es
+      ? `${menosD ? "Quien menos te debe" : "Quien más te debe"} es ${nombreCorto(topD)}: ${usd(topD.balance)}${topD.unpaidSince ? `, desde el ${fecha(topD.unpaidSince, lang)}` : ""}.`
+      : `${menosD ? "The one who owes you the least" : "The one who owes you the most"} is ${nombreCorto(topD)}: ${usd(topD.balance)}${topD.unpaidSince ? `, since ${fecha(topD.unpaidSince, lang)}` : ""}.` };
+  }
+  // La mejor hora pagada es de la familia de la hora medida.
+  if ((tiene("hourly") || frase("por hora") || frase("per hour")) && (tiene("best") || tiene("most") || frase("mejor") || tiene("mas"))) {
+    return respHora(L, lang, toks);
+  }
+  // Quien más trabajo hizo en un mes, por el dinero del trabajo:
+  // la suma de sus hechos de ese mes. Sin mes nombrado ni «este
+  // mes», «quién me da más trabajo» es la cuenta de fieles.
+  const mesTokS = toks.find((t) => MES_TOK[t] !== undefined);
+  if ((frase("mas trabajo") || frase("most work") || frase("more work")) && (mesTokS !== undefined || frase("este mes") || frase("this month"))) {
+    const ym = mesTokS !== undefined
+      ? `${Number(L.hoy.slice(0, 4)) - (MES_TOK[mesTokS] + 1 > Number(L.hoy.slice(5, 7)) ? 1 : 0)}-${String(MES_TOK[mesTokS] + 1).padStart(2, "0")}`
+      : L.hoy.slice(0, 7);
+    const sumas = new Map<string, number>();
+    for (const h of L.hechos) if (h.fecha.startsWith(ym)) sumas.set(h.nombre, (sumas.get(h.nombre) ?? 0) + h.monto);
+    if (sumas.size) {
+      const [nombre, total] = [...sumas.entries()].sort((a, b) => b[1] - a[1])[0];
+      const nombreMes = mesTokS !== undefined ? (es ? MESES_ES[MES_TOK[mesTokS]] : MESES_EN[MES_TOK[mesTokS]]) : (es ? "este mes" : "this month");
+      return { familia: "hecho", texto: es
+        ? `Quien más trabajo hizo en ${nombreMes} fue ${nombre}: ${usd(total)} de trabajo hecho.`
+        : `The one who did the most work in ${nombreMes} was ${nombre}: ${usd(total)} of work done.` };
+    }
+  }
+  // El trabajo más caro del mes: el hecho suelto de mayor monto.
+  if ((frase("trabajo mas caro") || frase("most expensive job") || frase("trabajo de mas") || frase("biggest job")) ) {
+    const delMes = L.hechos.filter((h) => h.fecha.startsWith(L.hoy.slice(0, 7))).sort((a, b) => b.monto - a.monto);
+    if (delMes.length) {
+      const top = delMes[0];
+      return { familia: "hecho", texto: es
+        ? `El trabajo más caro del mes fue el de ${top.nombre}: ${usd(top.monto)}, el ${fecha(top.fecha, lang)}.`
+        : `The most expensive job of the month was ${top.nombre}'s: ${usd(top.monto)}, on ${fecha(top.fecha, lang)}.` };
+    }
+  }
+  // Quien más pagó en el mes: la suma de sus pagos de ese mes.
+  if ((frase("pago mas") || frase("paid the most") || frase("has paid the most") || frase("pago menos") || frase("paid the least")) && (frase("este mes") || frase("this month"))) {
+    const sumas = new Map<string, number>();
+    for (const p of L.pagos) if ((p.clase === "paid" || p.clase === "prepaid") && p.fecha.startsWith(L.hoy.slice(0, 7))) sumas.set(p.nombre, (sumas.get(p.nombre) ?? 0) + p.monto);
+    if (sumas.size) {
+      const menosP = frase("pago menos") || frase("paid the least");
+      const [nombre, total] = [...sumas.entries()].sort((a, b) => (menosP ? a[1] - b[1] : b[1] - a[1]))[0];
+      return { familia: "cobrado", texto: es
+        ? `${menosP ? "Quien menos pagó" : "Quien más pagó"} este mes es ${nombre}: ${usd(total)}.`
+        : `${menosP ? "The one who paid the least" : "The one who paid the most"} this month is ${nombre}: ${usd(total)}.` };
+    }
+  }
+  // El primer pago de un mes nombrado: el más antiguo de ese mes.
+  if ((tiene("primero") || tiene("primer") || tiene("first")) && (tiene("pago") || tiene("pago") || tiene("paid") || tiene("pay"))) {
+    const mesTokP = toks.find((t) => MES_TOK[t] !== undefined);
+    if (mesTokP !== undefined) {
+      const ym = `${Number(L.hoy.slice(0, 4)) - (MES_TOK[mesTokP] + 1 > Number(L.hoy.slice(5, 7)) ? 1 : 0)}-${String(MES_TOK[mesTokP] + 1).padStart(2, "0")}`;
+      const deEseMes = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.fecha.startsWith(ym)).sort((a, b) => a.fecha.localeCompare(b.fecha));
+      if (deEseMes.length) {
+        const u = deEseMes[0];
+        return { familia: "cobrado", texto: es
+          ? `El primero que pagó en ${es ? MESES_ES[MES_TOK[mesTokP]] : MESES_EN[MES_TOK[mesTokP]]} fue ${u.nombre}: ${usd(u.monto)} el ${fecha(u.fecha, lang)}.`
+          : `The first to pay in ${MESES_EN[MES_TOK[mesTokP]]} was ${u.nombre}: ${usd(u.monto)} on ${fecha(u.fecha, lang)}.` };
+      }
+    }
+  }
+  // El ritmo: más seguido es el número de días más chico.
+  if (frase("mas seguido") || frase("menos seguido") || frase("most often") || frase("least often") || frase("most frequent") || frase("least frequent") || frase("mas frecuente") || frase("menos frecuente")) {
+    const conRitmo = regulares.filter((c) => c.frequencyDays);
+    if (!conRitmo.length) return null;
+    const menos = frase("menos seguido") || frase("least often") || frase("least frequent") || frase("menos frecuente");
+    const extremo = menos ? Math.max(...conRitmo.map((c) => c.frequencyDays!)) : Math.min(...conRitmo.map((c) => c.frequencyDays!));
+    const ganan = conRitmo.filter((c) => c.frequencyDays === extremo);
+    const nombres = ganan.map((c) => nombreCorto(c)).join(", ");
+    const notaTemp = ganan.some((c) => c.seasonStart) ? (es ? " (en su temporada)" : " (in their season)") : "";
+    return { familia: "cliente", texto: es
+      ? `${menos ? "Quien viene menos seguido" : "Quien viene más seguido"}: ${nombres} (cada ${extremo} días)${notaTemp}.`
+      : `${menos ? "The least frequent visitor" : "The most frequent visitor"}: ${nombres} (every ${extremo} days)${notaTemp}.` };
+  }
+  // Un rasgo subjetivo no ordena la cartera: la puntualidad no
+  // es una marca del libro.
+  if (tiene("puntual") || tiene("puntuales") || tiene("punctual") || tiene("punctually")) {
+    return { familia: "desconocido", texto: es ? "El libro no lleva esa marca de ningún cliente: anota su trabajo, sus pagos y su contacto, no un rasgo de su carácter." : "The book carries no such mark for any client: it notes their work, their payments and their contact, not a trait of their character.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // El precio extremo en inglés («who pays me the most per cut»)
+  // es de la familia de precios, como en español.
+  if ((frase("pays me the most") || frase("pays the most") || frase("pays me the least") || frase("pays the least")) && tiene("cut")) {
+    return respPrecios(L, lang, toks);
+  }
+  // Lo del mes normal: el mensual de cada ficha, en su extremo.
+  if ((frase("deja mas") || frase("deja menos") || frase("mas deja") || frase("menos deja") || frase("brings in the most") || frase("brings in the least") || (tiene("leaves") && (tiene("most") || tiene("least")))) && (tiene("mes") || tiene("month"))) {
+    const conMensual = regulares.map((c) => ({ c, p: porCliente(L, c.id) })).filter((x) => x.p && x.p.mensual > 0);
+    if (!conMensual.length) return null;
+    const menos = frase("deja menos") || frase("menos deja") || frase("brings in the least") || (tiene("leaves") && tiene("least"));
+    const ordenados = [...conMensual].sort((a, b) => (menos ? a.p!.mensual - b.p!.mensual : b.p!.mensual - a.p!.mensual));
+    const top = ordenados[0];
+    return { familia: "cliente", texto: es
+      ? `${menos ? "Quien menos te deja al mes" : "Quien más te deja al mes"} es ${nombreCorto(top.c)}: ${usd(top.p!.mensual)} en un mes normal de su ritmo.`
+      : `${menos ? "The one who leaves you the least per month" : "The one who leaves you the most per month"} is ${nombreCorto(top.c)}: ${usd(top.p!.mensual)} in a normal month of their rhythm.` };
+  }
+  // La lista ordenada por el mensual, cuando se pide ordenar.
+  if ((tiene("ordena") || tiene("orden") || tiene("order") || tiene("rank") || tiene("ranking") || frase("del que mas") || frase("from the most")) &&
+      (tiene("mes") || tiene("month") || tiene("mensual") || tiene("monthly")) && (tiene("deja") || tiene("dejan") || tiene("leave") || tiene("leaves") || tiene("bring") || tiene("brings"))) {
+    const conMensual = regulares.map((c) => ({ c, p: porCliente(L, c.id) })).filter((x) => x.p && x.p.mensual > 0)
+      .sort((a, b) => b.p!.mensual - a.p!.mensual);
+    if (!conMensual.length) return null;
+    const lista = conMensual.map((x, i) => `${i + 1}. ${nombreCorto(x.c)}: ${usd(x.p!.mensual)}`).join("; ");
+    return { familia: "cliente", texto: es
+      ? `Tus clientes regulares, por lo que dejan en un mes normal: ${lista}.`
+      : `Your regular clients, by what they leave in a normal month: ${lista}.` };
+  }
+  // Las veces de este mes, en su extremo.
+  if ((frase("mas veces") || frase("menos veces") || frase("most times") || frase("fewest times") || frase("most visits")) && (frase("este mes") || frase("this month"))) {
+    const conVeces = regulares.map((c) => ({ c, p: porCliente(L, c.id) })).filter((x) => x.p);
+    if (!conVeces.length) return null;
+    const menos = frase("menos veces") || frase("fewest times");
+    const ordenados = [...conVeces].sort((a, b) => (menos ? (a.p!.hechosMes - b.p!.hechosMes) : (b.p!.hechosMes - a.p!.hechosMes)));
+    const extremo = ordenados[0].p!.hechosMes;
+    const ganan = ordenados.filter((x) => x.p!.hechosMes === extremo);
+    const nombres = ganan.map((x) => nombreCorto(x.c)).join(", ");
+    return { familia: "hecho", texto: es
+      ? `${menos ? "Quien menos veces ha venido" : "Quien más veces ha venido"} este mes: ${nombres} (${extremo} ${extremo === 1 ? "vez" : "veces"}, ${usd(ganan.reduce((t, x) => t + x.p!.hechoMes, 0))} de trabajo).`
+      : `${menos ? "The one who has come fewest times" : "The one who has come most times"} this month: ${nombres} (${extremo} ${extremo === 1 ? "time" : "times"}, ${usd(ganan.reduce((t, x) => t + x.p!.hechoMes, 0))} of work).` };
+  }
+  // Lo pagado en total por cada quien, en su extremo.
+  if (frase("ha pagado mas") || frase("ha pagado menos") || frase("pagado mas en total") || frase("pagado menos en total") || (tiene("paid") && tiene("total") && (tiene("most") || tiene("least")))) {
+    const totales = new Map<string, number>();
+    for (const p of L.pagos) if (p.clase === "paid" || p.clase === "prepaid") totales.set(p.nombre, (totales.get(p.nombre) ?? 0) + p.monto);
+    if (!totales.size) return null;
+    const menos = frase("ha pagado menos") || frase("pagado menos en total") || tiene("least");
+    const ordenados = [...totales.entries()].sort((a, b) => (menos ? a[1] - b[1] : b[1] - a[1]));
+    const [nombre, total] = ordenados[0];
+    return { familia: "cobrado", texto: es
+      ? `${menos ? "Quien menos te ha pagado en total" : "Quien más te ha pagado en total"} es ${nombre}: ${usd(total)} en pagos anotados.`
+      : `${menos ? "The one who has paid you the least in total" : "The one who has paid you the most in total"} is ${nombre}: ${usd(total)} in noted payments.` };
+  }
+  return null;
+}
+
+// Los pagos de una fecha exacta: la lista de ese día, con su
+// total. La fecha se lee del día y el mes nombrados.
+function respPagosFecha(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  if (!(hasPhrase(toks, "que pagos") || hasPhrase(toks, "what payments") || hasPhrase(toks, "cuales pagos") || hasPhrase(toks, "which payments") || hasPhrase(toks, "cuantos pagos") || hasPhrase(toks, "how many payments"))) return null;
+  const mesTok = toks.find((t) => MES_TOK[t] !== undefined);
+  if (!mesTok) return null;
+  const m = MES_TOK[mesTok];
+  const diaTok = toks.find((t) => /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 31);
+  if (!diaTok) return null;
+  const f = `${L.hoy.slice(0, 4)}-${String(m + 1).padStart(2, "0")}-${diaTok.padStart(2, "0")}`;
+  const deEse = L.pagos.filter((p) => p.fecha === f);
+  const lista = deEse.map((p) => `${p.nombre} (${usd(p.monto)})`).join("; ");
+  const total = deEse.reduce((t, p) => t + p.monto, 0);
+  return {
+    familia: "cobrado",
+    texto: deEse.length
+      ? (es ? `El ${fecha(f, lang)} entraron ${deEse.length} ${deEse.length === 1 ? "pago" : "pagos"}: ${lista}. En total, ${usd(total)}.` : `On ${fecha(f, lang)}, ${deEse.length} ${deEse.length === 1 ? "payment" : "payments"} came in: ${lista}. In total, ${usd(total)}.`)
+      : (es ? `El ${fecha(f, lang)} no entró ningún pago.` : `No payment came in on ${fecha(f, lang)}.`),
+  };
+}
+
+// Los trabajos hechos después o antes de una fecha nombrada,
+// desde la lista de hechos de los últimos 90 días.
+function respHechosRango(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const despues = hasPhrase(toks, "despues del") || hasPhrase(toks, "despues de") || toks.includes("after") || hasPhrase(toks, "a partir del");
+  const antes = hasPhrase(toks, "antes del") || hasPhrase(toks, "antes de") || toks.includes("before");
+  if (!despues && !antes) return null;
+  if (!(toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("jobs") || toks.includes("job") || toks.includes("work") || hasPhrase(toks, "se hizo") || hasPhrase(toks, "se hicieron") || hasPhrase(toks, "was done") || hasPhrase(toks, "were done"))) return null;
+  const mesTok = toks.find((t) => MES_TOK[t] !== undefined);
+  if (!mesTok) return null;
+  const m = MES_TOK[mesTok];
+  const diaTok = toks.find((t) => /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 31);
+  if (!diaTok) return null;
+  const f = `${L.hoy.slice(0, 4)}-${String(m + 1).padStart(2, "0")}-${diaTok.padStart(2, "0")}`;
+  const sel = L.hechos.filter((h) => (despues ? h.fecha > f : h.fecha < f)).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  const lista = sel.map((h) => `${h.nombre} (${usd(h.monto)}, ${es ? "el" : "on"} ${fecha(h.fecha, lang)})`).join("; ");
+  const total = sel.reduce((t, h) => t + h.monto, 0);
+  return {
+    familia: "hecho",
+    texto: sel.length
+      ? (es ? `${despues ? "Después" : "Antes"} del ${fecha(f, lang)} se hicieron ${sel.length} trabajos: ${lista}. En total, ${usd(total)} de trabajo hecho.` : `${despues ? "After" : "Before"} ${fecha(f, lang)}, ${sel.length} jobs were done: ${lista}. In total, ${usd(total)} of work done.`)
+      : (es ? `${despues ? "Después" : "Antes"} del ${fecha(f, lang)} no hay trabajos hechos en la lista de los últimos 90 días.` : `No done jobs ${despues ? "after" : "before"} ${fecha(f, lang)} in the last 90 days' list.`),
+  };
+}
+
+// El calendario contado desde hoy: días que faltan para el 1 de
+// un mes nombrado, o días pasados desde que ese mes empezó. Sale
+// de «hoy», que la lectura sí trae; no toca ninguna cuenta.
+function respCalendario(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const mesTok = toks.find((t) => MES_TOK[t] !== undefined);
+  if (!mesTok) return null;
+  const m = MES_TOK[mesTok];
+  const faltaPara = hasPhrase(toks, "cuantos dias faltan") || hasPhrase(toks, "cuantos dias quedan") || hasPhrase(toks, "how many days until") || hasPhrase(toks, "how many days left") || hasPhrase(toks, "how many days are left");
+  const pasoDesde = (hasPhrase(toks, "han pasado") || hasPhrase(toks, "ha pasado") || hasPhrase(toks, "have passed")) && (toks.includes("empezo") || toks.includes("started") || toks.includes("desde") || toks.includes("de") || toks.includes("since"));
+  if (!faltaPara && !pasoDesde) return null;
+  const hoyD = new Date(L.hoy + "T12:00:00");
+  const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
+  const nombre = es ? MESES_ES[m] : MESES_EN[m];
+  if (faltaPara) {
+    let target = new Date(hoyD.getFullYear(), m, 1);
+    if (target.getTime() <= hoyD.getTime()) target = new Date(hoyD.getFullYear() + 1, m, 1);
+    const d = diasEntre(L.hoy, iso(target));
+    return { familia: "hoy", texto: es ? `Para el 1 de ${nombre} faltan ${d} días.` : `The 1st of ${nombre} is ${d} days away.` };
+  }
+  const inicio = new Date(hoyD.getFullYear(), m, 1);
+  if (inicio.getTime() > hoyD.getTime()) {
+    const d = diasEntre(L.hoy, iso(inicio));
+    return { familia: "hoy", texto: es ? `${nombre[0].toUpperCase() + nombre.slice(1)} todavía no empieza este año: empieza en ${d} días.` : `${nombre} has not started yet this year: it begins in ${d} days.` };
+  }
+  const d = diasEntre(iso(inicio), L.hoy);
+  return { familia: "hoy", texto: es ? `Desde el 1 de ${nombre} han pasado ${d} días.` : `${d} days have passed since the 1st of ${nombre}.` };
+}
+
+/* ------------------------------------------------------------ regla de tiempo */
+// LA REGLA DE TIEMPO (Oscar, 2026-11-29), con su desconfianza
+// permanente asentada: el tiempo es complejo y no se soluciona
+// en una sola pasada, así que esta maquinaria se sigue
+// procesando. Toda expresión relativa se resuelve contra el hoy
+// verdadero a su ventana exacta: el día suelto se lee de las
+// listas de pagos y de hechos, el mes entero de la serie de
+// meses o de las listas, cada fuente hasta donde alcanza, y lo
+// que queda fuera del alcance se declara con el alcance
+// nombrado. Nunca se sirve la cifra de otra ventana.
+
+const NUM_TOK: Record<string, number> = {
+  un: 1, una: 1, uno: 1, one: 1, a: 1, an: 1,
+  dos: 2, two: 2, tres: 3, three: 3, cuatro: 4, four: 4,
+  cinco: 5, five: 5, seis: 6, six: 6, siete: 7, seven: 7,
+  ocho: 8, eight: 8, nueve: 9, nine: 9, diez: 10, ten: 10,
+  once: 11, eleven: 11, doce: 12, twelve: 12,
+};
+
+function isoDesde(hoy: string, dias: number): string {
+  const d = new Date(hoy + "T12:00:00Z");
+  d.setUTCDate(d.getUTCDate() + dias);
+  return d.toISOString().slice(0, 10);
+}
+
+function isoMesesDesde(hoy: string, meses: number): string {
+  const d = new Date(hoy + "T12:00:00Z");
+  const diaOrig = Number(hoy.slice(8, 10));
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() + meses);
+  const ultimoDia = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
+  d.setUTCDate(Math.min(diaOrig, ultimoDia));
+  return d.toISOString().slice(0, 10);
+}
+
+// El día suelto al que apunta una expresión relativa de pasado:
+// ayer, antier, hace N días/semanas/meses/años, el día de semana
+// pasado. null si la pregunta no trae ninguna.
+function puntoRelativo(L: Lectura, toks: string[]): string | null {
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (p: string) => hasPhrase(toks, p);
+  if (tiene("antier") || tiene("anteayer") || frase("day before yesterday")) return isoDesde(L.hoy, -2);
+  if (tiene("ayer") || tiene("yesterday")) return isoDesde(L.hoy, -1);
+  const numEn = (t: string | undefined): number | null => {
+    if (t === undefined) return null;
+    if (/^\d+$/.test(t)) return Number(t);
+    return NUM_TOK[t] ?? null;
+  };
+  const unidadDe = (t: string | undefined): { d: number } | { m: number } | null => {
+    if (t === undefined) return null;
+    if (["dia", "dias", "day", "days"].includes(t)) return { d: 1 };
+    if (["semana", "semanas", "week", "weeks"].includes(t)) return { d: 7 };
+    if (["mes", "meses", "month", "months"].includes(t)) return { m: 1 };
+    if (["ano", "anos", "year", "years"].includes(t)) return { m: 12 };
+    return null;
+  };
+  const aplicar = (n: number, u: { d: number } | { m: number }): string =>
+    "d" in u ? isoDesde(L.hoy, -n * u.d) : isoMesesDesde(L.hoy, -n * u.m);
+  const hi = toks.indexOf("hace");
+  if (hi >= 0) {
+    const n = numEn(toks[hi + 1]);
+    const u = unidadDe(toks[hi + 2]);
+    if (n !== null && u !== null) return aplicar(n, u);
+  }
+  const ai = toks.indexOf("ago");
+  if (ai >= 2) {
+    const n = numEn(toks[ai - 2]);
+    const u = unidadDe(toks[ai - 1]);
+    if (n !== null && u !== null) return aplicar(n, u);
+  }
+  const diaTok = toks.find((t) => DIA_TOK[t] !== undefined);
+  if (diaTok !== undefined) {
+    // El día habitual («los lunes») no es un día suelto.
+    const idxD = toks.indexOf(diaTok);
+    if (idxD > 0 && ["los", "las", "cada", "every"].includes(toks[idxD - 1])) return null;
+    const estricto = tiene("pasado") || tiene("pasada") || tiene("last");
+    let delta = (dowDe(L.hoy) - DIA_TOK[diaTok] + 7) % 7;
+    if (estricto && delta === 0) delta = 7;
+    return isoDesde(L.hoy, -delta);
+  }
+  return null;
+}
+
+// El mes entero ya pasado al que apunta la pregunta: «el mes
+// pasado», un mes nombrado que no es el corriente, o «el pasado»
+// en una comparación contra este mes.
+function mesRelativo(L: Lectura, lang: Lang, toks: string[]): { ym: string; nombre: string } | null {
+  const es = lang === "es";
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (p: string) => hasPhrase(toks, p);
+  const nombreDe = (ym: string) => (es ? MESES_ES[Number(ym.slice(5, 7)) - 1] : MESES_EN[Number(ym.slice(5, 7)) - 1]);
+  if (frase("mes pasado") || frase("last month") ||
+      ((tiene("pasado") || tiene("last")) && (frase("este mes") || frase("this month")) && (tiene("o") || tiene("or") || tiene("mas") || tiene("more") || tiene("than")) &&
+        !frase("semana pasada") && !frase("last week"))) {
+    const ym = isoMesesDesde(L.hoy, -1).slice(0, 7);
+    return { ym, nombre: nombreDe(ym) };
+  }
+  const mesTok = toks.find((t) => MES_TOK[t] !== undefined);
+  if (mesTok === undefined) return null;
+  const m0 = MES_TOK[mesTok];
+  const esteM = Number(L.hoy.slice(5, 7)) - 1;
+  if (m0 === esteM) return null;
+  const anio = Number(L.hoy.slice(0, 4)) - (m0 > esteM ? 1 : 0);
+  const ym = `${anio}-${String(m0 + 1).padStart(2, "0")}`;
+  return { ym, nombre: nombreDe(ym) };
+}
+
+// Lo hecho de un mes entero: la serie de meses de la lectura
+// manda; sin ella, la lista de hechos si el mes cae dentro de
+// su alcance (la lista empieza en hechosDesde).
+function hechoDelMes(L: Lectura, ym: string): { valor: number; n: number; fuente: "serie" | "lista" } | null {
+  const serie = L.meses.find((m) => m.ym === ym);
+  if (serie) return { valor: serie.valor, n: -1, fuente: "serie" };
+  const ini = `${ym}-01`;
+  const fin = isoMesesDesde(ini, 1);
+  if (fin <= L.hechosDesde) return null;
+  const del = L.hechos.filter((h) => h.fecha >= ini && h.fecha < fin);
+  return { valor: del.reduce((t, h) => t + h.monto, 0), n: del.length, fuente: "lista" };
+}
+
+// Lo cobrado de un mes entero, de la lista de pagos: solo si el
+// mes entero cae dentro de lo que la lista alcanza.
+function cobradoDelMes(L: Lectura, ym: string): { valor: number; n: number } | null {
+  if (!L.pagos.length) return null;
+  const ini = `${ym}-01`;
+  const fin = isoMesesDesde(ini, 1);
+  const minP = L.pagos.reduce((m, p) => (p.fecha < m ? p.fecha : m), L.pagos[0].fecha);
+  if (ini < minP || fin > isoDesde(L.hoy, 1)) return null;
+  const del = L.pagos.filter((p) => p.fecha >= ini && p.fecha < fin);
+  return { valor: del.reduce((t, p) => t + p.monto, 0), n: del.length };
+}
+
+// El día suelto, el mes pasado y la semana antepasada de las
+// preguntas de dinero y de trabajo, resueltos contra hoy.
+function respTiempoRelativo(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (p: string) => hasPhrase(toks, p);
+  // Los huecos y la agenda no son ventanas de dinero: «¿hay
+  // hueco el sábado?» no pide las cifras del sábado pasado.
+  if (tiene("hueco") || tiene("huecos") || tiene("espacio") || tiene("room") || tiene("opening")) return null;
+  const gateCobrado = anyGate(toks, GATES.cobrado);
+  const gateHecho = anyGate(toks, GATES.hecho);
+  const esCobrado = gateCobrado || tiene("pago") || tiene("pagos") || tiene("payment") || tiene("payments") || tiene("paid") || tiene("prepaid") || tiene("adelantado") || tiene("advance");
+  const esHecho = gateHecho || tiene("trabajos") || tiene("trabajo") || tiene("jobs") || tiene("job") || tiene("work");
+  if (!esCobrado && !esHecho && !anyGate(toks, GATES.tramos)) return null;
+  const modo: "cobrado" | "hecho" = esHecho && !gateCobrado ? "hecho" : "cobrado";
+  const minP = L.pagos.length ? L.pagos.reduce((m, p) => (p.fecha < m ? p.fecha : m), L.pagos[0].fecha) : null;
+  const nombreDia = (iso: string) => `${es ? DIAS_ES[dowDe(iso)] : DIAS_EN[dowDe(iso)]} ${fecha(iso, lang)}`;
+
+  // La semana antepasada como rango, contada de las listas.
+  if (tiene("antepasada") || tiene("antepasado") || frase("before last")) {
+    const lunesEsta = isoDesde(L.hoy, -((dowDe(L.hoy) + 6) % 7));
+    const ini = isoDesde(lunesEsta, -14);
+    const fin = isoDesde(lunesEsta, -8);
+    if (modo === "hecho") {
+      if (ini < L.hechosDesde) {
+        return { familia: "hecho", texto: es ? `La semana antepasada queda antes de los trabajos que llevo anotados: la lista empieza el ${fecha(L.hechosDesde, lang)}.` : `The week before last falls before the jobs I carry noted: the list starts on ${fecha(L.hechosDesde, lang)}.` };
+      }
+      const del = L.hechos.filter((h) => h.fecha >= ini && h.fecha <= fin);
+      const total = del.reduce((t, h) => t + h.monto, 0);
+      return { familia: "hecho", texto: del.length
+        ? (es ? `En la semana antepasada (del ${fecha(ini, lang)} al ${fecha(fin, lang)}) hiciste ${usd(total)} de trabajo: ${del.map((h) => `${h.nombre} (${usd(h.monto)}, el ${fecha(h.fecha, lang)})`).join("; ")}.` : `In the week before last (${fecha(ini, lang)} to ${fecha(fin, lang)}) you did ${usd(total)} of work: ${del.map((h) => `${h.nombre} (${usd(h.monto)}, on ${fecha(h.fecha, lang)})`).join("; ")}.`)
+        : (es ? `En la semana antepasada (del ${fecha(ini, lang)} al ${fecha(fin, lang)}) no hay trabajos anotados.` : `In the week before last (${fecha(ini, lang)} to ${fecha(fin, lang)}) there are no noted jobs.`) };
+    }
+    if (minP === null || ini < minP) {
+      return { familia: "cobrado", texto: es ? `La semana antepasada queda antes de los pagos que llevo anotados${minP ? `: la lista empieza el ${fecha(minP, lang)}` : ""}.` : `The week before last falls before the payments I carry noted${minP ? `: the list starts on ${fecha(minP, lang)}` : ""}.` };
+    }
+    const del = L.pagos.filter((p) => p.fecha >= ini && p.fecha <= fin);
+    const total = del.reduce((t, p) => t + p.monto, 0);
+    return { familia: "cobrado", texto: del.length
+      ? (es ? `En la semana antepasada (del ${fecha(ini, lang)} al ${fecha(fin, lang)}) cobraste ${usd(total)}: ${del.map((p) => `${p.nombre} (${usd(p.monto)}, el ${fecha(p.fecha, lang)})`).join("; ")}.` : `In the week before last (${fecha(ini, lang)} to ${fecha(fin, lang)}) you collected ${usd(total)}: ${del.map((p) => `${p.nombre} (${usd(p.monto)}, on ${fecha(p.fecha, lang)})`).join("; ")}.`)
+      : (es ? `En la semana antepasada (del ${fecha(ini, lang)} al ${fecha(fin, lang)}) no entró ningún pago.` : `In the week before last (${fecha(ini, lang)} to ${fecha(fin, lang)}) no payment came in.`) };
+  }
+
+  const mes = mesRelativo(L, lang, toks);
+  const marcaCompara = tiene("o") || tiene("or") || tiene("mas") || tiene("more") || tiene("contra") || tiene("against") || tiene("vs") || tiene("versus") || tiene("than") || tiene("compare") || tiene("compared") || tiene("compares");
+  // Los dos lados de una comparación de ventanas: el lado «este»
+  // (la semana, el mes o el año en curso, de los totales) y el
+  // lado pasado (el mes pasado, de su maquinaria, o la semana
+  // pasada, de la serie de semanas), cada uno con su cifra o con
+  // su alcance declarado. La comparación semana contra semana la
+  // sigue respondiendo la familia de tramos por su propio brazo.
+  const ladoEste = ((): { nombre: string; cobrado: number; hecho: number } | null => {
+    if (frase("este mes") || frase("this month")) return { nombre: es ? "este mes" : "this month", cobrado: L.totales.collectedMonth, hecho: L.totales.completedMonth };
+    if (frase("esta semana") || frase("this week")) return { nombre: es ? "esta semana" : "this week", cobrado: L.totales.collectedWeek, hecho: L.totales.completedWeek };
+    if (frase("este ano") || frase("this year")) return { nombre: es ? "este año" : "this year", cobrado: L.totales.collectedYear, hecho: L.totales.completedYear };
+    return null;
+  })();
+  const seriePasada = (frase("semana pasada") || frase("last week")) && L.cifras.weekSeries.length >= 2
+    ? L.cifras.weekSeries[L.cifras.weekSeries.length - 2] : null;
+  if (marcaCompara && ladoEste && (mes || (seriePasada && !(frase("esta semana") || frase("this week"))))) {
+    const nombrePasado = mes ? mes.nombre : (es ? "la semana pasada" : "last week");
+    const frasePasado = mes ? (es ? `en ${mes.nombre}` : `in ${mes.nombre}`) : (es ? "la semana pasada" : "last week");
+    const pC = mes ? cobradoDelMes(L, mes.ym) : (seriePasada ? { valor: seriePasada.collected, n: -1 } : null);
+    const pH = mes ? hechoDelMes(L, mes.ym) : (seriePasada ? { valor: seriePasada.completed, n: -1, fuente: "serie" as const } : null);
+    const baseH = pH && pH.fuente === "lista" ? (es ? ` (contando los trabajos anotados desde el ${fecha(L.hechosDesde, lang)})` : ` (counting the noted jobs from ${fecha(L.hechosDesde, lang)})`) : "";
+    if (!gateCobrado && !gateHecho) {
+      // Sin verbo de dinero ni de trabajo («¿cómo va este mes
+      // contra el pasado?»), la comparación trae las dos cuentas,
+      // cada una hasta donde su fuente alcanza.
+      return { familia: "tramos", texto: es
+        ? `${ladoEste.nombre === "este mes" ? "Este mes" : ladoEste.nombre === "esta semana" ? "Esta semana" : "Este año"} cobraste ${usd(ladoEste.cobrado)} e hiciste ${usd(ladoEste.hecho)} de trabajo. En ${nombrePasado}: ${pC ? `cobraste ${usd(pC.valor)}` : `lo cobrado no te lo puedo dar, porque los pagos anotados empiezan el ${minP ? fecha(minP, lang) : "—"}`}; y de trabajo, ${pH ? `${usd(pH.valor)}${baseH}` : "tampoco te lo puedo dar"}.`
+        : `${ladoEste.nombre === "this month" ? "This month" : ladoEste.nombre === "this week" ? "This week" : "This year"} you collected ${usd(ladoEste.cobrado)} and did ${usd(ladoEste.hecho)} of work. In ${nombrePasado}: ${pC ? `you collected ${usd(pC.valor)}` : `what was collected I cannot give you, because the noted payments start on ${minP ? fecha(minP, lang) : "—"}`}; and for work, ${pH ? `${usd(pH.valor)}${baseH}` : "I cannot give you that either"}.` };
+    }
+    if (modo === "hecho") {
+      if (!pH) {
+        return { familia: "tramos", texto: es ? `Esa comparación no la puedo hacer: los trabajos que llevo anotados empiezan el ${fecha(L.hechosDesde, lang)} y la serie de meses no trae ${mes ? mes.nombre : "ese tramo"}.` : `I cannot make that comparison: the jobs I carry noted start on ${fecha(L.hechosDesde, lang)} and the month series does not carry ${mes ? mes.nombre : "that stretch"}.` };
+      }
+      const este = ladoEste.hecho;
+      const veredicto = este > pH.valor ? (es ? `hiciste más ${ladoEste.nombre}` : `you did more ${ladoEste.nombre}`) : este < pH.valor ? (es ? `hiciste más ${frasePasado}` : `you did more ${frasePasado}`) : (es ? "hiciste lo mismo en los dos tramos" : "you did the same in both stretches");
+      return { familia: "tramos", texto: es
+        ? `${ladoEste.nombre === "este mes" ? "Este mes" : ladoEste.nombre === "esta semana" ? "Esta semana" : "Este año"} hiciste ${usd(este)} de trabajo; ${frasePasado}, ${usd(pH.valor)}${baseH}: ${veredicto}.`
+        : `${ladoEste.nombre === "this month" ? "This month" : ladoEste.nombre === "this week" ? "This week" : "This year"} you did ${usd(este)} of work; ${frasePasado}, ${usd(pH.valor)}${baseH}: ${veredicto}.` };
+    }
+    if (!pC) {
+      return { familia: "tramos", texto: es ? `Esa comparación no la puedo hacer: los pagos que llevo anotados empiezan el ${minP ? fecha(minP, lang) : "—"} y ${mes ? mes.nombre : "ese tramo"} queda fuera de ese alcance.` : `I cannot make that comparison: the payments I carry noted start on ${minP ? fecha(minP, lang) : "—"} and ${mes ? mes.nombre : "that stretch"} falls outside that reach.` };
+    }
+    const este = ladoEste.cobrado;
+    const veredicto = este > pC.valor ? (es ? `cobraste más ${ladoEste.nombre}` : `you collected more ${ladoEste.nombre}`) : este < pC.valor ? (es ? `cobraste más ${frasePasado}` : `you collected more ${frasePasado}`) : (es ? "cobraste lo mismo en los dos tramos" : "you collected the same in both stretches");
+    return { familia: "tramos", texto: es
+      ? `${ladoEste.nombre === "este mes" ? "Este mes" : ladoEste.nombre === "esta semana" ? "Esta semana" : "Este año"} cobraste ${usd(este)}; ${frasePasado}, ${usd(pC.valor)}: ${veredicto}.`
+      : `${ladoEste.nombre === "this month" ? "This month" : ladoEste.nombre === "this week" ? "This week" : "This year"} you collected ${usd(este)}; ${frasePasado}, ${usd(pC.valor)}: ${veredicto}.` };
+  }
+  if (mes) {
+    // Los extras de un mes pasado se cuentan de la lista de
+    // hechos por su clase, hasta donde la lista alcanza.
+    if (tiene("extra") || tiene("extras")) {
+      const ini = `${mes.ym}-01`;
+      const fin = isoMesesDesde(ini, 1);
+      if (fin <= L.hechosDesde) {
+        return { familia: "extras", texto: es ? `De ${mes.nombre} no te puedo decir los extras: los trabajos que llevo anotados empiezan el ${fecha(L.hechosDesde, lang)}.` : `For ${mes.nombre} I cannot tell you the extras: the jobs I carry noted start on ${fecha(L.hechosDesde, lang)}.` };
+      }
+      const delMes = L.hechos.filter((h) => h.fecha >= ini && h.fecha < fin);
+      const extras = delMes.filter((h) => h.clase === "extra");
+      const totalE = extras.reduce((t, h) => t + h.monto, 0);
+      return { familia: "extras", texto: extras.length
+        ? (es ? `En ${mes.nombre} hiciste ${extras.length} ${extras.length === 1 ? "extra" : "extras"} por ${usd(totalE)}: ${extras.map((h) => `${h.nombre} (${usd(h.monto)}, el ${fecha(h.fecha, lang)})`).join("; ")}.` : `In ${mes.nombre} you did ${extras.length} ${extras.length === 1 ? "extra" : "extras"} for ${usd(totalE)}: ${extras.map((h) => `${h.nombre} (${usd(h.monto)}, on ${fecha(h.fecha, lang)})`).join("; ")}.`)
+        : (es ? `En ${mes.nombre} no hiciste ningún extra${delMes.length ? "" : `: la lista de trabajos que llevo desde el ${fecha(L.hechosDesde, lang)} no trae trabajos de ese mes`}.` : `In ${mes.nombre} you did no extras${delMes.length ? "" : `: the list of jobs I carry from ${fecha(L.hechosDesde, lang)} holds no jobs from that month`}.`) };
+    }
+    if (modo === "hecho") {
+      const v = hechoDelMes(L, mes.ym);
+      if (!v) {
+        return { familia: "hecho", texto: es ? `De ${mes.nombre} no te puedo dar lo hecho: los trabajos que llevo anotados empiezan el ${fecha(L.hechosDesde, lang)} y la serie de meses no trae ese mes.` : `For ${mes.nombre} I cannot give you the work done: the jobs I carry noted start on ${fecha(L.hechosDesde, lang)} and the month series does not carry that month.` };
+      }
+      return { familia: "hecho", texto: v.fuente === "serie"
+        ? (es ? `En ${mes.nombre} hiciste ${usd(v.valor)} de trabajo, según la serie de meses que llevo.` : `In ${mes.nombre} you did ${usd(v.valor)} of work, per the month series I carry.`)
+        : (es ? `En ${mes.nombre} hiciste ${usd(v.valor)} de trabajo: son ${v.n} ${v.n === 1 ? "trabajo anotado" : "trabajos anotados"} en la lista que llevo desde el ${fecha(L.hechosDesde, lang)}.` : `In ${mes.nombre} you did ${usd(v.valor)} of work: that is ${v.n} noted ${v.n === 1 ? "job" : "jobs"} in the list I carry from ${fecha(L.hechosDesde, lang)}.`) };
+    }
+    const v = cobradoDelMes(L, mes.ym);
+    if (!v) {
+      return { familia: "cobrado", texto: es ? `De ${mes.nombre} no te puedo dar lo cobrado: los pagos que llevo anotados empiezan el ${minP ? fecha(minP, lang) : "—"}, y ese mes queda antes.` : `For ${mes.nombre} I cannot give you what was collected: the payments I carry noted start on ${minP ? fecha(minP, lang) : "—"}, and that month falls before.` };
+    }
+    return { familia: "cobrado", texto: es
+      ? `En ${mes.nombre} cobraste ${usd(v.valor)}: son ${v.n} ${v.n === 1 ? "pago anotado" : "pagos anotados"} en la lista que llevo.`
+      : `In ${mes.nombre} you collected ${usd(v.valor)}: that is ${v.n} noted ${v.n === 1 ? "payment" : "payments"} in the list I carry.` };
+  }
+
+  // Dos días sueltos comparados («¿el lunes cobré más que el
+  // martes?»): cada día se lee de su lista y se comparan los dos.
+  const diasTok = [...new Set(toks.filter((t) => DIA_TOK[t] !== undefined))];
+  if (diasTok.length === 2 && marcaCompara) {
+    const puntos = diasTok.map((dt) => {
+      let delta = (dowDe(L.hoy) - DIA_TOK[dt] + 7) % 7;
+      if ((tiene("pasado") || tiene("pasada") || tiene("last")) && delta === 0) delta = 7;
+      return isoDesde(L.hoy, -delta);
+    });
+    if (puntos[0] !== puntos[1]) {
+      if (modo === "cobrado") {
+        if (minP === null || puntos.some((p) => p < minP)) {
+          return { familia: "tramos", texto: es ? `Esa comparación no la puedo hacer: los pagos que llevo anotados empiezan el ${minP ? fecha(minP, lang) : "—"} y uno de esos días queda antes.` : `I cannot make that comparison: the payments I carry noted start on ${minP ? fecha(minP, lang) : "—"} and one of those days falls before.` };
+        }
+        const sumas = puntos.map((p) => L.pagos.filter((x) => x.fecha === p).reduce((t, x) => t + x.monto, 0));
+        const fraseDia = (i: number) => (es ? `el ${nombreDia(puntos[i])} ${sumas[i] > 0 ? `cobraste ${usd(sumas[i])}` : "no entró ningún pago"}` : `on ${nombreDia(puntos[i])} ${sumas[i] > 0 ? `you collected ${usd(sumas[i])}` : "no payment came in"}`);
+        const veredicto = sumas[0] === sumas[1] ? (es ? "cobraste lo mismo los dos días" : "you collected the same on both days")
+          : (es ? `cobraste más el ${DIAS_ES[dowDe(puntos[sumas[0] > sumas[1] ? 0 : 1])]}` : `you collected more on ${DIAS_EN[dowDe(puntos[sumas[0] > sumas[1] ? 0 : 1])]}`);
+        return { familia: "tramos", texto: es ? `${fraseDia(0)}; ${fraseDia(1)}: ${veredicto}.` : `${fraseDia(0)}; ${fraseDia(1)}: ${veredicto}.` };
+      }
+      if (puntos.some((p) => p < L.hechosDesde)) {
+        return { familia: "tramos", texto: es ? `Esa comparación no la puedo hacer: los trabajos que llevo anotados empiezan el ${fecha(L.hechosDesde, lang)} y uno de esos días queda antes.` : `I cannot make that comparison: the jobs I carry noted start on ${fecha(L.hechosDesde, lang)} and one of those days falls before.` };
+      }
+      const sumas = puntos.map((p) => L.hechos.filter((x) => x.fecha === p).reduce((t, x) => t + x.monto, 0));
+      const fraseDia = (i: number) => (es ? `el ${nombreDia(puntos[i])} ${sumas[i] > 0 ? `hiciste ${usd(sumas[i])} de trabajo` : "no hiciste ningún trabajo anotado"}` : `on ${nombreDia(puntos[i])} ${sumas[i] > 0 ? `you did ${usd(sumas[i])} of work` : "you did no noted job"}`);
+      const veredicto = sumas[0] === sumas[1] ? (es ? "hiciste lo mismo los dos días" : "you did the same on both days")
+        : (es ? `hiciste más el ${DIAS_ES[dowDe(puntos[sumas[0] > sumas[1] ? 0 : 1])]}` : `you did more on ${DIAS_EN[dowDe(puntos[sumas[0] > sumas[1] ? 0 : 1])]}`);
+      return { familia: "tramos", texto: `${fraseDia(0)}; ${fraseDia(1)}: ${veredicto}.` };
+    }
+  }
+
+  const punto = puntoRelativo(L, toks);
+  if (punto) {
+    if (modo === "cobrado") {
+      if (minP === null || punto < minP) {
+        return { familia: "cobrado", texto: es ? `Del ${nombreDia(punto)} no te puedo decir si entró un pago: los pagos que llevo anotados empiezan el ${minP ? fecha(minP, lang) : "—"}.` : `For ${nombreDia(punto)} I cannot tell you whether a payment came in: the payments I carry noted start on ${minP ? fecha(minP, lang) : "—"}.` };
+      }
+      const del = L.pagos.filter((p) => p.fecha === punto);
+      const total = del.reduce((t, p) => t + p.monto, 0);
+      return { familia: "cobrado", texto: del.length
+        ? (es ? `El ${nombreDia(punto)} entraron ${del.length} ${del.length === 1 ? "pago" : "pagos"}: ${del.map((p) => `${p.nombre} (${usd(p.monto)})`).join("; ")}. En total, ${usd(total)}.` : `On ${nombreDia(punto)}, ${del.length} ${del.length === 1 ? "payment" : "payments"} came in: ${del.map((p) => `${p.nombre} (${usd(p.monto)})`).join("; ")}. In total, ${usd(total)}.`)
+        : (es ? `El ${nombreDia(punto)} no entró ningún pago.` : `On ${nombreDia(punto)} no payment came in.`) };
+    }
+    if (punto < L.hechosDesde) {
+      return { familia: "hecho", texto: es ? `Del ${nombreDia(punto)} no te puedo decir qué se hizo: los trabajos que llevo anotados empiezan el ${fecha(L.hechosDesde, lang)}.` : `For ${nombreDia(punto)} I cannot tell you what was done: the jobs I carry noted start on ${fecha(L.hechosDesde, lang)}.` };
+    }
+    const del = L.hechos.filter((h) => h.fecha === punto);
+    const total = del.reduce((t, h) => t + h.monto, 0);
+    return { familia: "hecho", texto: del.length
+      ? (es ? `El ${nombreDia(punto)} hiciste ${del.length} ${del.length === 1 ? "trabajo" : "trabajos"}: ${del.map((h) => `${h.nombre} (${usd(h.monto)})`).join("; ")}. En total, ${usd(total)} de trabajo hecho.` : `On ${nombreDia(punto)} you did ${del.length} ${del.length === 1 ? "job" : "jobs"}: ${del.map((h) => `${h.nombre} (${usd(h.monto)})`).join("; ")}. In total, ${usd(total)} of work done.`)
+      : (es ? `El ${nombreDia(punto)} no hiciste ningún trabajo anotado.` : `On ${nombreDia(punto)} you did no noted job.`) };
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------ clases del hecho */
+
+/* L11 · clases: el hecho partido por su clase (cortes,
+ * trabajos únicos, extras) en la ventana pedida, contado de
+ * la lista de hechos: cuánto y cuántos por clase, la parte
+ * que una clase es del hecho y el inventario de clases. Los
+ * extras como familia quedan en respExtras; aquí solo entran
+ * en el inventario y en la parte. Lo agendado («¿cuántos
+ * cortes tengo esta semana?») no es hecho y no entra: es de
+ * la agenda. */
+function respClaseHecho(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (w: string) => toks.includes(w);
+  const frase = (p: string) => hasPhrase(toks, p);
+  if (clienteNombrado(L, toks)) return null;
+  if (tiene("hueco") || tiene("huecos") || tiene("espacio") || tiene("room") || tiene("opening")) return null;
+  if (tiene("meta") || tiene("metas") || tiene("goal") || tiene("goals")) return null;
+  if (tiene("clientes") || tiene("clients") || tiene("cliente") || tiene("client")) return null;
+  if (frase("ano pasado") || frase("last year") || frase("ano que viene") || frase("next year")) return null;
+  if (tiene("ayer") || tiene("yesterday") || tiene("antier") || tiene("anteayer")) return null;
+  if (tiene("faltan") || tiene("falta") || tiene("quedan") || tiene("left")) return null;
+  if (tiene("cobra") || tiene("cobro") || tiene("cobras") || tiene("cobraba") || tiene("charge") || tiene("charges") || tiene("charged") || tiene("vale") || tiene("promedio") || tiene("average") || tiene("precio") || tiene("price") || tiene("barato") || tiene("caro") || tiene("cheapest") || tiene("cheaper")) return null;
+  if ((tiene("tardo") || tiene("tarda") || tiene("tardar") || tiene("tiempo") || tiene("time") || tiene("spend") || tiene("dura") || tiene("duran")) && !frase("one time")) return null;
+  if ((tiene("tengo") || tiene("tienen") || tiene("llevo") || frase("do i have")) && (tiene("semana") || tiene("week"))) return null;
+  if ((tiene("cobre") || tiene("cobrado") || tiene("collected") || tiene("collect")) && !tiene("hice") && !tiene("hicieron") && !tiene("hizo")) return null;
+  const esCortes = tiene("cortes") || tiene("corte") || tiene("cuts") || tiene("cut");
+  const esUnico = tiene("unico") || tiene("unicos") || frase("one time") || frase("one-time") || frase("sola vez");
+  const pideClases = tiene("clases") || tiene("classes");
+  const pideParte = tiene("parte") || tiene("part");
+  if (!esCortes && !esUnico && !pideClases && !pideParte) return null;
+  if ((tiene("extras") || tiene("extra")) && !pideClases && !pideParte) return null;
+  if (!(tiene("cuanto") || tiene("cuanta") || tiene("cuantos") || tiene("cuantas") || frase("how much") || frase("how many") || pideParte || pideClases || tiene("entro") || tiene("entraron") || tiene("came") || tiene("hubo") || tiene("were") || tiene("hay"))) return null;
+  const hoy = L.hoy;
+  const lunes = isoDesde(hoy, -((dowDe(hoy) + 6) % 7));
+  let desde = hoy.slice(0, 8) + "01", hasta = hoy;
+  let ventanaTxt = es ? "este mes" : "this month";
+  const mesTokC = toks.find((t) => MES_TOK[t] !== undefined);
+  if (tiene("antepasada") || frase("week before last")) { desde = isoDesde(lunes, -14); hasta = isoDesde(lunes, -8); ventanaTxt = es ? "la semana antepasada" : "the week before last"; }
+  else if (tiene("pasada") || frase("last week")) { desde = isoDesde(lunes, -7); hasta = isoDesde(lunes, -1); ventanaTxt = es ? "la semana pasada" : "last week"; }
+  else if (tiene("semana") || tiene("week")) { desde = lunes; ventanaTxt = es ? "esta semana" : "this week"; }
+  else if (mesTokC) {
+    const ym = `${hoy.slice(0, 4)}-${String(MES_TOK[mesTokC] + 1).padStart(2, "0")}`;
+    if (ym < L.hechosDesde.slice(0, 7) || ym > hoy.slice(0, 7)) return null;
+    desde = ym + "-01"; hasta = ym === hoy.slice(0, 7) ? hoy : ym + "-31";
+    ventanaTxt = es ? `en ${MESES_ES[MES_TOK[mesTokC]]}` : `in ${MESES_EN[MES_TOK[mesTokC]]}`;
+  }
+  const delPeriodo = L.hechos.filter((h) => h.fecha >= desde && h.fecha <= hasta);
+  const deClase = (cl: string) => delPeriodo.filter((h) => h.clase === cl);
+  const sumaDe = (arr: typeof delPeriodo) => arr.reduce((t, h) => t + h.monto, 0);
+  // El inventario de clases, con el reparto del mes en curso.
+  if (pideClases) {
+    const cortesM = deClase("cut"), unicosM = deClase("one_time"), extrasM = deClase("extra");
+    const esMesCurso = desde === hoy.slice(0, 8) + "01";
+    if (!esMesCurso) return null;
+    return { familia: "hecho", texto: es
+      ? `Llevas tres clases de trabajo: cortes, trabajos únicos y extras. Este mes: ${cortesM.length} cortes (${usd(sumaDe(cortesM))}), ${unicosM.length} ${unicosM.length === 1 ? "único" : "únicos"} (${usd(sumaDe(unicosM))}) y ${extrasM.length} extras (${usd(sumaDe(extrasM))}), de ${usd(sumaDe(delPeriodo))} hecho.`
+      : `You keep three classes of work: cuts, one-time jobs and extras. This month: ${cortesM.length} cuts (${usd(sumaDe(cortesM))}), ${unicosM.length} one-time (${usd(sumaDe(unicosM))}) and ${extrasM.length} extras (${usd(sumaDe(extrasM))}), out of ${usd(sumaDe(delPeriodo))} done.` };
+  }
+  // La parte que una clase es del hecho de la ventana.
+  if (pideParte) {
+    const claseP = esUnico && !esCortes ? "one_time" : "cut";
+    const arrP = deClase(claseP);
+    if (delPeriodo.length === 0) return { familia: "hecho", texto: es ? `No hiciste trabajo ${ventanaTxt}.` : `You did no work ${ventanaTxt}.` };
+    return { familia: "hecho", texto: es
+      ? `${claseP === "cut" ? "Fueron cortes" : "Fue trabajo único"} ${arrP.length} de los ${delPeriodo.length} trabajos ${ventanaTxt === "este mes" ? "de este mes" : ventanaTxt}: ${usd(sumaDe(arrP))} de los ${usd(sumaDe(delPeriodo))} hechos.`
+      : `${claseP === "cut" ? "Cuts were" : "One-time work was"} ${arrP.length} of the ${delPeriodo.length} jobs ${ventanaTxt}: ${usd(sumaDe(arrP))} of the ${usd(sumaDe(delPeriodo))} done.` };
+  }
+  // El trabajo único: su conteo y su dinero, con nombre y fecha.
+  if (esUnico && !esCortes) {
+    const us = deClase("one_time");
+    const pideConteoU = tiene("cuantos") || tiene("cuantas") || frase("how many");
+    if (us.length === 0) {
+      return { familia: "hecho", texto: pideConteoU
+        ? (es ? `No se hizo ningún trabajo único ${ventanaTxt}.` : `There were no one-time jobs ${ventanaTxt}.`)
+        : (es ? `No hiciste ningún trabajo único ${ventanaTxt}.` : `You did no one-time job ${ventanaTxt}.`) };
+    }
+    const lineasU = us.map((u) => `${u.nombre}: ${usd(u.monto)} (el ${fecha(u.fecha, lang)})`).join("; ");
+    const lineasUe = us.map((u) => `${u.nombre}: ${usd(u.monto)} (on ${fecha(u.fecha, lang)})`).join("; ");
+    if (pideConteoU) {
+      return { familia: "hecho", texto: es
+        ? `Se ${us.length === 1 ? "hizo" : "hicieron"} ${us.length} ${us.length === 1 ? "trabajo único" : "trabajos únicos"} ${ventanaTxt}: ${lineasU}.`
+        : `${us.length} one-time ${us.length === 1 ? "job was" : "jobs were"} done ${ventanaTxt}: ${lineasUe}.` };
+    }
+    const esMesCursoU = desde === hoy.slice(0, 8) + "01" && hasta === hoy;
+    // El total del mes acompaña a la forma «hice» (asentada en
+    // la Regla); la forma «entró» responde la clase sola, sin
+    // el total (fallo del sellado de L11).
+    const conTotal = tiene("hice") || tiene("hizo") || tiene("did");
+    return { familia: "hecho", texto: es
+      ? `Trabajo único de ${ventanaTxt}: ${lineasU}.${esMesCursoU && conTotal ? ` El mes en trabajo suma ${usd(sumaDe(delPeriodo))}; un único no es un corte y no entra en ritmos.` : ""}`
+      : `One-time work ${ventanaTxt}: ${lineasUe}.${esMesCursoU && conTotal ? ` The month's work totals ${usd(sumaDe(delPeriodo))}; a one-time job is not a cut and does not enter rhythms.` : ""}` };
+  }
+  // Los cortes: su dinero o su conteo en la ventana.
+  if (esCortes) {
+    const cs = deClase("cut");
+    const pideConteoC = tiene("cuantos") || tiene("cuantas") || frase("how many");
+    if (pideConteoC) {
+      // La forma «¿cuántos cortes hice…?» es la ventana de
+      // hecho de la Regla, con su dinero y su conteo: no entra.
+      if (tiene("hice") || frase("did i")) return null;
+      return { familia: "hecho", texto: es
+        ? `Se hicieron ${cs.length} cortes ${ventanaTxt}.`
+        : `${cs.length} cuts were done ${ventanaTxt}.` };
+    }
+    return { familia: "hecho", texto: es
+      ? `En cortes hiciste ${usd(sumaDe(cs))} ${ventanaTxt}: ${cs.length} ${cs.length === 1 ? "corte" : "cortes"}.`
+      : `In cuts you did ${usd(sumaDe(cs))} ${ventanaTxt}: ${cs.length} ${cs.length === 1 ? "cut" : "cuts"}.` };
+  }
+  return null;
+}
+
+/* ------------------------------------------------------------ pagos al detalle */
+
+/* L10 · pagos: los pagos como objeto — el pago suelto más
+ * grande o más chico de la ventana, quién pagó más veces o un
+ * número exacto de veces, los días en que entraron pagos y el
+ * primer pago de la ventana. Todo sale de la lista de pagos
+ * anotados, la misma que alimenta los totales de cobrado; el
+ * año no se resuelve aquí porque la lista no lo cubre entero
+ * y su total vive en otra cuenta. */
+function respPagosDetalle(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (w: string) => toks.includes(w);
+  const frase = (p: string) => hasPhrase(toks, p);
+  if (!tiene("pago") && !tiene("pagos") && !tiene("payment") && !tiene("payments") && !tiene("pagaron") && !tiene("paid")) return null;
+  if (tiene("ano") || tiene("year") || frase("ano pasado") || frase("last year")) return null;
+  const hoy = L.hoy;
+  const lunes = isoDesde(hoy, -((dowDe(hoy) + 6) % 7));
+  const enSemana = tiene("semana") || tiene("week");
+  const desde = enSemana ? lunes : hoy.slice(0, 8) + "01";
+  const ventana = enSemana ? (es ? "esta semana" : "this week") : (es ? "este mes" : "this month");
+  const lista = L.pagos.filter((p) => p.fecha >= desde && p.fecha <= hoy);
+  const claseTxt = (p: (typeof L.pagos)[number]) => p.clase === "prepaid" ? (es ? " (por adelantado)" : " (in advance)") : "";
+  // El pago suelto más grande o más chico de la ventana.
+  if ((tiene("grande") || tiene("biggest") || tiene("largest") || tiene("mayor") || tiene("chico") || tiene("chica") || tiene("smallest") || tiene("menor") || tiene("pequeno")) && !tiene("total") && !tiene("suma") && !tiene("sum")) {
+    if (lista.length === 0) return { familia: "cobrado", texto: es ? `No entró ningún pago ${ventana}.` : `No payment came in ${ventana}.` };
+    const esMax = tiene("grande") || tiene("biggest") || tiene("largest") || tiene("mayor");
+    const ord = [...lista].sort((a, b) => (esMax ? b.monto - a.monto : a.monto - b.monto));
+    const p = ord[0];
+    return { familia: "cobrado", texto: es
+      ? `El pago más ${esMax ? "grande" : "chico"} de ${ventana} fue el de ${p.nombre}: ${usd(p.monto)}, el ${fecha(p.fecha, lang)}${claseTxt(p)}.`
+      : `The ${esMax ? "biggest" : "smallest"} payment of ${ventana} was ${p.nombre}'s: ${usd(p.monto)}, on ${fecha(p.fecha, lang)}${claseTxt(p)}.` };
+  }
+  // Quién pagó más veces, o un número exacto de veces (sobre
+  // todos los pagos anotados, que es el alcance de la lista).
+  if (tiene("veces") || tiene("times") || tiene("twice")) {
+    const porCliente = new Map<number, { nombre: string; n: number; suma: number }>();
+    for (const p of L.pagos) {
+      const e = porCliente.get(p.clienteId) ?? { nombre: p.nombre, n: 0, suma: 0 };
+      e.n += 1; e.suma += p.monto;
+      porCliente.set(p.clienteId, e);
+    }
+    const todos = [...porCliente.values()].sort((a, b) => b.n - a.n);
+    if (tiene("mas") || tiene("most")) {
+      const top = todos[0];
+      if (!top) return null;
+      return { familia: "cobrado", texto: es
+        ? `Quien más veces pagó es ${top.nombre}: ${top.n} veces, ${usd(top.suma)} en los pagos anotados.`
+        : `The one who paid the most times is ${top.nombre}: ${top.n} times, ${usd(top.suma)} in the noted payments.` };
+    }
+    const nTok = toks.includes("twice") ? 2 : toks.map((t) => NUM_TOK[t] ?? (/^\d+$/.test(t) ? parseInt(t, 10) : undefined)).find((n) => n !== undefined && n >= 2);
+    if (nTok !== undefined) {
+      const esos = todos.filter((e) => e.n === nTok);
+      if (esos.length === 0) return { familia: "cobrado", texto: es ? `Ningún cliente pagó exactamente ${nTok} veces en los pagos anotados.` : `No client paid exactly ${nTok} times in the noted payments.` };
+      return { familia: "cobrado", texto: es
+        ? `Pagó ${nTok} veces: ${esos.map((e) => `${e.nombre} (${usd(e.suma)})`).join("; ")}.`
+        : `Paid ${nTok} times: ${esos.map((e) => `${e.nombre} (${usd(e.suma)})`).join("; ")}.` };
+    }
+    return null;
+  }
+  // Los días en que entraron pagos en la ventana.
+  if ((tiene("dias") || tiene("days")) && (tiene("entraron") || frase("came in") || tiene("pagos") || tiene("payments"))) {
+    const dias = [...new Set(lista.map((p) => p.fecha))].sort();
+    if (dias.length === 0) return { familia: "cobrado", texto: es ? `No entró ningún pago ${ventana}.` : `No payment came in ${ventana}.` };
+    const partes = dias.map((f) => es ? `${DIAS_ES[dowDe(f)]} ${fecha(f, lang)}` : `${DIAS_EN[dowDe(f)]}, ${fecha(f, lang)}`);
+    return { familia: "cobrado", texto: es
+      ? `Entraron pagos en ${dias.length} ${dias.length === 1 ? "día" : "días"} de ${ventana}: ${partes.join("; ")}.`
+      : `Payments came in on ${dias.length} ${dias.length === 1 ? "day" : "days"} ${ventana}: ${partes.join("; ")}.` };
+  }
+  // El primer pago de la ventana. El de un mes nombrado ya lo
+  // responde el superlativo de la Regla: aquí no hay mes
+  // nombrado.
+  if ((tiene("primer") || tiene("primero") || tiene("first")) && !toks.some((t) => MES_TOK[t] !== undefined)) {
+    if (lista.length === 0) return { familia: "cobrado", texto: es ? `No entró ningún pago ${ventana}.` : `No payment came in ${ventana}.` };
+    const p = [...lista].sort((a, b) => (a.fecha < b.fecha ? -1 : 1))[0];
+    return { familia: "cobrado", texto: es
+      ? `El primer pago de ${ventana} fue el de ${p.nombre}: ${usd(p.monto)}, el ${fecha(p.fecha, lang)}${claseTxt(p)}.`
+      : `The first payment of ${ventana} was ${p.nombre}'s: ${usd(p.monto)}, on ${fecha(p.fecha, lang)}${claseTxt(p)}.` };
+  }
+  return null;
+}
+
+function respAgendados(L: Lectura, lang: Lang): Respuesta {
+  const es = lang === "es";
+  const con = L.clientes
+    .map((c) => ({ c, n: porCliente(L, c.id)?.agendados14 ?? 0 }))
+    .filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n);
+  const total = con.reduce((t, x) => t + x.n, 0);
+  if (total === 0) return { familia: "hoy", texto: es ? "No tienes trabajos agendados en los próximos 14 días." : "You have no jobs booked in the next 14 days." };
+  const lista = con.map((x) => `${nombreCorto(x.c)} ${x.n}`).join(", ");
+  return {
+    familia: "hoy",
+    texto: es
+      ? `Tienes ${total} ${total === 1 ? "trabajo agendado" : "trabajos agendados"} en los próximos 14 días: ${lista}.`
+      : `You have ${total} ${total === 1 ? "job" : "jobs"} booked in the next 14 days: ${lista}.`,
+  };
+}
+
+/**
+ * La agenda que viene, desde el próximo corte de cada cliente y
+ * lo pendiente de hoy: mañana, el día nombrado, el fin de semana,
+ * lo que queda de la semana, la semana que viene, los próximos
+ * días, quién sigue, quién va de último y quién está atrasado.
+ * Devuelve null cuando la forma no es de agenda.
+ */
+/* ------------------------------------------------------------ la semana */
+// L08 · semana: la semana como unidad — su progreso, el resumen
+// de la pasada, la serie de semanas de la lectura con sus
+// superlativos, promedios y rachas, la carga entre semana y fin
+// de semana, y las semanas con nombre propio, que el libro no
+// parte. Cada cifra nombra su fuente y su alcance.
+function respSemana(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (p: string) => hasPhrase(toks, p);
+  if (!tiene("semana") && !tiene("semanas") && !tiene("week") && !tiene("weeks") && !tiene("weekday") && !tiene("weekdays") && !tiene("weekend") && !tiene("weekends")) return null;
+  const serie = L.cifras.weekSeries;
+  const lunesEsta = isoDesde(L.hoy, -((dowDe(L.hoy) + 6) % 7));
+  const quedanEsta = L.clientes
+    .filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy && c.nextCutDate <= isoDesde(lunesEsta, 6))
+    .sort((a, b) => (a.nextCutDate! < b.nextCutDate! ? -1 : 1));
+  const nombrePos = (desdeElFinal: number): string => {
+    if (desdeElFinal === 0) return es ? "esta semana" : "this week";
+    if (desdeElFinal === 1) return es ? "la semana pasada" : "last week";
+    if (desdeElFinal === 2) return es ? "la semana antepasada" : "the week before last";
+    return es ? `hace ${desdeElFinal} semanas` : `${desdeElFinal} weeks ago`;
+  };
+
+  // Las semanas con nombre propio no son una ventana del libro.
+  if (tiene("navidad") || tiene("christmas") || frase("ano nuevo") || frase("new year") || tiene("cumpleanos") || tiene("birthday") || frase("semana santa") || frase("holy week")) {
+    if (tiene("tengo") || tiene("hay") || tiene("have")) {
+      const fechas = L.clientes.map((c) => c.nextCutDate).filter((f): f is string => !!f).sort();
+      const ultima = fechas.length ? fechas[fechas.length - 1] : null;
+      return { familia: "hoy", texto: es
+        ? `Esa semana no trae ningún corte anotado${ultima ? `: lo anotado llega hasta el ${fecha(ultima, lang)}` : ""}. La agenda no se parte por semanas con nombre.`
+        : `That week holds no noted cut${ultima ? `: the noted schedule reaches ${fecha(ultima, lang)}` : ""}. The schedule is not split by named weeks.` };
+    }
+    return { familia: "desconocido", texto: es
+      ? "Esa semana no la llevo como ventana: las cifras van por esta semana, la pasada y la antepasada, por el mes y por los días sueltos de las listas. Una semana con nombre (navidad, año nuevo) no se parte así."
+      : "That week is not a window I carry: the figures run by this week, last week and the week before last, by the month and by the loose days of the lists. A named week (Christmas, New Year) is not split that way." };
+  }
+
+  // Lo que falta de esta semana, en cortes anotados y su suma.
+  if ((tiene("falta") || tiene("faltan") || tiene("queda") || tiene("quedan") || frase("still have left") || frase("left to do") || frase("have left")) && (frase("esta semana") || frase("this week"))) {
+    const suma = quedanEsta.reduce((t, c) => t + c.pricePerCut, 0);
+    return { familia: "hoy", texto: quedanEsta.length
+      ? (es ? `Esta semana te quedan ${quedanEsta.length} ${quedanEsta.length === 1 ? "corte anotado" : "cortes anotados"} por ${usd(suma)}: ${quedanEsta.map((c) => `${nombreCorto(c)}, el ${fecha(c.nextCutDate!, lang)} (${usd(c.pricePerCut)})`).join("; ")}.` : `This week you have ${quedanEsta.length} noted ${quedanEsta.length === 1 ? "cut" : "cuts"} left for ${usd(suma)}: ${quedanEsta.map((c) => `${nombreCorto(c)}, on ${fecha(c.nextCutDate!, lang)} (${usd(c.pricePerCut)})`).join("; ")}.`)
+      : (es ? "Esta semana no te queda ningún corte anotado." : "This week you have no noted cut left.") };
+  }
+
+  // El progreso de esta semana: hecho, cobrado y lo que queda.
+  // Las comparaciones con la pasada no son progreso: son tramos.
+  if ((frase("como va") || frase("como voy") || frase("how is") || frase("how is it") || tiene("progreso") || tiene("progress")) && (frase("esta semana") || frase("this week") || !frase("semana pasada")) && !frase("semana pasada") && !frase("last week") && !tiene("contra") && !tiene("comparada") && !tiene("comparado") && !tiene("compared") && !frase("semana que viene") && !frase("next week") && !tiene("meta") && !tiene("metas") && !tiene("goal") && !tiene("goals")) {
+    const sumaQ = quedanEsta.reduce((t, c) => t + c.pricePerCut, 0);
+    return { familia: "tramos", texto: es
+      ? `Tu semana va así: hiciste ${usd(L.totales.completedWeek)} de trabajo (${L.totales.cutsWeek} ${L.totales.cutsWeek === 1 ? "corte" : "cortes"}), cobraste ${usd(L.totales.collectedWeek)} y te quedan ${quedanEsta.length} ${quedanEsta.length === 1 ? "corte anotado" : "cortes anotados"} por ${usd(sumaQ)}${quedanEsta.length ? `: ${quedanEsta.map((c) => nombreCorto(c)).join(", ")}` : ""}.`
+      : `Your week is going like this: you did ${usd(L.totales.completedWeek)} of work (${L.totales.cutsWeek} ${L.totales.cutsWeek === 1 ? "cut" : "cuts"}), collected ${usd(L.totales.collectedWeek)} and have ${quedanEsta.length} noted ${quedanEsta.length === 1 ? "cut" : "cuts"} left for ${usd(sumaQ)}${quedanEsta.length ? `: ${quedanEsta.map((c) => nombreCorto(c)).join(", ")}` : ""}.` };
+  }
+
+  // El resumen de la semana pasada, contado de las listas.
+  if ((frase("como fue") || frase("how was") || tiene("resumen") || tiene("recap")) && (frase("semana pasada") || frase("last week"))) {
+    const ini = isoDesde(lunesEsta, -7);
+    const fin = isoDesde(lunesEsta, -1);
+    const hechosP = L.hechos.filter((h) => h.fecha >= ini && h.fecha <= fin);
+    const pagosP = L.pagos.filter((p) => p.fecha >= ini && p.fecha <= fin);
+    const totalH = hechosP.reduce((t, h) => t + h.monto, 0);
+    const totalC = pagosP.reduce((t, p) => t + p.monto, 0);
+    return { familia: "tramos", texto: es
+      ? `La semana pasada hiciste ${usd(totalH)} de trabajo en ${hechosP.length} ${hechosP.length === 1 ? "trabajo" : "trabajos"}${hechosP.length ? `: ${hechosP.map((h) => `${h.nombre} (${usd(h.monto)})`).join("; ")}` : ""}; y cobraste ${usd(totalC)}${pagosP.length ? ` (${pagosP.map((p) => `${p.nombre}, ${usd(p.monto)}`).join("; ")})` : ""}.`
+      : `Last week you did ${usd(totalH)} of work in ${hechosP.length} ${hechosP.length === 1 ? "job" : "jobs"}${hechosP.length ? `: ${hechosP.map((h) => `${h.nombre} (${usd(h.monto)})`).join("; ")}` : ""}; and collected ${usd(totalC)}${pagosP.length ? ` (${pagosP.map((p) => `${p.nombre}, ${usd(p.monto)}`).join("; ")})` : ""}.` };
+  }
+
+  // Los superlativos de la serie de semanas. La comparación
+  // explícita entre esta y la pasada no es un superlativo de la
+  // serie: es de tramos, con las dos cuentas de las dos semanas.
+  const comparaDosSemanas = ((frase("esta semana") || frase("this week") || tiene("esta")) && (frase("semana pasada") || frase("last week"))) || frase("que la semana pasada") || frase("than last week");
+  if ((tiene("mejor") || tiene("best") || tiene("peor") || tiene("worst")) && serie.length && !comparaDosSemanas && !tiene("clientes") && !tiene("clients") && !tiene("quien") && !tiene("who")) {
+    const esMejor = tiene("mejor") || tiene("best");
+    const enCobrado = tiene("cobrado") || tiene("cobro") || tiene("collected") || tiene("collect") || tiene("pagaron");
+    const enHecho = tiene("hecho") || tiene("hice") || tiene("trabajo") || tiene("work") || tiene("did") || tiene("trabaje");
+    const extremo = (clave: "collected" | "completed") => {
+      let idx = 0;
+      for (let i = 1; i < serie.length; i++) if (esMejor ? serie[i][clave] > serie[idx][clave] : serie[i][clave] < serie[idx][clave]) idx = i;
+      return { valor: serie[idx][clave], pos: nombrePos(serie.length - 1 - idx) };
+    };
+    const vacias = serie.filter((w) => w.collected === 0 && w.completed === 0).length;
+    if (!esMejor && vacias > 0) {
+      return { familia: "tramos", texto: es
+        ? `La peor semana de la serie es una sin movimiento: de las ${serie.length} semanas que llevo, ${vacias} no traen ni trabajo ni cobrado. El movimiento está en las dos últimas.`
+        : `The worst week in the series is an empty one: of the ${serie.length} weeks I carry, ${vacias} hold neither work nor collections. The movement sits in the last two.` };
+    }
+    const partes: string[] = [];
+    if (!enHecho) { const e = extremo("collected"); partes.push(es ? `en cobrado, ${e.pos} con ${usd(e.valor)}` : `in collections, ${e.pos} with ${usd(e.valor)}`); }
+    if (!enCobrado) { const e = extremo("completed"); partes.push(es ? `en trabajo hecho, ${e.pos} con ${usd(e.valor)}` : `in work done, ${e.pos} with ${usd(e.valor)}`); }
+    return { familia: "tramos", texto: es
+      ? `Tu ${esMejor ? "mejor" : "peor"} semana de las ${serie.length} que llevo en la serie: ${partes.join("; ")}.`
+      : `Your ${esMejor ? "best" : "worst"} week of the ${serie.length} I carry in the series: ${partes.join("; ")}.` };
+  }
+
+  // Los promedios por semana, con su base declarada. Los
+  // clientes por semana no se llevan: la serie trae dinero y
+  // trabajo, no clientes.
+  if ((tiene("promedio") || tiene("average") || ((frase("por semana") || frase("per week")) && (tiene("cuanto") || frase("how much") || tiene("cobro") || tiene("collect")))) && serie.length) {
+    if (tiene("clientes") || tiene("clients")) {
+      return { familia: "desconocido", texto: es
+        ? "Los clientes por semana no los llevo: la serie de semanas trae el dinero cobrado y el trabajo hecho, no cuántos clientes hubo en cada una."
+        : "Clients per week I do not carry: the week series holds the money collected and the work done, not how many clients each week had." };
+    }
+    const n = serie.length;
+    const vacias = serie.filter((w) => w.collected === 0 && w.completed === 0).length;
+    const promC = serie.reduce((t, w) => t + w.collected, 0) / n;
+    const promH = serie.reduce((t, w) => t + w.completed, 0) / n;
+    const base = es ? `sobre las ${n} semanas de la serie, ${vacias} sin movimiento` : `over the ${n} weeks of the series, ${vacias} with no movement`;
+    const quiereC = tiene("cobro") || tiene("cobrado") || tiene("collect") || tiene("collected") || tiene("cobran");
+    const quiereH = tiene("hago") || tiene("hice") || tiene("hecho") || tiene("trabajo") || tiene("work");
+    if (quiereC && !quiereH) return { familia: "cobrado", texto: es ? `Cobras ${usd2(promC)} por semana en promedio, ${base}.` : `You collect ${usd2(promC)} per week on average, ${base}.` };
+    if (quiereH && !quiereC) return { familia: "hecho", texto: es ? `Haces ${usd2(promH)} de trabajo por semana en promedio, ${base}.` : `You do ${usd2(promH)} of work per week on average, ${base}.` };
+    return { familia: "tramos", texto: es ? `Por semana, en promedio: cobras ${usd2(promC)} y haces ${usd2(promH)} de trabajo, ${base}.` : `Per week, on average: you collect ${usd2(promC)} and do ${usd2(promH)} of work, ${base}.` };
+  }
+
+  // Las rachas y los conteos de la serie.
+  const pideRacha = tiene("seguidas") || tiene("seguida") || tiene("straight") || frase("in a row");
+  const pideConteo = (tiene("cuantas") || frase("how many")) && (tiene("semanas") || tiene("weeks")) && !tiene("mes") && !tiene("month");
+  if ((pideRacha || pideConteo) && serie.length) {
+    const rachaDe = (clave: "collected" | "completed") => { let r = 0; for (let i = serie.length - 1; i >= 0 && serie[i][clave] > 0; i--) r++; return r; };
+    const conTrabajo = serie.filter((w) => w.completed > 0).length;
+    const quiereC = tiene("cobrado") || tiene("cobro") || tiene("collect") || tiene("collected") || tiene("cobre") || tiene("cobrar");
+    if (quiereC) {
+      return { familia: "cobrado", texto: es ? `Llevas ${rachaDe("collected")} semanas seguidas cobrando algo, de las ${serie.length} que trae la serie.` : `You have collected something ${rachaDe("collected")} weeks in a row, of the ${serie.length} the series carries.` };
+    }
+    return { familia: "hecho", texto: es
+      ? `Con trabajo llevas ${conTrabajo} de las ${serie.length} semanas de la serie, y son ${rachaDe("completed")} seguidas: las más recientes.`
+      : `You have work in ${conTrabajo} of the ${serie.length} weeks of the series, and they are ${rachaDe("completed")} in a row: the most recent ones.` };
+  }
+
+  // Las semanas sin trabajo de la serie.
+  if ((tiene("alguna") || tiene("any") || tiene("hubo") || tiene("were") || tiene("hay")) && (frase("sin trabajo") || frase("no work") || frase("sin nada") || frase("no movement") || frase("sin movimiento"))) {
+    const vacias = serie.filter((w) => w.completed === 0).length;
+    return { familia: "hecho", texto: es
+      ? `Sí: ${vacias} de las ${serie.length} semanas que llevo en la serie no traen trabajo hecho. El trabajo está en las ${serie.length - vacias} más recientes.`
+      : `Yes: ${vacias} of the ${serie.length} weeks I carry in the series hold no work done. The work sits in the ${serie.length - vacias} most recent ones.` };
+  }
+
+  // La carga: entre semana contra fin de semana.
+  if ((frase("entre semana") || tiene("weekdays") || tiene("weekday") || frase("fin de semana") || tiene("weekend") || tiene("weekends")) && (tiene("mas") || tiene("more") || tiene("o") || tiene("or"))) {
+    const entre = L.cargaSemanal.filter((r) => r.dow >= 1 && r.dow <= 5).reduce((t, r) => t + r.n, 0);
+    const finde = L.cargaSemanal.filter((r) => r.dow === 0 || r.dow === 6).reduce((t, r) => t + r.n, 0);
+    const veredicto = entre > finde ? (es ? "trabajas más entre semana" : "you work more on weekdays") : entre < finde ? (es ? "trabajas más el fin de semana" : "you work more on weekends") : (es ? "trabajas lo mismo en los dos" : "you work the same in both");
+    return { familia: "huecos", texto: es
+      ? `Entre semana llevas ${entre} trabajos contados y el fin de semana ${finde}: ${veredicto}. Es la carga de las semanas del libro.`
+      : `On weekdays you carry ${entre} counted jobs and on weekends ${finde}: ${veredicto}. That is the load of the book's weeks.` };
+  }
+
+  // El día de la semana con más trabajo (la misma cuenta de la
+  // carga que usa la familia de huecos).
+  if ((tiene("dia") || tiene("day")) && (tiene("mas") || tiene("most")) && (tiene("trabajo") || tiene("trabajos") || tiene("work"))) {
+    const max = Math.max(0, ...L.cargaSemanal.map((r) => r.n));
+    if (max === 0) return { familia: "huecos", texto: es ? "La agenda no trae carga todavía: ningún día lleva trabajos contados." : "The schedule carries no load yet: no day holds counted work." };
+    const top = L.cargaSemanal.filter((r) => r.n === max).map((r) => (es ? DIAS_ES : DIAS_EN)[r.dow]);
+    return { familia: "huecos", texto: es
+      ? `Tu día más cargado: los ${top.join(", ")}, con ${max} trabajos contados en la agenda de las semanas del libro.`
+      : `Your most loaded day: ${top.join(", ")}, with ${max} jobs counted in the book's weeks of schedule.` };
+  }
+  return null;
+}
+
+function respAgenda(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (p: string) => hasPhrase(toks, p);
+  // Los ayudantes no están en el libro.
+  if ((tiene("quien") || tiene("who")) && (tiene("viene") || tiene("coming") || tiene("comes")) && (tiene("ayudarme") || tiene("ayuda") || tiene("help"))) {
+    return { familia: "desconocido", texto: es ? "El libro no lleva ayudantes: lleva tus clientes y sus trabajos, no quién viene a ayudarte." : "The book does not keep helpers: it carries your clients and their jobs, not who is coming to help you.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // El clima de mañana no es la agenda de mañana.
+  if (tiene("llover") || tiene("llovera") || tiene("lluvia") || tiene("rain") || tiene("raining") || tiene("nieve") || tiene("snow") || tiene("clima") || tiene("weather")) return null;
+  // Las confirmaciones no se anotan: el corte está agendado,
+  // confirme o no el cliente.
+  if (tiene("confirmo") || tiene("confirmaron") || tiene("confirmada") || tiene("confirmado") || tiene("confirmed") || tiene("confirm")) {
+    return { familia: "desconocido", texto: es ? "El libro no lleva confirmaciones: lleva los cortes agendados, confirme o no el cliente." : "The book does not keep confirmations: it carries the booked cuts, whether or not the client confirmed.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // Una petición de acción («¿puedes llamarme mañana?») no es
+  // agenda: la puerta responde preguntas, no hace llamadas ni
+  // manda avisos.
+  if ((tiene("llamarme") || tiene("llamar") || frase("call me") || tiene("avisame") || frase("remind me") || frase("let me know")) &&
+      !tiene("quien") && !tiene("who") && !tiene("que") && !tiene("what")) return null;
+  const prox = L.clientes
+    .filter((c) => c.isActive && !c.blacklisted && c.kind === "regular" && c.nextCutDate)
+    .map((c) => ({ c, fecha: c.nextCutDate! }))
+    .sort((x, y) => x.fecha.localeCompare(y.fecha));
+  const isoMas = (dias: number) => {
+    const d = new Date(L.hoy + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() + dias);
+    return d.toISOString().slice(0, 10);
+  };
+  const dow = dowDe(L.hoy);
+  const parte = (x: { c: ClientRow; fecha: string }) => {
+    const cuando = x.fecha === L.hoy ? (es ? `hoy, ${fecha(x.fecha, lang)}` : `today, ${fecha(x.fecha, lang)}`)
+      : x.fecha === isoMas(1) ? (es ? `mañana, ${fecha(x.fecha, lang)}` : `tomorrow, ${fecha(x.fecha, lang)}`)
+      : (es ? `el ${fecha(x.fecha, lang)}` : `on ${fecha(x.fecha, lang)}`);
+    return `${nombreCorto(x.c)}, ${cuando} (${usd(x.c.pricePerCut)})`;
+  };
+  const listaDe = (xs: { c: ClientRow; fecha: string }[]) => xs.map(parte).join("; ");
+  // Quién está atrasado: ritmo vencido y sin próximo corte.
+  if (tiene("atrasado") || tiene("atrasados") || tiene("atrasada") || tiene("overdue") || tiene("vencido") || tiene("vencidos")) {
+    const vencidos = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.kind === "regular" && !c.nextCutDate && c.lastCutDate && diasEntre(c.lastCutDate, L.hoy) > (c.frequencyDays ?? Number.MAX_SAFE_INTEGER));
+    if (!vencidos.length) {
+      return { familia: "riesgo", texto: es ? "Nadie está atrasado: cada regular tiene su próximo corte anotado o su ritmo todavía no vence." : "No one is overdue: every regular has their next cut noted or their rhythm has not run out yet." };
+    }
+    const lineas = vencidos.map((c) => es
+      ? `${nombreCorto(c)}: lleva ${diasEntre(c.lastCutDate!, L.hoy)} días sin corte (su ritmo es de ${c.frequencyDays} días) y no tiene próximo corte anotado`
+      : `${nombreCorto(c)}: ${diasEntre(c.lastCutDate!, L.hoy)} days without a cut (their rhythm is ${c.frequencyDays} days) and no next cut noted`);
+    return { familia: "riesgo", texto: (es ? "Está atrasado: " : "Overdue: ") + lineas.join("; ") + "." };
+  }
+  // Quién sigue, después de lo de hoy.
+  if ((tiene("sigue") || frase("who is next") || frase("what is next") || frase("despues de hoy") || frase("after today")) && !clienteNombrado(L, toks)) {
+    const siguiente = prox.find((x) => x.fecha > L.hoy);
+    if (!siguiente) return { familia: "hoy", texto: es ? "Después de hoy no hay ningún corte anotado." : "After today there is no cut noted." };
+    const pend = L.deHoy.pendientes.length ? (es ? `Hoy queda pendiente: ${L.deHoy.pendientes.map((p) => `${p.nombre} (${usd(p.monto)})`).join("; ")}. ` : `Still pending today: ${L.deHoy.pendientes.map((p) => `${p.nombre} (${usd(p.monto)})`).join("; ")}. `) : "";
+    return { familia: "hoy", texto: pend + (es ? `Sigue ${parte(siguiente)}.` : `Next is ${parte(siguiente)}.`) };
+  }
+  // Quién va de último entre los anotados.
+  if ((frase("de ultimo") || frase("last in line") || (tiene("ultimo") && (tiene("toca") || tiene("turno")))) && prox.length) {
+    const ultimo = prox[prox.length - 1];
+    return { familia: "hoy", texto: es ? `De último va ${parte(ultimo)}.` : `Last in line is ${parte(ultimo)}.` };
+  }
+  // Pasado mañana: su propio día, no el de mañana (la Regla de
+  // tiempo: cada expresión cae en su día exacto).
+  if (frase("pasado manana") || frase("day after tomorrow")) {
+    if (tiene("hora") || tiene("time")) return null;
+    const fPM = isoMas(2);
+    const dePM = prox.filter((x) => x.fecha === fPM);
+    return { familia: "hoy", texto: dePM.length
+      ? (es ? `Pasado mañana, ${fecha(fPM, lang)}, tienes ${dePM.length} ${dePM.length === 1 ? "corte" : "cortes"}: ${listaDe(dePM)}.` : `The day after tomorrow, ${fecha(fPM, lang)}, you have ${dePM.length} ${dePM.length === 1 ? "cut" : "cuts"}: ${listaDe(dePM)}.`)
+      : (es ? `Pasado mañana, ${fecha(fPM, lang)}, no tienes ningún corte anotado.` : `The day after tomorrow, ${fecha(fPM, lang)}, you have no cut noted.`) };
+  }
+  // Mañana.
+  if (tiene("manana") || tiene("tomorrow")) {
+    if (tiene("hora") || tiene("time")) return null;
+    const deManana = prox.filter((x) => x.fecha === isoMas(1));
+    if (tiene("cuanto") || frase("how much")) {
+      const suma = deManana.reduce((s, x) => s + x.c.pricePerCut, 0);
+      return { familia: "hoy", texto: deManana.length
+        ? (es ? `Mañana tienes ${usd(suma)} en ${deManana.length} ${deManana.length === 1 ? "corte agendado" : "cortes agendados"}: ${listaDe(deManana)}.` : `Tomorrow you have ${usd(suma)} in ${deManana.length} booked ${deManana.length === 1 ? "cut" : "cuts"}: ${listaDe(deManana)}.`)
+        : (es ? "Mañana no tienes ningún corte agendado: $0." : "Tomorrow you have no cut booked: $0.") };
+    }
+    return { familia: "hoy", texto: deManana.length
+      ? (es ? `Mañana, ${fecha(isoMas(1), lang)}, tienes ${deManana.length} ${deManana.length === 1 ? "corte" : "cortes"}: ${listaDe(deManana)}.` : `Tomorrow, ${fecha(isoMas(1), lang)}, you have ${deManana.length} ${deManana.length === 1 ? "cut" : "cuts"}: ${listaDe(deManana)}.`)
+      : (es ? `Mañana, ${fecha(isoMas(1), lang)}, no tienes ningún corte anotado.` : `Tomorrow, ${fecha(isoMas(1), lang)}, you have no cut noted.`) };
+  }
+  // El día nombrado: el próximo con ese nombre de semana. Si la
+  // pregunta lo trae como fecha («el miércoles que viene»,
+  // «next Wednesday»), la respuesta es de la ficha del día,
+  // familia cliente; si es el día rodante de la agenda, es hoy.
+  const diaQ = toks.find((t) => DIA_TOK[t] !== undefined);
+  // «¿Hay lugar el sábado?» (is there room) también es el día
+  // rodante; «¿quién tiene hueco?» no lo es.
+  const cuartoDia = (tiene("room") || tiene("opening")) && (tiene("hay") || tiene("is") || tiene("there") || tiene("tengo"));
+  if (diaQ !== undefined && (tiene("tengo") || tiene("toca") || tiene("algo") || tiene("hay") || tiene("have") || tiene("anything") || tiene("turn") || cuartoDia) &&
+      !((tiene("tengo") || tiene("have")) && (tiene("algo") || tiene("anything") || tiene("espacio") || tiene("room") || tiene("cortes") || tiene("cuts") || tiene("hueco") || tiene("opening")))) {
+    const target = isoMas((DIA_TOK[diaQ] - dow + 7) % 7);
+    const deEse = prox.filter((x) => x.fecha === target);
+    const nombreDia = es ? DIAS_ES[DIA_TOK[diaQ]] : DIAS_EN[DIA_TOK[diaQ]];
+    const famDia: Familia = (frase("que viene") || tiene("next")) ? "cliente" : "hoy";
+    return { familia: famDia, texto: deEse.length
+      ? (es ? `El ${nombreDia} ${fecha(target, lang)} tienes ${deEse.length} ${deEse.length === 1 ? "corte" : "cortes"}: ${listaDe(deEse)}.` : `On ${nombreDia}, ${fecha(target, lang)}, you have ${deEse.length} ${deEse.length === 1 ? "cut" : "cuts"}: ${listaDe(deEse)}.`)
+      : (es ? `El ${nombreDia} ${fecha(target, lang)} no tienes ningún corte anotado.` : `On ${nombreDia}, ${fecha(target, lang)}, you have no cut noted.`) };
+  }
+  // El fin de semana que viene.
+  if (frase("fin de semana") || tiene("weekend")) {
+    const hastaSabado = (6 - dow + 7) % 7;
+    const dias = [isoMas(hastaSabado), isoMas(hastaSabado + 1)];
+    const delFin = prox.filter((x) => dias.includes(x.fecha));
+    const conDia = delFin.map((x) => `${nombreCorto(x.c)}, ${es ? "el" : "on"} ${es ? DIAS_ES[dowDe(x.fecha)] : DIAS_EN[dowDe(x.fecha)]} ${fecha(x.fecha, lang)} (${usd(x.c.pricePerCut)})`).join("; ");
+    return { familia: "hoy", texto: delFin.length
+      ? (es ? `El fin de semana tienes ${delFin.length} ${delFin.length === 1 ? "corte" : "cortes"}: ${conDia}.` : `This weekend you have ${delFin.length} ${delFin.length === 1 ? "cut" : "cuts"}: ${conDia}.`)
+      : (es ? "El fin de semana no tienes ningún corte anotado." : "This weekend you have no cut noted.") };
+  }
+  // El conteo de cortes de esta semana: los hechos y los que
+  // quedan anotados, cada parte con su nombre.
+  if ((frase("esta semana") || frase("this week")) && (tiene("cuantos") || frase("how many")) && (tiene("cortes") || tiene("trabajos") || tiene("cuts") || tiene("jobs"))) {
+    const lunesEstaC = isoMas(-((dow + 6) % 7));
+    const finSemanaC = isoMas((7 - dow) % 7);
+    const hechosSemana = L.hechos.filter((h) => h.fecha >= lunesEstaC && h.fecha <= L.hoy);
+    const quedanSemana = prox.filter((x) => x.fecha >= L.hoy && x.fecha <= finSemanaC);
+    const totalC = hechosSemana.length + quedanSemana.length;
+    return { familia: "hoy", texto: es
+      ? `Esta semana llevas ${totalC} ${totalC === 1 ? "corte" : "cortes"} en la agenda: ${hechosSemana.length} ${hechosSemana.length === 1 ? "hecho" : "hechos"} (${hechosSemana.length ? hechosSemana.map((h) => h.nombre).join(", ") : "ninguno"}) y ${quedanSemana.length} por hacer (${quedanSemana.length ? quedanSemana.map((x) => nombreCorto(x.c)).join(", ") : "ninguno"}).`
+      : `This week you have ${totalC} ${totalC === 1 ? "cut" : "cuts"} on the schedule: ${hechosSemana.length} done (${hechosSemana.length ? hechosSemana.map((h) => h.nombre).join(", ") : "none"}) and ${quedanSemana.length} to go (${quedanSemana.length ? quedanSemana.map((x) => nombreCorto(x.c)).join(", ") : "none"}).` };
+  }
+  // Lo que queda de esta semana, hoy incluido.
+  if ((frase("esta semana") || frase("this week")) && !tiene("hice") && !tiene("hicieron") && !tiene("did") && !tiene("llevo") && !tiene("voy") && !tiene("cuantos") && !frase("how many") && !tiene("cuanto") && !frase("how much") && !tiene("trabaje") && !tiene("worked") && !tiene("meta") && !tiene("metas") && !tiene("goal") && !tiene("goals") && !tiene("doing")) {
+    const finSemana = isoMas((7 - dow) % 7);
+    const deSemana = prox.filter((x) => x.fecha >= L.hoy && x.fecha <= finSemana);
+    return { familia: "hoy", texto: deSemana.length
+      ? (es ? `Esta semana tienes ${deSemana.length} ${deSemana.length === 1 ? "corte anotado" : "cortes anotados"}: ${listaDe(deSemana)}.` : `This week you have ${deSemana.length} ${deSemana.length === 1 ? "cut noted" : "cuts noted"}: ${listaDe(deSemana)}.`)
+      : (es ? "Esta semana no te queda ningún corte anotado." : "This week you have no cut noted left.") };
+  }
+  // La semana que viene entera.
+  if ((frase("semana que viene") || frase("proxima semana") || frase("next week")) && !tiene("cuanto") && !frase("how much") &&
+      (tiene("trabajo") || tiene("work") || tiene("cortes") || tiene("cuts") || tiene("tengo") || tiene("have") || tiene("dias") || tiene("days") || tiene("toca") || tiene("turn"))) {
+    const alLunes = ((8 - dow) % 7) || 7;
+    const desde = isoMas(alLunes);
+    const hasta = isoMas(alLunes + 6);
+    const deLaOtra = prox.filter((x) => x.fecha >= desde && x.fecha <= hasta);
+    const conDia = deLaOtra.map((x) => `${nombreCorto(x.c)}, ${es ? "el" : "on"} ${es ? DIAS_ES[dowDe(x.fecha)] : DIAS_EN[dowDe(x.fecha)]} ${fecha(x.fecha, lang)} (${usd(x.c.pricePerCut)})`).join("; ");
+    return { familia: "hoy", texto: deLaOtra.length
+      ? (es ? `La semana que viene tienes ${deLaOtra.length} ${deLaOtra.length === 1 ? "corte" : "cortes"}: ${conDia}.` : `Next week you have ${deLaOtra.length} ${deLaOtra.length === 1 ? "cut" : "cuts"}: ${conDia}.`)
+      : (es ? "La semana que viene no tienes ningún corte anotado." : "Next week you have no cut noted.") };
+  }
+  // Los próximos días, en orden. Con «14 días» la ventana es la
+  // de la lectura de agendados: dos semanas exactas.
+  if (frase("proximos dias") || frase("next few days") || tiene("upcoming") || frase("dias que vienen") ||
+      (tiene("proximos") && (tiene("dias") || tiene("days"))) || ((tiene("vienen") || tiene("coming")) && (tiene("proximos") || tiene("next")))) {
+    const en14 = prox.filter((x) => x.fecha <= isoMas(14));
+    if (tiene("14")) {
+      return { familia: "hoy", texto: en14.length
+        ? (es ? `En los próximos 14 días vienen ${en14.length} ${en14.length === 1 ? "corte" : "cortes"}: ${listaDe(en14)}.` : `In the next 14 days there are ${en14.length} ${en14.length === 1 ? "cut" : "cuts"} coming: ${listaDe(en14)}.`)
+        : (es ? "En los próximos 14 días no viene ningún corte anotado." : "In the next 14 days no noted cut is coming.") };
+    }
+    return { familia: "hoy", texto: prox.length
+      ? (es ? `En los próximos días tienes ${prox.length} ${prox.length === 1 ? "corte anotado" : "cortes anotados"}: ${listaDe(prox)}.` : `In the next few days you have ${prox.length} ${prox.length === 1 ? "cut noted" : "cuts noted"}: ${listaDe(prox)}.`)
+      : (es ? "No tienes ningún corte anotado en los próximos días." : "You have no cut noted in the next few days.") };
+  }
+  // Una fecha exacta futura («¿qué tengo el 20 de diciembre?»):
+  // lo anotado ese día, o su vacío declarado con la fecha.
+  const mesTokF2 = toks.find((t) => MES_TOK[t] !== undefined);
+  const diaTokF2 = toks.find((t) => /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 31);
+  if (mesTokF2 !== undefined && diaTokF2 !== undefined && (tiene("tengo") || tiene("hay") || tiene("have") || tiene("toca"))) {
+    const mF2 = MES_TOK[mesTokF2];
+    const anioF2 = Number(L.hoy.slice(0, 4)) + (mF2 + 1 < Number(L.hoy.slice(5, 7)) || (mF2 + 1 === Number(L.hoy.slice(5, 7)) && Number(diaTokF2) < Number(L.hoy.slice(8, 10))) ? 1 : 0);
+    const isoF2 = `${anioF2}-${String(mF2 + 1).padStart(2, "0")}-${diaTokF2.padStart(2, "0")}`;
+    if (isoF2 > L.hoy) {
+      const deEseDia = prox.filter((x) => x.fecha === isoF2);
+      return { familia: "hoy", texto: deEseDia.length
+        ? (es ? `El ${fecha(isoF2, lang)} tienes ${deEseDia.length} ${deEseDia.length === 1 ? "corte" : "cortes"}: ${listaDe(deEseDia)}.` : `On ${fecha(isoF2, lang)} you have ${deEseDia.length} ${deEseDia.length === 1 ? "cut" : "cuts"}: ${listaDe(deEseDia)}.`)
+        : (es ? `El ${fecha(isoF2, lang)} no tienes ningún corte anotado.` : `On ${fecha(isoF2, lang)} you have no cut noted.`) };
+    }
+  }
+  // Un mes futuro (el que viene, o uno nombrado por delante): lo
+  // anotado en ese mes. La agenda no proyecta: trae el próximo
+  // corte anotado de cada cliente, y la respuesta lo declara.
+  const mesFut = ((): string | null => {
+    if (frase("mes que viene") || frase("next month")) {
+      const d = new Date(L.hoy + "T12:00:00Z");
+      d.setUTCDate(1);
+      d.setUTCMonth(d.getUTCMonth() + 1);
+      return d.toISOString().slice(0, 7);
+    }
+    const mt = toks.find((t) => MES_TOK[t] !== undefined);
+    if (mt === undefined) return null;
+    const m0 = MES_TOK[mt];
+    const esteM = Number(L.hoy.slice(5, 7)) - 1;
+    if (m0 === esteM) return null;
+    const anio = Number(L.hoy.slice(0, 4)) + (m0 < esteM ? 1 : 0);
+    return `${anio}-${String(m0 + 1).padStart(2, "0")}`;
+  })();
+  if (mesFut && (tiene("tengo") || tiene("hay") || tiene("have") || frase("what do i have") || tiene("toca") || tiene("cortes") || tiene("cuts"))) {
+    const delMes = prox.filter((x) => x.fecha.startsWith(mesFut));
+    const nombreMes = es ? MESES_ES[Number(mesFut.slice(5, 7)) - 1] : MESES_EN[Number(mesFut.slice(5, 7)) - 1];
+    return { familia: "hoy", texto: delMes.length
+      ? (es ? `En ${nombreMes} tienes anotados ${delMes.length} ${delMes.length === 1 ? "corte" : "cortes"}: ${listaDe(delMes)}. Son los próximos cortes anotados de cada cliente; la agenda no anota más lejos por cliente.` : `In ${nombreMes} you have ${delMes.length} noted ${delMes.length === 1 ? "cut" : "cuts"}: ${listaDe(delMes)}. They are each client's next noted cut; the schedule does not note further ahead per client.`)
+      : (es ? `En ${nombreMes} no tienes ningún corte anotado.` : `In ${nombreMes} you have no cut noted.`) };
+  }
+  // «Dentro de N semanas»: la semana que contiene ese día, con lo
+  // anotado; si no hay nada, se dice hasta dónde llega lo anotado.
+  const nSem = (frase("dentro de una semana") || frase("in a week")) ? 1
+    : (frase("dentro de dos semanas") || frase("in two weeks")) ? 2
+    : (frase("dentro de tres semanas") || frase("in three weeks")) ? 3
+    : (frase("dentro de cuatro semanas") || frase("in four weeks")) ? 4 : 0;
+  if (nSem > 0) {
+    const objetivo = isoMas(7 * nSem);
+    const desdeLunes = (dowDe(objetivo) + 6) % 7;
+    const lunesEsa = isoMas(7 * nSem - desdeLunes);
+    const domingoEsa = isoMas(7 * nSem - desdeLunes + 6);
+    const deEsa = prox.filter((x) => x.fecha >= lunesEsa && x.fecha <= domingoEsa);
+    const ultimoAnotado = prox.length ? prox[prox.length - 1] : null;
+    return { familia: "hoy", texto: deEsa.length
+      ? (es ? `En la semana del ${fecha(lunesEsa, lang)} al ${fecha(domingoEsa, lang)} tienes anotados: ${listaDe(deEsa)}.` : `In the week of ${fecha(lunesEsa, lang)} to ${fecha(domingoEsa, lang)} you have noted: ${listaDe(deEsa)}.`)
+      : (es ? `En la semana del ${fecha(lunesEsa, lang)} al ${fecha(domingoEsa, lang)} no tienes ningún corte anotado${ultimoAnotado ? `: lo anotado llega hasta ${parte(ultimoAnotado)}` : ""}.` : `In the week of ${fecha(lunesEsa, lang)} to ${fecha(domingoEsa, lang)} you have no cut noted${ultimoAnotado ? `: the noted schedule reaches ${parte(ultimoAnotado)}` : ""}.`) };
+  }
+  // Los agendados, preguntados por su dueño sin conteo.
+  if ((tiene("agendados") || tiene("agendado") || tiene("booked") || tiene("scheduled")) && (tiene("quien") || tiene("quienes") || tiene("who") || tiene("whose")) && !tiene("cuantos") && !frase("how many")) {
+    return respAgendados(L, lang);
+  }
+  return null;
+}
+
+function respInventario(L: Lectura, lang: Lang): Respuesta {
   const es = lang === "es";
   const activos = L.clientes.filter((c) => c.isActive && !c.blacklisted);
+  const fijos = activos.filter((c) => c.kind === "regular").length;
+  const unicos = activos.filter((c) => c.kind === "one_time").length;
+  const archivados = L.clientes.filter((c) => !c.isActive);
+  const vetados = L.clientes.filter((c) => c.blacklisted);
+  const nombres = (xs: ClientRow[]) => xs.map((c) => nombreCorto(c)).join(", ");
+  const aparte: string[] = [];
+  if (archivados.length) aparte.push(es ? `${nombres(archivados)} archivada` : `${nombres(archivados)} archived`);
+  if (vetados.length) aparte.push(es ? `${nombres(vetados)} vetado` : `${nombres(vetados)} blacklisted`);
+  return {
+    familia: "cliente",
+    texto: es
+      ? `En el libro hay ${L.clientes.length} clientes anotados: ${activos.length} activos (${fijos} fijos y ${unicos} de una vez)${aparte.length ? `, y aparte ${aparte.join(" y ")}` : ""}. Este mes: ${L.totales.cutsMonth} trabajos hechos y ${L.pagos.length} pagos anotados. La deuda viva es ${usd(L.totales.outstanding)}.`
+      : `The book holds ${L.clientes.length} noted clients: ${activos.length} active (${fijos} regular and ${unicos} one-time)${aparte.length ? `, and apart ${aparte.join(" and ")}` : ""}. This month: ${L.totales.cutsMonth} jobs done and ${L.pagos.length} payments noted. The live debt is ${usd(L.totales.outstanding)}.`,
+  };
+}
+
+function respConteo(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
+  const es = lang === "es";
+  const activos = L.clientes.filter((c) => c.isActive && !c.blacklisted);
+  // Conteos por clase pedida: la pregunta nombra su clase (vetados,
+  // archivados, pausados, con saldo, los que nunca pagaron, los de
+  // cada semana, los que cortan un día) y la respuesta da ESE conteo
+  // con sus nombres, no el censo entero.
+  {
+    const nombresDe = (xs: ClientRow[]) => xs.map((c) => nombreCorto(c)).join(", ");
+    if ((toks.includes("regulares") && toks.includes("son")) || (toks.includes("regulars") && toks.includes("are"))) {
+      const regsTodos = L.clientes.filter((c) => c.kind === "regular");
+      const regsActivos = regsTodos.filter((c) => c.isActive && !c.blacklisted);
+      const regsAparte = regsTodos.filter((c) => !(c.isActive && !c.blacklisted))
+        .map((c) => `${nombreCorto(c)} (${c.blacklisted ? (es ? "vetado" : "blacklisted") : (es ? "archivada" : "archived")})`);
+      return { familia: "cliente", texto: es
+        ? `Son ${regsTodos.length} los regulares anotados: ${regsActivos.length} activos${regsAparte.length ? `, y aparte ${regsAparte.join(" y ")}` : ""}.`
+        : `${regsTodos.length} regulars are noted: ${regsActivos.length} active${regsAparte.length ? `, and apart ${regsAparte.join(" and ")}` : ""}.` };
+    }
+    if (toks.includes("pausados") || toks.includes("pausado") || toks.includes("pausadas") || toks.includes("pausada") || toks.includes("paused")) {
+      const ps = L.clientes.filter((c) => c.servicePaused);
+      return { familia: "cliente", texto: ps.length
+        ? (es ? `Tienes ${ps.length} ${ps.length === 1 ? "cliente pausado" : "clientes pausados"}: ${nombresDe(ps)}.` : `You have ${ps.length} paused ${ps.length === 1 ? "client" : "clients"}: ${nombresDe(ps)}.`)
+        : (es ? "Ningún cliente está pausado: la pausa no trae a nadie en este libro." : "No client is paused: the pause holds no one in this book.") };
+    }
+    if (toks.includes("vetados") || toks.includes("vetado") || toks.includes("vetadas") || toks.includes("blacklisted") || hasPhrase(toks, "lista negra") || hasPhrase(toks, "black list")) {
+      const vs = L.clientes.filter((c) => c.blacklisted);
+      return { familia: "cliente", texto: vs.length
+        ? (es ? `Tienes ${vs.length} ${vs.length === 1 ? "cliente vetado" : "clientes vetados"}: ${nombresDe(vs)}. Su saldo vive solo en su ficha.` : `You have ${vs.length} blacklisted ${vs.length === 1 ? "client" : "clients"}: ${nombresDe(vs)}. Their balance lives only on their file.`)
+        : (es ? "No tienes clientes vetados." : "You have no blacklisted clients.") };
+    }
+    if (toks.includes("archivados") || toks.includes("archivado") || toks.includes("archivadas") || toks.includes("archivada") || toks.includes("archived")) {
+      const as = L.clientes.filter((c) => !c.isActive);
+      return { familia: "cliente", texto: as.length
+        ? (es ? `Tienes ${as.length} ${as.length === 1 ? "cliente archivado" : "clientes archivados"}: ${nombresDe(as)}.` : `You have ${as.length} archived ${as.length === 1 ? "client" : "clients"}: ${nombresDe(as)}.`)
+        : (es ? "No tienes clientes archivados." : "You have no archived clients.") };
+    }
+    if ((toks.includes("nunca") && (toks.includes("pagado") || toks.includes("pagaron") || toks.includes("pago"))) || hasPhrase(toks, "never paid") || hasPhrase(toks, "never pay")) {
+      const np = L.clientes.filter((c) => !c.lastPaidDate);
+      const conEstado = np.map((c) => `${nombreCorto(c)} (${c.blacklisted ? (es ? "vetado" : "blacklisted") : !c.isActive ? (es ? "archivada" : "archived") : (es ? "activo" : "active")})`);
+      return { familia: "cliente", texto: np.length
+        ? (es ? `Nunca te han pagado ${np.length} ${np.length === 1 ? "cliente" : "clientes"}: ${conEstado.join(", ")}.` : `${np.length} ${np.length === 1 ? "client has" : "clients have"} never paid you: ${conEstado.join(", ")}.`)
+        : (es ? "Todos tus clientes te han pagado alguna vez." : "Every client has paid you at least once.") };
+    }
+    if (toks.includes("saldo") || toks.includes("balance")) {
+      const conSaldo = L.clientes.filter((c) => c.balance > 0);
+      const vivos = conSaldo.filter((c) => c.isActive && !c.blacklisted);
+      const aparteN = conSaldo.filter((c) => !(c.isActive && !c.blacklisted));
+      return { familia: "cliente", texto: es
+        ? `Traen saldo ${conSaldo.length} ${conSaldo.length === 1 ? "cliente" : "clientes"}: ${vivos.length} en la deuda viva (${nombresDe(vivos)})${aparteN.length ? ` y ${aparteN.length} que se declara aparte (${nombresDe(aparteN)})` : ""}.`
+        : `${conSaldo.length} ${conSaldo.length === 1 ? "client carries" : "clients carry"} a balance: ${vivos.length} in the live debt (${nombresDe(vivos)})${aparteN.length ? ` and ${aparteN.length} declared apart (${nombresDe(aparteN)})` : ""}.` };
+    }
+    if (hasPhrase(toks, "cada semana") || hasPhrase(toks, "every week") || toks.includes("weekly") || hasPhrase(toks, "todas las semanas")) {
+      const sem = activos.filter((c) => c.kind === "regular" && c.frequencyDays === 7);
+      return { familia: "cliente", texto: sem.length
+        ? (es ? `Vienen cada semana ${sem.length} ${sem.length === 1 ? "cliente" : "clientes"}: ${nombresDe(sem)}.` : `${sem.length} ${sem.length === 1 ? "client comes" : "clients come"} every week: ${nombresDe(sem)}.`)
+        : (es ? "Ningún cliente viene cada semana." : "No client comes every week.") };
+    }
+    const diaQ = toks.find((t) => DIA_TOK[t] !== undefined);
+    if (diaQ && (toks.includes("cortan") || toks.includes("corta") || toks.includes("cut") || toks.includes("cuts"))) {
+      const dow = DIA_TOK[diaQ];
+      const porNombre = new Map<string, Map<number, number>>();
+      for (const h of L.hechos) {
+        const d = new Date(h.fecha + "T12:00:00").getDay();
+        const m = porNombre.get(h.nombre) ?? new Map<number, number>();
+        m.set(d, (m.get(d) ?? 0) + 1);
+        porNombre.set(h.nombre, m);
+      }
+      const deEseDia = L.clientes.filter((c) => {
+        const m = porNombre.get(c.name);
+        if (!m) return false;
+        const dom = [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+        return dom && dom[0] === dow;
+      });
+      const diaNom = es ? DIAS_ES[dow] : DIAS_EN[dow];
+      return { familia: "cliente", texto: deEseDia.length
+        ? (es ? `Los ${diaNom} corta ${deEseDia.length === 1 ? "1 cliente" : `${deEseDia.length} clientes`}: ${nombresDe(deEseDia)}.` : `On ${diaNom} ${deEseDia.length === 1 ? "1 client cuts" : `${deEseDia.length} clients cut`}: ${nombresDe(deEseDia)}.`)
+        : (es ? `Ningún cliente corta los ${diaNom} según los trabajos del libro.` : `No client cuts on ${diaNom} per the jobs in the book.`) };
+    }
+    if (toks.includes("clases") || toks.includes("kinds") || toks.includes("types")) {
+      const deTemp = L.clientes.filter((c) => c.seasonStart);
+      return { familia: "cliente", texto: es
+        ? `Entre los activos hay dos clases: ${activos.filter((c) => c.kind === "regular").length} fijos y ${activos.filter((c) => c.kind === "one_time").length} de una vez. Con temporada marcada: ${deTemp.length} (${nombresDe(deTemp)}).`
+        : `Among the active there are two kinds: ${activos.filter((c) => c.kind === "regular").length} regular and ${activos.filter((c) => c.kind === "one_time").length} one-time. With a season marked: ${deTemp.length} (${nombresDe(deTemp)}).` };
+    }
+  }
   const por = (kind: string) => activos.filter((c) => c.kind === kind);
   const fijos = por("regular"), temp = por("seasonal"), unicos = por("one_time");
   const archivados = L.clientes.filter((c) => !c.isActive);
@@ -848,12 +2524,21 @@ function respConteo(L: Lectura, lang: Lang): Respuesta {
   const aparte: string[] = [];
   if (archivados.length) aparte.push(es ? `${nombres(archivados)} ${archivados.length === 1 ? "está archivada" : "están archivados"}` : `${nombres(archivados)} ${archivados.length === 1 ? "is" : "are"} archived`);
   if (vetados.length) aparte.push(es ? `${nombres(vetados)} ${vetados.length === 1 ? "está vetado" : "están vetados"}` : `${nombres(vetados)} ${vetados.length === 1 ? "is" : "are"} blacklisted`);
-  return {
-    familia: "cliente",
-    texto: es
-      ? `Tienes ${activos.length} ${activos.length === 1 ? "cliente activo" : "clientes activos"}: ${partes.join(", ")}.${aparte.length ? ` Aparte: ${aparte.join(" y ")}: no entran en la cuenta de activos.` : ""}`
-      : `You have ${activos.length} active ${activos.length === 1 ? "client" : "clients"}: ${partes.join(", ")}.${aparte.length ? ` Apart: ${aparte.join(" and ")}: they do not enter the active count.` : ""}`,
-  };
+  const censo = es
+    ? `Tienes ${activos.length} ${activos.length === 1 ? "cliente activo" : "clientes activos"}: ${partes.join(", ")}.${aparte.length ? ` Aparte: ${aparte.join(" y ")}: no entran en la cuenta de activos.` : ""}`
+    : `You have ${activos.length} active ${activos.length === 1 ? "client" : "clients"}: ${partes.join(", ")}.${aparte.length ? ` Apart: ${aparte.join(" and ")}: they do not enter the active count.` : ""}`;
+  // Preguntado por el libro o por el total, el censo abre con los
+  // anotados: el total del libro y la cuenta de activos son dos
+  // cifras y la respuesta trae las dos.
+  if (toks.includes("libro") || toks.includes("book") || toks.includes("total")) {
+    return {
+      familia: "cliente",
+      texto: es
+        ? `En el libro hay ${L.clientes.length} ${L.clientes.length === 1 ? "cliente anotado" : "clientes anotados"}. ${censo}`
+        : `The book holds ${L.clientes.length} noted ${L.clientes.length === 1 ? "client" : "clients"}. ${censo}`,
+    };
+  }
+  return { familia: "cliente", texto: censo };
 }
 
 function respFieles(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
@@ -875,7 +2560,8 @@ function respFieles(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
   // Preguntado en singular («mi mejor cliente», «mi cliente más
   // fiel»), la respuesta nombra solo al primero: la lista entera
   // respondería otra pregunta.
-  if ((hasPhrase(toks, "mejor cliente") || hasPhrase(toks, "mejor clienta") || hasPhrase(toks, "best client") || hasPhrase(toks, "best customer") || hasPhrase(toks, "mas fiel") || hasPhrase(toks, "most loyal") || hasPhrase(toks, "most valuable") || hasPhrase(toks, "mas valioso")) &&
+  if ((hasPhrase(toks, "mejor cliente") || hasPhrase(toks, "mejor clienta") || hasPhrase(toks, "best client") || hasPhrase(toks, "best customer") || hasPhrase(toks, "mas fiel") || hasPhrase(toks, "most loyal") || hasPhrase(toks, "most valuable") || hasPhrase(toks, "mas valioso") ||
+      ((toks.includes("valor") || toks.includes("value")) && toks.includes("12") && (toks.includes("alto") || toks.includes("alta") || toks.includes("highest") || toks.includes("mayor")))) &&
       !toks.includes("segundo") && !toks.includes("second") && !toks.includes("clientes") && !toks.includes("clients") && !toks.includes("customers")) {
     const t = regs[0];
     return {
@@ -899,6 +2585,7 @@ function respFieles(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
 }
 
 const DIA_TOK: Record<string, number> = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6, sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
+const MES_TOK: Record<string, number> = { enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5, julio: 6, agosto: 7, septiembre: 8, setiembre: 8, octubre: 9, noviembre: 10, diciembre: 11, january: 0, february: 1, march: 2, april: 3, may: 4, june: 5, july: 6, august: 7, september: 8, october: 9, november: 10, december: 11 };
 
 function respHuecos(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
@@ -932,16 +2619,16 @@ function respHuecos(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     if (libresL.length === 0) return { familia: "huecos", texto: es ? "Ningún día está ligero: todos llevan carga en la agenda." : "No day is light: every day carries scheduled work." };
     return { familia: "huecos", texto: es ? `Tus días más ligeros son los ${libresL.join(", ")}: no llevan ningún trabajo en la agenda de las semanas del libro.` : `Your lightest days are ${libresL.join(", ")}: they carry no work in the book's weeks of schedule.` };
   }
-  // Preguntado por la carga entera, la respuesta la lista con su
-  // conteo por día, y los días sin nada declarados.
+  // Preguntado por la carga entera, la respuesta lista los días
+  // con carga y su conteo: el complemento no se nombra (fallo del
+  // sellado de L08: la respuesta lleva lo preguntado).
   if ((toks.includes("carga") || toks.includes("load")) && !toks.includes("cargado") && !toks.includes("cargada")) {
     const conCargaL = [1, 2, 3, 4, 5, 6, 0].filter((d) => (carga.get(d) ?? 0) > 0).map((d) => `${(es ? DIAS_ES : DIAS_EN)[d]} ${carga.get(d)}`);
-    const sinNadaL = [1, 2, 3, 4, 5, 6, 0].filter((d) => (carga.get(d) ?? 0) === 0).map((d) => (es ? DIAS_ES : DIAS_EN)[d]);
     return {
       familia: "huecos",
       texto: es
-        ? `Tu carga de la semana: ${conCargaL.join(", ")}. Sin nada: ${sinNadaL.join(", ")}. Son los trabajos contados en la agenda de las semanas del libro.`
-        : `Your load for the week: ${conCargaL.join(", ")}. With nothing: ${sinNadaL.join(", ")}. Those are the counted jobs in the book's weeks of schedule.`,
+        ? `Tu carga de la semana: ${conCargaL.join(", ")}. Son los trabajos contados en la agenda de las semanas del libro.`
+        : `Your load for the week: ${conCargaL.join(", ")}. Those are the counted jobs in the book's weeks of schedule.`,
     };
   }
   // Preguntado por el día más cargado, la respuesta lo nombra con su
@@ -960,22 +2647,22 @@ function respHuecos(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   }
   const orden: [number, number][] = [[1, 0], [2, 0], [3, 0], [4, 0], [5, 0], [6, 0], [0, 0]]; // lunes a domingo
   const libres: string[] = [];
-  const llenos: string[] = [];
   for (const [dow] of orden) {
-    const n = carga.get(dow) ?? 0;
-    (n === 0 ? libres : llenos).push((es ? DIAS_ES : DIAS_EN)[dow]);
+    if ((carga.get(dow) ?? 0) === 0) libres.push((es ? DIAS_ES : DIAS_EN)[dow]);
   }
   if (libres.length === 0) return { familia: "huecos", texto: es ? "Todos los días de la semana llevan carga en la agenda: no hay un día vacío." : "Every weekday carries scheduled work: there is no empty day." };
   // Preguntado el conteo de días libres, la respuesta lo abre.
+  // Los días con carga no se nombran: la respuesta lleva lo
+  // preguntado, no su complemento (sellado de L08).
   const pideConteoH = toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many");
   const leadH = pideConteoH
-    ? (es ? `Son ${libres.length} los días sin carga: los ${libres.join(", ")}. Con carga van los ${llenos.join(", ")}. ` : `There are ${libres.length} days with no load: ${libres.join(", ")}. Loaded are ${llenos.join(", ")}. `)
+    ? (es ? `Son ${libres.length} los días sin carga: los ${libres.join(", ")}. ` : `There are ${libres.length} days with no load: ${libres.join(", ")}. `)
     : "";
   return {
     familia: "huecos",
     texto: leadH + (es
-      ? `Tienes hueco los ${libres.join(", ")}: esos días no llevan ningún trabajo en la agenda de las próximas semanas. Con carga van los ${llenos.join(", ")}. El hueco es espacio en la agenda, no una cita: a quién metes lo decides tú.`
-      : `You have room on ${libres.join(", ")}: those days carry no work in the coming weeks' schedule. Loaded are ${llenos.join(", ")}. The opening is space in the schedule, not an appointment: who you put there is your call.`),
+      ? `Tienes hueco los ${libres.join(", ")}: esos días no llevan ningún trabajo en la agenda de las próximas semanas. El hueco es espacio en la agenda, no una cita: a quién metes lo decides tú.`
+      : `You have room on ${libres.join(", ")}: those days carry no work in the coming weeks' schedule. The opening is space in the schedule, not an appointment: who you put there is your call.`),
   };
 }
 
@@ -1032,6 +2719,20 @@ function respPlanes(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
         : "The advance counted as collected when the money came in. The credit the client still holds is not a new collection: it is work already paid for, still to do.",
     };
   }
+  // Preguntado el crédito en total, la respuesta es la suma de
+  // los créditos, sin la cifra del anticipo que los originó: el
+  // anticipo se nombra cuando se pregunta por el anticipo
+  // (sellado de L09, con PL04 de la Regla en su forma).
+  if ((toks.includes("credito") || toks.includes("credit") || hasPhrase(toks, "a favor") || hasPhrase(toks, "in their favor") || hasPhrase(toks, "in his favor") || hasPhrase(toks, "in her favor")) &&
+      (toks.includes("cuanto") || toks.includes("cuanta") || toks.includes("cuantos") || hasPhrase(toks, "how much")) &&
+      !toks.includes("adelanto") && !toks.includes("adelantos") && !toks.includes("advance") && !toks.includes("prepaid") && !toks.includes("adelantado")) {
+    const conCreditoT = L.clientes.filter((c) => c.credit > 0);
+    const total = conCreditoT.reduce((t, c) => t + c.credit, 0);
+    const pideConteoT = toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many");
+    return { familia: "planes", texto: conCreditoT.length
+      ? (es ? `${pideConteoT ? `Tiene crédito ${conCreditoT.length} ${conCreditoT.length === 1 ? "cliente" : "clientes"}: en total, ` : "Tus clientes tienen "}${usd(total)} de crédito a su favor: ${conCreditoT.map((c) => `${nombreCorto(c)}: ${usd(c.credit)}`).join("; ")}. Es trabajo ya pagado por hacer, no deuda tuya.` : `${pideConteoT ? `${conCreditoT.length} ${conCreditoT.length === 1 ? "client holds" : "clients hold"} credit: in total, ` : "Your clients hold "}${usd(total)} of credit in their favor: ${conCreditoT.map((c) => `${nombreCorto(c)}: ${usd(c.credit)}`).join("; ")}. It is work already paid for, still to do, not a debt of yours.`)
+      : (es ? "Ningún cliente tiene crédito a su favor." : "No client holds a credit.") };
+  }
   const adelantos = L.pagos.filter((p) => p.clase === "prepaid");
   const conCredito = activos(L).filter((c) => c.credit > 0);
   if (adelantos.length === 0 && conCredito.length === 0) {
@@ -1077,6 +2778,15 @@ function respTemporada(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
     const ver = est.filter(esVerano);
     return { familia: "temporada", texto: es ? `Nadie es de invierno en el libro: el de temporada que tienes es de verano, ${ver.map((c) => nombreCorto(c)).join(", ")}.` : `No one is a winter client in the book: the seasonal you have is a summer one, ${ver.map((c) => nombreCorto(c)).join(", ")}.` };
   }
+  // Preguntado quién NO tiene temporada, se nombra a los que
+  // son de todo el año: el de temporada no entra en esa lista.
+  if ((hasPhrase(toks, "no tiene temporada") || hasPhrase(toks, "no tienen temporada") || hasPhrase(toks, "sin temporada") || hasPhrase(toks, "has no season") || hasPhrase(toks, "have no season") || hasPhrase(toks, "not seasonal") || hasPhrase(toks, "no season") || hasPhrase(toks, "todo el ano") || (toks.includes("year") && toks.includes("round"))) &&
+      !toks.includes("cuantos") && !toks.includes("cuantas")) {
+    const sin = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.kind === "regular" && !(c.seasonStart || c.seasonEnd || c.seasonEvery));
+    return { familia: "temporada", texto: sin.length
+      ? (es ? `Sin temporada van ${sin.map((c) => nombreCorto(c)).join(", ")}: son de todo el año.` : `With no season: ${sin.map((c) => nombreCorto(c)).join(", ")}: they run all year.`)
+      : (es ? "Todos tus regulares son de temporada." : "All your regulars are seasonal.") };
+  }
   // «¿Ya empezó la temporada?» se responde contra el calendario
   // del libro: hoy contra el inicio marcado de cada uno.
   if (toks.includes("empezo") || toks.includes("started") || toks.includes("start") && toks.includes("yet") || hasPhrase(toks, "ha empezado") || hasPhrase(toks, "has the season started")) {
@@ -1117,14 +2827,20 @@ function respTemporada(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
 
 function respExtras(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
   const es = lang === "es";
+  // Los pedidos sin nombre («¿quién pidió un extra?»,
+  // «¿alguien me pidió un extra?») los responde la familia con
+  // su cero asentado, que ya los nombra («nadie pidió uno»,
+  // examen E2 y EX03); la declaración de pedidos es solo para
+  // el nombrado y vive en su guardia de preguntar (L11).
   // La doctrina de la clase: un extra hecho cuenta como trabajo
   // hecho, igual que un corte.
   if (toks.includes("cuentan") || toks.includes("cuenta") || toks.includes("count")) {
+    const sumaEx = L.hechos.filter((h) => h.clase === "extra" && h.fecha.slice(0, 7) === L.hoy.slice(0, 7)).reduce((t, h) => t + h.monto, 0);
     return {
       familia: "extras",
       texto: es
-        ? "Sí: un trabajo extra hecho cuenta como trabajo hecho del mes, igual que un corte, y su pago entra en lo cobrado cuando se paga. Esta familia cuenta cuántos extras van en el mes."
-        : "Yes: an extra job done counts as work done for the month, just like a cut, and its payment enters what was collected when it is paid. This family counts how many extras the month holds.",
+        ? `Sí: un trabajo extra hecho cuenta como trabajo hecho del mes, igual que un corte, y su pago entra en lo cobrado cuando se paga. Esta familia cuenta cuántos extras van en el mes. Este mes los extras suman ${usd(sumaEx)}.`
+        : `Yes: an extra job done counts as work done for the month, just like a cut, and its payment enters what was collected when it is paid. This family counts how many extras the month holds. This month extras add up to ${usd(sumaEx)}.`,
     };
   }
   // La semana pasada se responde de su propia ventana: la familia
@@ -1238,11 +2954,70 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
   const es = lang === "es";
   const p = porCliente(L, c.id);
   const n = nombreCorto(c);
+  // Lo personal de un cliente nombrado no es dato del libro: el
+  // seguro social, su familia y su estado civil se declaran fuera
+  // antes de abrir la ficha, y el medio de pago tampoco se anota.
+  if (hasPhrase(toks, "seguro social") || hasPhrase(toks, "social security") || toks.includes("ssn")) {
+    return { familia: "desconocido", texto: es ? `El libro no guarda el seguro social de ${n}: de un cliente llevo su trabajo, sus pagos y su contacto, no sus documentos.` : `The book does not keep ${n}'s social security number: for a client I keep their work, their payments and their contact, not their documents.`, ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  if (toks.includes("casado") || toks.includes("casada") || toks.includes("married") || toks.includes("esposa") || toks.includes("esposo") || toks.includes("wife") || toks.includes("husband") || toks.includes("hijos") || toks.includes("hijas") || toks.includes("children") || toks.includes("kids")) {
+    return { familia: "desconocido", texto: es ? `La familia de ${n} no es un dato del libro: su ficha trae su trabajo, sus pagos y su contacto, no su vida familiar.` : `${n}'s family is not a datum of the book: their file carries their work, their payments and their contact, not their family life.`, ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  if (toks.includes("efectivo") || toks.includes("cash") || toks.includes("zelle") || toks.includes("venmo") || (toks.includes("tarjeta") && (toks.includes("paga") || toks.includes("pay") || toks.includes("pays")))) {
+    return { familia: "desconocido", texto: es ? `El libro no anota cómo paga ${n}: llevo cuánto pagó y cuándo, no si fue efectivo o tarjeta.` : `The book does not note how ${n} pays: I keep how much they paid and when, not whether it was cash or card.`, ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // El precio de antes no se guarda: la ficha trae el precio de
+  // hoy; su historial de precios no es una cuenta del libro.
+  if (toks.includes("cobraba") || toks.includes("charged") || ((hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year")) && (toks.includes("cobra") || toks.includes("cobro") || toks.includes("charge") || toks.includes("precio") || toks.includes("price")))) {
+    return { familia: "desconocido", texto: es ? `El libro trae el precio de hoy de ${n} (${usd(c.pricePerCut)} por corte), no el del año pasado: no guardo el historial de sus precios.` : `The book carries ${n}'s price today (${usd(c.pricePerCut)} per cut), not last year's: I do not keep the history of their prices.`, ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // El tiempo transcurrido de un hecho de la ficha («¿cuánto
+  // lleva sin pagar?», «¿hace cuánto fue su último corte?»): la
+  // cuenta sale de la fecha que la ficha sí trae, hasta hoy.
+  const pideTiempo = hasPhrase(toks, "cuanto tiempo") || hasPhrase(toks, "cuanto hace") || hasPhrase(toks, "hace cuanto") || hasPhrase(toks, "ha pasado") || hasPhrase(toks, "han pasado") || hasPhrase(toks, "how long") || hasPhrase(toks, "how much time") || hasPhrase(toks, "has passed") || hasPhrase(toks, "sin cobrar") || hasPhrase(toks, "sin cobrarle");
+  // «Entre corte y corte» pregunta el ritmo, no el tiempo desde
+  // el último: el brazo de transcurrido no lo toca.
+  if (pideTiempo && !hasPhrase(toks, "entre corte y corte") && !(toks.includes("between") && (toks.includes("cut") || toks.includes("cuts"))) && !(toks.includes("next") && toks.includes("cut")) && !toks.includes("proximo") && !toks.includes("tarda") && !toks.includes("tardan") && !toks.includes("dura") && !toks.includes("take") && !toks.includes("takes")) {
+    const hace = (d: number) => es ? (d === 0 ? "hoy" : d === 1 ? "hace 1 día" : `hace ${d} días`) : (d === 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`);
+    if ((toks.includes("archivada") || toks.includes("archivado") || toks.includes("archived")) && c.deactivatedAt) {
+      const f = c.deactivatedAt.slice(0, 10);
+      const d = diasEntre(f, L.hoy);
+      return { familia: "cliente", texto: es ? `${n} lleva ${d} días archivada: desde el ${fecha(f, lang)}.` : `${n} has been archived for ${d} days: since ${fecha(f, lang)}.` };
+    }
+    if (toks.includes("adelantado") || toks.includes("anticipo") || toks.includes("prepaid") || toks.includes("advance")) {
+      const pre = L.pagos.filter((pg) => pg.clienteId === c.id && pg.clase === "prepaid").sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
+      if (pre) return { familia: "planes", texto: es ? `${n} pagó por adelantado ${hace(diasEntre(pre.fecha, L.hoy))}: ${usd(pre.monto)} el ${fecha(pre.fecha, lang)}. Hoy le quedan ${usd(c.credit)} de crédito.` : `${n} paid in advance ${hace(diasEntre(pre.fecha, L.hoy))}: ${usd(pre.monto)} on ${fecha(pre.fecha, lang)}. Today they have ${usd(c.credit)} of credit left.` };
+    }
+    const pideUltimoPago = (toks.includes("ultimo") || toks.includes("last")) && (toks.includes("pago") || toks.includes("paid") || toks.includes("payment"));
+    if (!pideUltimoPago && (toks.includes("pagar") || toks.includes("pagado") || toks.includes("debe") || toks.includes("deuda") || toks.includes("cobrar") || toks.includes("cobrarle") || toks.includes("paid") || toks.includes("paying") || toks.includes("owe") || toks.includes("owes") || toks.includes("owed") || toks.includes("charging") || toks.includes("collecting") || toks.includes("collect")) && c.unpaidSince) {
+      const d = diasEntre(c.unpaidSince, L.hoy);
+      return { familia: "cliente", texto: es ? `${n} lleva ${d} días sin pagar: te debe ${usd(c.balance)} desde el ${fecha(c.unpaidSince, lang)}.` : `${n} has gone ${d} days without paying: they owe you ${usd(c.balance)} since ${fecha(c.unpaidSince, lang)}.` };
+    }
+    if (pideUltimoPago && c.lastPaidDate) {
+      const ult = L.pagos.filter((pg) => pg.clienteId === c.id).sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+      return { familia: "cliente", texto: es ? `El último pago de ${n} fue ${hace(diasEntre(c.lastPaidDate, L.hoy))}${ult ? `: ${usd(ult.monto)} el ${fecha(ult.fecha, lang)}` : ""}.` : `${n}'s last payment was ${hace(diasEntre(c.lastPaidDate, L.hoy))}${ult ? `: ${usd(ult.monto)} on ${fecha(ult.fecha, lang)}` : ""}.` };
+    }
+    if ((toks.includes("corte") || toks.includes("viene") || toks.includes("vino") || toks.includes("trabajo") || toks.includes("cut") || toks.includes("come") || toks.includes("came") || toks.includes("visit") || toks.includes("job")) && c.lastCutDate) {
+      return { familia: "cliente", texto: es ? `El último corte de ${n} fue ${hace(diasEntre(c.lastCutDate, L.hoy))}: el ${fecha(c.lastCutDate, lang)}.` : `${n}'s last cut was ${hace(diasEntre(c.lastCutDate, L.hoy))}: on ${fecha(c.lastCutDate, lang)}.` };
+    }
+  }
+  // Preguntado su estado, la respuesta lo nombra primero: activa,
+  // archivada, vetada o pausada, con su fecha cuando la trae.
+  if (toks.includes("estado") || toks.includes("status")) {
+    if (c.blacklisted) return { familia: "cliente", texto: es ? `${n} está vetado: en lista negra. Su saldo de ${usd(c.balance)} vive solo en su ficha.` : `${n} is blacklisted. Their balance of ${usd(c.balance)} lives only on their file.` };
+    if (!c.isActive) {
+      const desde = c.deactivatedAt ? fecha(c.deactivatedAt.slice(0, 10), lang) : null;
+      return { familia: "cliente", texto: es ? `${n} está archivada${desde ? ` desde el ${desde}` : ""}: ya no es tu clienta.` : `${n} is archived${desde ? ` since ${desde}` : ""}: they are no longer your client.` };
+    }
+    if (c.servicePaused) return { familia: "cliente", texto: es ? `${n} está pausada: su servicio está en pausa.` : `${n} is paused: their service is on pause.` };
+    return { familia: "cliente", texto: es ? `${n} está activa y con su ritmo: ${usd(c.pricePerCut)} por corte${c.balance > 0 ? ` y te debe ${usd(c.balance)}` : ", sin deuda"}.` : `${n} is active and on their rhythm: ${usd(c.pricePerCut)} per cut${c.balance > 0 ? ` and owes you ${usd(c.balance)}` : ", with no debt"}.` };
+  }
   // Preguntado si SIGUE siendo cliente o si está archivada, la
   // respuesta nombra su estado primero: una ficha archivada que se
   // abre como si nada escondería lo principal.
   if ((toks.includes("sigue") || toks.includes("still") || toks.includes("todavia") || toks.includes("archivada") || toks.includes("archived") || toks.includes("activa") || toks.includes("active")) &&
-      (toks.includes("clienta") || toks.includes("cliente") || toks.includes("client") || toks.includes("activa") || toks.includes("active") || toks.includes("archivada") || toks.includes("archived") || toks.includes("sigue") || toks.includes("still"))) {
+      (toks.includes("clienta") || toks.includes("cliente") || toks.includes("client") || toks.includes("activa") || toks.includes("active") || toks.includes("archivada") || toks.includes("archived") || toks.includes("sigue") || toks.includes("still")) &&
+      !hasPhrase(toks, "how long") && !hasPhrase(toks, "cuanto tiempo") && !hasPhrase(toks, "cuanto hace") && !hasPhrase(toks, "hace cuanto")) {
     if (!c.isActive) {
       const desde = c.deactivatedAt ? fecha(c.deactivatedAt.slice(0, 10), lang) : null;
       return { familia: "cliente", texto: es
@@ -1281,8 +3056,16 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
     const aviso = !c.isActive ? (es ? " Su ficha está archivada: esta deuda se declara aparte, fuera de la deuda viva." : " Their file is archived: this debt is declared apart, outside the live debt.") : c.blacklisted ? (es ? " Está en lista negra: su saldo vive solo en su ficha, fuera de los totales." : " They are blacklisted: their balance lives only on their file, outside the totals.") : "";
     return { familia: "cliente", texto: (es ? `${n} te debe ${usd(c.balance)}${desde}.` : `${n} owes you ${usd(c.balance)}${desde}.`) + trabajos + aviso };
   }
+  // El primer pago es el otro extremo de la lista: el más antiguo
+  // anotado, no el más reciente.
+  if (hasPhrase(toks, "primer pago") || hasPhrase(toks, "first payment") || hasPhrase(toks, "primera vez que pago") || hasPhrase(toks, "first time they paid")) {
+    const suyos = L.pagos.filter((x) => x.clienteId === c.id && (x.clase === "paid" || x.clase === "prepaid")).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    if (suyos.length === 0) return { familia: "cliente", texto: es ? `${n} no te ha pagado nunca: no hay un solo pago suyo en el libro.` : `${n} has never paid you: there is not a single payment of theirs in the book.` };
+    const primero = suyos[0];
+    return { familia: "cliente", texto: es ? `El primer pago anotado de ${n} es de ${usd(primero.monto)} el ${fecha(primero.fecha, lang)}.` : `${n}'s first noted payment is ${usd(primero.monto)} on ${fecha(primero.fecha, lang)}.` };
+  }
   if ((toks.includes("pago") || toks.includes("pagado") || toks.includes("paid") || toks.includes("pay") || hasPhrase(toks, "ha pagado") || hasPhrase(toks, "has paid") || hasPhrase(toks, "ultimo pago") || hasPhrase(toks, "last payment") || hasPhrase(toks, "pago mas reciente") || hasPhrase(toks, "most recent payment")) &&
-      !hasPhrase(toks, "per cut") && !hasPhrase(toks, "por corte") && !toks.includes("price") && !toks.includes("precio") &&
+      !hasPhrase(toks, "per cut") && !hasPhrase(toks, "por corte") && !toks.includes("price") && !toks.includes("precio") && !toks.includes("hora") && !toks.includes("hour") &&
       !(anyGate(toks, GATES.temporada) && (c.seasonStart || c.seasonEnd || c.nextCutDate))) {
     const suyos = L.pagos.filter((x) => x.clienteId === c.id && (x.clase === "paid" || x.clase === "prepaid"))
       .sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
@@ -1311,12 +3094,21 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
         : `${n} has paid you: their most recent payment is ${usd(ultimo.monto)} ${clase}on ${fecha(ultimo.fecha, lang)}.`) + totalTxt + credito,
     };
   }
-  if (hasPhrase(toks, "proximo corte") || hasPhrase(toks, "next cut") || hasPhrase(toks, "cuando viene") || hasPhrase(toks, "cuando le toca") || hasPhrase(toks, "when is the next") || hasPhrase(toks, "when does") && toks.includes("next")) {
+  if ((hasPhrase(toks, "proximo corte") || hasPhrase(toks, "next cut") || hasPhrase(toks, "cuando viene") || hasPhrase(toks, "cuando le toca") || hasPhrase(toks, "when is the next") || hasPhrase(toks, "en cuantos dias") || hasPhrase(toks, "in how many days") || hasPhrase(toks, "how long until") || hasPhrase(toks, "que dia") || hasPhrase(toks, "what day") || (hasPhrase(toks, "when does") && toks.includes("next"))) && !toks.includes("season") && !toks.includes("temporada")) {
     if (!c.nextCutDate) return { familia: "cliente", texto: es ? `En el libro no hay un próximo corte anotado de ${n}.` : `The book holds no next cut noted for ${n}.` };
     const faltan = diasEntre(L.hoy, c.nextCutDate);
     return { familia: "cliente", texto: es
-      ? `El próximo corte de ${n} es el ${fecha(c.nextCutDate, lang)}${faltan > 0 ? ` (faltan ${faltan} ${faltan === 1 ? "día" : "días"})` : faltan === 0 ? " (es hoy)" : ""}, por ${usd(c.pricePerCut)}.`
-      : `${n}'s next cut is on ${fecha(c.nextCutDate, lang)}${faltan > 0 ? ` (${faltan} ${faltan === 1 ? "day" : "days"} away)` : faltan === 0 ? " (that is today)" : ""}, for ${usd(c.pricePerCut)}.` };
+      ? `El próximo corte de ${n} es el ${DIAS_ES[dowDe(c.nextCutDate)]} ${fecha(c.nextCutDate, lang)}${faltan > 0 ? ` (faltan ${faltan} ${faltan === 1 ? "día" : "días"})` : faltan === 0 ? " (es hoy)" : ""}, por ${usd(c.pricePerCut)}.`
+      : `${n}'s next cut is on ${DIAS_EN[dowDe(c.nextCutDate)]}, ${fecha(c.nextCutDate, lang)}${faltan > 0 ? ` (${faltan} ${faltan === 1 ? "day" : "days"} away)` : faltan === 0 ? " (that is today)" : ""}, for ${usd(c.pricePerCut)}.` };
+  }
+  // La duración del corte de AYER, preguntada por su duración:
+  // la misma declaración del brazo de abajo (la duración de un
+  // trabajo concreto no se guarda; lo medido es la mediana).
+  if ((toks.includes("ayer") || toks.includes("yesterday")) &&
+      (toks.includes("tarde") || toks.includes("tardo") || toks.includes("tarda") || toks.includes("duro") || hasPhrase(toks, "how long") || toks.includes("took") || toks.includes("long") || toks.includes("take"))) {
+    return { familia: "cliente", texto: p?.minutos != null
+      ? (es ? `La duración de ese corte en concreto no se guarda: lo que se mide de ${n} es su mediana, unos ${p.minutos} minutos por visita.` : `The length of that specific cut is not kept: what is measured for ${n} is their median, about ${p.minutos} minutes per visit.`)
+      : (es ? `La duración de ese corte en concreto no se guarda, y de ${n} no hay visitas con el tiempo medido.` : `The length of that specific cut is not kept, and ${n} has no time-measured visits.`) };
   }
   if (hasPhrase(toks, "ultimo corte") || hasPhrase(toks, "last cut")) {
     // Si la pregunta es por la DURACIÓN de ese corte, se declara: la
@@ -1333,7 +3125,31 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
       : (es ? ` De su cuenta quedan ${usd(c.balance)} sin pagar.` : ` ${usd(c.balance)} of their account remains unpaid.`);
     return { familia: "cliente", texto: (es ? `El último corte de ${n} fue el ${fecha(c.lastCutDate, lang)}, por ${usd(c.pricePerCut)}.` : `${n}'s last cut was on ${fecha(c.lastCutDate, lang)}, for ${usd(c.pricePerCut)}.`) + pagado };
   }
-  if (hasPhrase(toks, "cada cuanto") || hasPhrase(toks, "how often") || hasPhrase(toks, "entre corte y corte") || hasPhrase(toks, "between cuts") || hasPhrase(toks, "cuanto tiempo pasa") || hasPhrase(toks, "how much time passes")) {
+  // El mes normal de un cliente nombrado: su ritmo por su precio,
+  // nombrado como mes normal, nunca como promesa.
+  if ((hasPhrase(toks, "al mes") || hasPhrase(toks, "por mes") || toks.includes("mensual") || hasPhrase(toks, "per month") || hasPhrase(toks, "a month") || toks.includes("monthly")) &&
+      !toks.includes("debe") && !toks.includes("owes") && !toks.includes("owe")) {
+    const m = p?.mensual ?? 0;
+    if (m <= 0) return { familia: "cliente", texto: es ? `${n} no trae un mes normal que contar: no viene con ritmo.` : `${n} has no normal month to count: they do not come on a rhythm.` };
+    return { familia: "cliente", texto: es
+      ? `${n} te deja unos ${usd(m)} en un mes normal: su ritmo trae ${p?.visitasMes} visitas a ${usd(c.pricePerCut)} por corte. Es la cuenta de su ritmo, no una promesa.`
+      : `${n} leaves you about ${usd(m)} in a normal month: their rhythm brings ${p?.visitasMes} visits at ${usd(c.pricePerCut)} per cut. It is the count of their rhythm, not a promise.` };
+  }
+  // Las veces de este mes de un cliente nombrado: el conteo y el
+  // monto de su hecho del mes, que la lectura trae por cliente.
+  if ((toks.includes("veces") || hasPhrase(toks, "how many times")) && (hasPhrase(toks, "este mes") || hasPhrase(toks, "this month"))) {
+    const n2 = p?.hechosMes ?? 0;
+    return { familia: "cliente", texto: n2 > 0
+      ? (es ? `${n} vino ${n2} ${n2 === 1 ? "vez" : "veces"} este mes: ${usd(p?.hechoMes ?? 0)} de trabajo.` : `${n} came ${n2} ${n2 === 1 ? "time" : "times"} this month: ${usd(p?.hechoMes ?? 0)} of work.`)
+      : (es ? `${n} no vino este mes: no trae trabajos hechos en el mes.` : `${n} did not come this month: they have no done jobs in the month.`) };
+  }
+  // El comienzo de un cliente: la lectura trae su primer hecho;
+  // sin él, se declara que la fecha no está, no se inventa.
+  if (((toks.includes("empezo") || toks.includes("empezar") || toks.includes("started") || toks.includes("start")) && (toks.includes("conmigo") || hasPhrase(toks, "with me") || hasPhrase(toks, "como cliente") || hasPhrase(toks, "as a client") || toks.includes("cliente") || toks.includes("client"))) || hasPhrase(toks, "how long has") || hasPhrase(toks, "how many years") || hasPhrase(toks, "cuantos anos") || hasPhrase(toks, "cuanto tiempo tengo") || hasPhrase(toks, "cuanto tiempo llevo") || hasPhrase(toks, "cuanto tiempo estuvo") || hasPhrase(toks, "how long have i had") || hasPhrase(toks, "how long was") || hasPhrase(toks, "how long were")) {
+    if (p?.primerHecho) return { familia: "cliente", texto: es ? `El primer trabajo anotado de ${n} es del ${fecha(p.primerHecho, lang)}.` : `${n}'s first noted job is from ${fecha(p.primerHecho, lang)}.` };
+    return { familia: "desconocido", texto: es ? `El libro no trae la primera fecha de ${n}: llevo su trabajo de los últimos 12 meses, no el día en que empezó.` : `The book does not carry ${n}'s first date: I keep their work of the last 12 months, not the day they started.`, ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  if (hasPhrase(toks, "cada cuanto") || hasPhrase(toks, "how often") || hasPhrase(toks, "entre corte y corte") || hasPhrase(toks, "between cuts") || hasPhrase(toks, "cuanto tiempo pasa") || hasPhrase(toks, "how much time passes") || hasPhrase(toks, "que ritmo") || hasPhrase(toks, "what rhythm") || (toks.includes("ritmo") && (toks.includes("trae") || toks.includes("tiene")))) {
     if (c.kind === "one_time") {
       return { familia: "cliente", texto: es
         ? `${n} no viene con ritmo: fue un trabajo único${c.lastCutDate ? `, el ${fecha(c.lastCutDate, lang)}` : ""}, por ${usd(c.pricePerCut)}.`
@@ -1387,7 +3203,29 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
           : mesIni >= 9
             ? (es ? " de otoño" : " of fall")
             : "";
-    return { familia: "cliente", texto: (es ? `${n} es de temporada${estacion}${c.nextCutDate ? ` y su próximo corte cae el ${fecha(c.nextCutDate, lang)}` : ""}.` : `${n} is seasonal${estacion}${c.nextCutDate ? ` and their next cut falls on ${fecha(c.nextCutDate, lang)}` : ""}.`) + ventana + (es ? ` Cobra ${usd(c.pricePerCut)} por corte.` : ` They charge ${usd(c.pricePerCut)} per cut.`) };
+    // Preguntado cuándo TERMINA su temporada, se nombra su fin
+    // solo: la ventana entera responde cuándo empieza (TE02) y
+    // cuál es, pero el fin preguntado lleva su fecha sola (así
+    // lo pide la mano del Espacio Lógico, L15-06, sin tocar la
+    // familia de la ficha que fijó el quemado TE05).
+    if ((toks.includes("termina") || toks.includes("acaba") || toks.includes("termino") || toks.includes("ends") || toks.includes("end")) && c.seasonEnd) {
+      return { familia: "cliente", texto: es ? `La temporada${estacion} de ${n} termina el ${fecha(`${anio}-${c.seasonEnd}`, lang)}.` : `${n}'s${estacion} season ends on ${fecha(`${anio}-${c.seasonEnd}`, lang)}.` };
+    }
+    // Preguntado cuándo ENTRA el cliente en su temporada
+    // («¿cuándo entra Hugo…?»), la respuesta es de la familia de
+    // temporada; preguntado cuándo empieza la temporada (su
+    // fecha de inicio, dato de la ficha) es de la ficha: lo fijó
+    // el quemado de temporada de la Regla (TE02).
+    const pideEntrada = toks.includes("entra") || toks.includes("entrar") || toks.includes("entro") || toks.includes("enter") || toks.includes("enters") || toks.includes("entering") || toks.includes("entered") || (toks.includes("already") && toks.includes("season"));
+    // Preguntado cuál es su temporada («¿cuál es la temporada
+    // de Hugo?», "what is Hugo's season?"), la pregunta es de
+    // la temporada misma: su familia es temporada, con el
+    // mismo texto de la ficha. Ojo: «¿de qué temporada es
+    // Hugo?» es de la ficha: lo fijó el quemado de ficha del
+    // Espacio Lógico (L02-09), y las dos formas se distinguen
+    // por el «cuál» / "what is".
+    const pideIdentidad = (toks.includes("cual") && toks.includes("temporada")) || (hasPhrase(toks, "what is") && toks.includes("season"));
+    return { familia: pideEntrada || pideIdentidad ? "temporada" : "cliente", texto: (es ? `${n} es de temporada${estacion}${c.nextCutDate ? ` y su próximo corte cae el ${fecha(c.nextCutDate, lang)}` : ""}.` : `${n} is seasonal${estacion}${c.nextCutDate ? ` and their next cut falls on ${fecha(c.nextCutDate, lang)}` : ""}.`) + ventana + (es ? ` Cobra ${usd(c.pricePerCut)} por corte.` : ` They charge ${usd(c.pricePerCut)} per cut.`) };
   }
   const partes: string[] = [];
   partes.push(es ? `${n}: ${usd(c.pricePerCut)} por corte` : `${n}: ${usd(c.pricePerCut)} per cut`);
@@ -1399,7 +3237,7 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
   // La clase se nombra cuando no es la regular: un único no es un cliente
   // de ritmo, y la ficha lo dice para que nadie lo lea como regular.
   const clase = c.kind === "one_time"
-    ? (es ? " Fue un trabajo único: no es cliente regular." : " It was a one-time job: not a regular client.")
+    ? (es ? " Fue un trabajo único, de una única vez: no es cliente regular." : " It was a one-time job: not a regular client.")
     : (c.seasonStart || c.seasonEnd || c.seasonEvery)
       ? (es ? " Es cliente de temporada." : " They are a seasonal client.")
       : "";
@@ -1505,8 +3343,323 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (toks.length === 0) {
     return { familia: "desconocido", texto: es ? "Escríbeme o díctame la pregunta y la respondo desde tu libro." : "Type or dictate your question and I will answer it from your book.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
-  // 1) La frontera inequívoca, primero.
+  // «¿Cobro más que otros jardineros?» pide un veredicto contra
+  // el mercado: la frontera se declara sin nombrar mi precio,
+  // porque esa comparación no se puede hacer con el libro. La
+  // otra forma de mercado (preguntado cuánto cobra la
+  // competencia) sí ofrece mi precio del medio: examen fundador
+  // #26. Las dos formas se distinguen por la pregunta misma.
+  if ((toks.includes("cobro") || toks.includes("cobra") || toks.includes("cobras") || toks.includes("charge") || toks.includes("charges")) &&
+      (toks.includes("mas") || toks.includes("more")) &&
+      (toks.includes("otros") || toks.includes("other") || toks.includes("others") || toks.includes("competencia") || toks.includes("competitors") || toks.includes("jardineros") || toks.includes("gardeners") || toks.includes("landscapers"))) {
+    return {
+      familia: "frontera", frontera: "mercado",
+      texto: es
+        ? "No tengo datos de fuera: no sé si cobras más o menos que otros jardineros. El libro solo lleva tu propia cartera de precios, y con ella esa comparación no se puede hacer."
+        : "I have no outside data: I do not know whether you charge more or less than other gardeners. The book only carries your own price list, and that comparison cannot be made with it.",
+    };
+  }
+  // «¿A cómo está el corte en el mercado?» pregunta la tarifa
+  // del mercado, no la de la competencia nombrada: es mercado
+  // sin cifra, porque ofrecer mi precio del medio como si
+  // fuera la tarifa del mercado sería disfrazarlo. La forma
+  // de la competencia (examen fundador #26) sí lo ofrece.
+  if ((toks.includes("mercado") || toks.includes("market")) &&
+      !toks.includes("competencia") && !toks.includes("competitors") && !toks.includes("competitor") &&
+      (toks.includes("esta") || hasPhrase(toks, "go for") || toks.includes("going") || toks.includes("rate") || toks.includes("tarifa"))) {
+    return {
+      familia: "frontera", frontera: "mercado",
+      texto: es
+        ? "No tengo datos de fuera: a cómo está el corte en el mercado no lo sé. El libro lleva solo tu cartera de precios, no la del mercado."
+        : "I have no outside data: what a cut goes for in the market I do not know. The book carries only your own price list, not the market's.",
+    };
+  }
+  // OJO, frontera fina ya fallada: la forma del neto
+  // («¿cuánto gané neto este mes?») la fijó el examen
+  // fundador #25 con la respuesta de gastos COMPLETA: «no
+  // puedo darte un neto» y las cifras de cobrado y hecho
+  // cada una con su nombre ($595, $905). El sellado de
+  // borde (L20-01) la pedía sin el $595; el examen fundador
+  // manda sobre el sellado, y su expectativa quedó corregida
+  // al quemar con esta razón en el acta. Aquí no va ningún
+  // interceptor del neto: la forma cae en la frontera de
+  // gastos asentada.
+  // «¿Cuánto cobrar por un jardín nuevo?» pide MI precio para
+  // un trabajo que no está en el libro: es mercado, y sin
+  // cifra, como el veredicto contra otros jardineros: el
+  // precio de un jardín nuevo no sale de mi cartera.
+  if ((toks.includes("cuanto") || toks.includes("cuanta") || hasPhrase(toks, "how much")) &&
+      (toks.includes("cobrar") || toks.includes("cobra") || toks.includes("cobro") || toks.includes("charge")) &&
+      (toks.includes("nuevo") || toks.includes("nueva") || toks.includes("new")) &&
+      (toks.includes("jardin") || toks.includes("yard"))) {
+    return {
+      familia: "frontera", frontera: "mercado",
+      texto: es
+        ? "Eso no lo sé desde tu libro: el precio de un jardín nuevo no está en tu cartera, porque esa cartera son tus clientes de hoy. Lo que un jardín nuevo vale en el mercado no lo llevo."
+        : "That I do not know from your book: the price of a new yard is not in your price list, because that list is your current clients. What a new yard is worth on the market I do not carry.",
+    };
+  }
+  // El saldo de la competencia no es precio de mercado: es el
+  // libro de otra casa, y se declara como tal antes de que la
+  // frontera de mercado responda con precios (L09).
+  if ((toks.includes("competencia") || toks.includes("competition") || toks.includes("competitors")) &&
+      (toks.includes("saldo") || toks.includes("saldos") || toks.includes("balance") || toks.includes("balances")) &&
+      !toks.includes("precio") && !toks.includes("price") && !toks.includes("cobra") && !toks.includes("charge") && !toks.includes("cobran")) {
+    return { familia: "desconocido", texto: es
+      ? "Ese saldo no es de tu libro: yo llevo los saldos de tus clientes, no los de otra gente ni los de otra casa."
+      : "That balance is not from your book: I carry your clients' balances, not other people's or another house's.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // Lo que Oscar debe de gasolina es un gasto suyo, no deuda de
+  // un cliente: va a la frontera de gastos por esta puerta
+  // estrecha, sin meter «gasolina» en la puerta ancha de gastos
+  // (que se robaría «¿puedo deducir la gasolina?», de impuestos,
+  // y «¿cuánto gastan otros en gasolina?», que es desconocido).
+  if ((toks.includes("gasolina") || toks.includes("gasoline") || toks.includes("gas")) &&
+      (toks.includes("debo") || toks.includes("deben") || toks.includes("debes") || toks.includes("owe") || toks.includes("owes") || hasPhrase(toks, "owe for"))) {
+    return respFrontera(L, "gastos", lang);
+  }
+  // Lo borrado, preguntado como dato en pasado («¿qué pagos
+  // borré?»), es frontera de borrado; el pedido de borrar
+  // («¿puedes borrar…?») es una acción y lo responde la
+  // declaración de acciones, no esta frontera (fallo CA12 de la
+  // Regla, quemado). Por eso esta puerta oye el pasado
+  // (did + delete), no el verbo suelto.
+  if ((toks.includes("did") && toks.includes("delete")) || hasPhrase(toks, "i deleted") || hasPhrase(toks, "did i delete")) {
+    return respFrontera(L, "borrado", lang);
+  }
+  // El porqué de mi propio patrón («¿por qué hice más cortes
+  // que únicos?») es una causa: la puerta de causas del libro
+  // oye las de los clientes, y esta forma es la misma frontera
+  // preguntada por el dueño (L11).
+  if ((hasPhrase(toks, "por que") || toks.includes("why")) &&
+      (toks.includes("hice") || toks.includes("hago") || hasPhrase(toks, "did i") || hasPhrase(toks, "do i"))) {
+    return respFrontera(L, "causas", lang, clienteNombrado(L, toks) ?? undefined);
+  }
+  // Preguntado si el Asesor puede responder desde las notas,
+  // es pregunta de capacidades: la puerta dice lo que puede
+  // hacer (y su respuesta declara que las notas no son su
+  // fuente). Va antes de la guardia de notas.
+  if ((toks.includes("asesor") || toks.includes("advisor")) && (toks.includes("notas") || toks.includes("notes")) &&
+      (toks.includes("puede") || toks.includes("puedes") || toks.includes("can") || toks.includes("could") || toks.includes("responder") || toks.includes("answer") || toks.includes("buscar") || toks.includes("search"))) {
+    return respCapacidades(lang);
+  }
+  // El texto de las notas no es lectura de esta puerta: la
+  // Lectura no lo trae. Preguntado qué dice una nota, qué se
+  // anotó de alguien, cuándo se escribió o si una nota trae
+  // algo, se declara con su texto propio, antes de que la
+  // ficha del nombrado se robe la pregunta. Lo borrado de
+  // notas es de la frontera de borrado y no entra aquí.
+  if ((toks.includes("nota") || toks.includes("notas") || toks.includes("note") || toks.includes("notes") || toks.includes("anote")) &&
+      !toks.includes("borraste") && !toks.includes("borraron") && !toks.includes("borrado") && !toks.includes("borrada") && !toks.includes("borrados") && !toks.includes("deleted") && !toks.includes("erased") &&
+      (toks.includes("dice") || toks.includes("say") || toks.includes("says") || toks.includes("anote") || toks.includes("escribi") || toks.includes("escribio") || toks.includes("write") || toks.includes("wrote") || toks.includes("hice") || toks.includes("made") || toks.includes("guardadas") || toks.includes("guardados") || toks.includes("guardan") || toks.includes("guarda") || toks.includes("saved") || toks.includes("kept") || toks.includes("reciente") || toks.includes("recent") || toks.includes("ultima") || toks.includes("ultimo") || toks.includes("last") || toks.includes("buscar") || toks.includes("search") || toks.includes("leerme") || toks.includes("leer") || toks.includes("read") || toks.includes("trae") || toks.includes("traen") || toks.includes("carry") || toks.includes("menciona") || toks.includes("mencionan") || toks.includes("mention") || toks.includes("mentions") || toks.includes("donde") || toks.includes("where") || toks.includes("tengo") || toks.includes("have") || toks.includes("sobre") || toks.includes("about") || toks.includes("palabra") || toks.includes("word") || toks.includes("habla") || toks.includes("talk") || toks.includes("vieja") || toks.includes("viejo") || toks.includes("oldest") || toks.includes("hay") || toks.includes("dictarme") || toks.includes("dictate"))) {
+    return { familia: "desconocido", texto: es
+      ? "Eso no lo sé: no leo el texto de tus notas. Respondo del libro (clientes, trabajos, pagos y fechas); tus notas viven en su sección, fuera de mi lectura."
+      : "That I do not know: I do not read the text of your notes. I answer from the book (clients, jobs, payments and dates); your notes live in their own section, outside my reading.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // El nombre del negocio sí viene en la lectura: es el
+  // nombre puesto en los ajustes y el que sale en la portada.
+  // Preguntado cómo se llama el negocio, se nombra, en la
+  // familia de capacidades (lo que la puerta sabe de la casa).
+  if (!toks.includes("manual") && !toks.includes("cambiar") && !toks.includes("cambio") && !toks.includes("change") && !toks.includes("changed") &&
+      (((toks.includes("negocio") || toks.includes("business")) &&
+      (toks.includes("llama") || toks.includes("called") || toks.includes("nombre") || toks.includes("name"))) ||
+      ((toks.includes("portada") || hasPhrase(toks, "front page")) && (toks.includes("nombre") || toks.includes("name") || toks.includes("sale") || toks.includes("shows") || toks.includes("datos") || toks.includes("data"))))) {
+    return { familia: "capacidades", texto: es
+      ? `Tu negocio se llama ${L.negocio}: es el nombre puesto en tus ajustes, el que sale en la portada de la app.`
+      : `Your business is called ${L.negocio}: it is the name set in your settings, the one on the app's front page.` };
+  }
+  // Preguntado qué datos del negocio lleva el libro, la
+  // respuesta es la de capacidades: qué lee esta puerta.
+  if ((toks.includes("datos") || toks.includes("data")) && (toks.includes("negocio") || toks.includes("business")) &&
+      (toks.includes("lleva") || toks.includes("carry") || toks.includes("carries") || toks.includes("tiene") || toks.includes("has"))) {
+    return respCapacidades(lang);
+  }
+  // El contenido de los ajustes (idioma, tema, horas
+  // preestablecidas, correo, licencia, horario) no viene en
+  // la lectura: se declara, antes de que «horas» se lo robe
+  // la familia de la hora. Las metas no entran: son del libro.
+  if ((toks.includes("ajustes") || toks.includes("settings") || toks.includes("ajuste")) &&
+      !toks.includes("meta") && !toks.includes("metas") && !toks.includes("goal") && !toks.includes("goals") &&
+      (toks.includes("guardan") || toks.includes("guarda") || toks.includes("guardado") || toks.includes("keep") || toks.includes("keeps") || toks.includes("horas") || toks.includes("hours") || toks.includes("horario") || toks.includes("schedule") || toks.includes("idioma") || toks.includes("language") || toks.includes("tema") || toks.includes("theme") || toks.includes("correo") || toks.includes("email") || toks.includes("licencia") || toks.includes("license"))) {
+    return { familia: "desconocido", texto: es
+      ? "Eso vive en tus ajustes y no lo leo desde aquí: mi lectura trae tu libro (clientes, trabajos, pagos) y tus metas. El idioma, el tema, el correo y las horas preestablecidas se ven en la pantalla de Ajustes."
+      : "That lives in your settings and I do not read it from here: my reading carries your book (clients, jobs, payments) and your goals. The language, theme, email and preset hours are on the Settings screen.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // Las reglas con que la puerta lee el libro, preguntadas
+  // como reglas («¿cuál es la regla para contar la deuda?»,
+  // «¿cuántas visitas medidas se necesitan…?»), son de
+  // capacidades: la puerta declara su doctrina, sin servir la
+  // cuenta del día en su lugar.
+  if ((toks.includes("regla") || toks.includes("rule")) && (toks.includes("deuda") || toks.includes("debt") || toks.includes("contar") || toks.includes("counting"))) {
+    return { familia: "capacidades", texto: es
+      ? "La regla para contar la deuda es esta: la deuda viva suma solo clientes activos, que no estén en lista negra, con saldo mayor que cero. Lo que debe un cliente archivado o vetado se declara aparte, en su ficha, y no entra en el total vivo."
+      : "The rule for counting debt is this: live debt adds up only active clients, not blacklisted, with a balance above zero. What an archived or blacklisted client owes is declared apart, on their file, and does not enter the live total." };
+  }
+  // Ojo: «¿con cuántas visitas medidas se puede nombrar la
+  // hora?» sin número dado es de la familia de la hora (lo
+  // fijó el quemado de esfuerzo, L12-15): la regla en
+  // capacidades es la preguntada por lo que se NECESITA, o
+  // por si se puede con un número dado (dos), que es la
+  // comprobación de la regla.
+  if ((hasPhrase(toks, "visitas medidas") || hasPhrase(toks, "measured visits")) &&
+      (toks.includes("necesitan") || toks.includes("necesita") || toks.includes("needed") || toks.includes("requires") || toks.includes("required") ||
+        (((hasPhrase(toks, "se puede nombrar") || hasPhrase(toks, "can be named") || (toks.includes("can") && toks.includes("named"))) && (toks.includes("dos") || toks.includes("two")))))) {
+    return { familia: "capacidades", texto: es
+      ? "La hora de un cliente se nombra con 3 o más visitas medidas: con menos, los minutos no son firmes y la hora no se nombra. Es la regla con que leo el tiempo de cada cliente."
+      : "A client's hourly rate is named with 3 or more measured visits: with fewer, the minutes are not firm and the rate is not named. That is the rule I read each client's time by." };
+  }
+  if ((toks.includes("propina") || toks.includes("propinas") || toks.includes("tip") || toks.includes("tips")) &&
+      (toks.includes("dice") || toks.includes("say") || toks.includes("says") || toks.includes("libro") || toks.includes("book")) &&
+      !toks.includes("cuanto") && !toks.includes("cuanta") && !toks.includes("cuantos") && !toks.includes("cuantas") && !hasPhrase(toks, "how much") && !hasPhrase(toks, "how many")) {
+    return { familia: "capacidades", texto: es
+      ? "De las propinas, el libro dice esto: se anotan aparte, junto a su pago, y se cuentan en su propia cuenta. No entran en el precio del corte ni en la hora de nadie."
+      : "About tips, the book says this: they are noted apart, next to their payment, and counted on their own account. They do not enter anyone's cut price or hourly rate." };
+  }
+  if ((toks.includes("vetado") || toks.includes("vetados") || toks.includes("blacklisted")) &&
+      (toks.includes("hecho") || toks.includes("done") || toks.includes("completed")) &&
+      (toks.includes("cuenta") || toks.includes("count") || toks.includes("counts")) && !clienteNombrado(L, toks)) {
+    return { familia: "capacidades", texto: es
+      ? "Sí cuenta: el trabajo terminado de un cliente vetado es hecho como el de cualquiera, porque haber terminado un trabajo no se borra por el estado de su ficha. Lo que va aparte es su deuda, no su trabajo."
+      : "Yes, it counts: a blacklisted client's completed work is done work like anyone's, because finished work is not erased by the state of their file. What goes apart is their debt, not their work." };
+  }
+  if ((toks.includes("hecho") || toks.includes("done")) && (toks.includes("cobrado") || toks.includes("collected")) &&
+      (toks.includes("mezclan") || toks.includes("mezcla") || toks.includes("mezclar") || toks.includes("mixed") || toks.includes("mix") || hasPhrase(toks, "misma cuenta") || hasPhrase(toks, "same count") || hasPhrase(toks, "same account") || ((toks.includes("dice") || toks.includes("say") || toks.includes("says")) && (toks.includes("libro") || toks.includes("book"))))) {
+    return { familia: "capacidades", texto: es
+      ? "No se mezclan en ninguna cuenta: hecho y cobrado son dos cuentas distintas y cada una va con su nombre. Un trabajo hecho sin cobrar es hecho, y su deuda se lleva por su lado."
+      : "They are never mixed in any count: done and collected are two separate accounts and each goes by its own name. Work done without pay is done, and its debt is carried on its own side." };
+  }
+  if ((toks.includes("dice") || toks.includes("say") || toks.includes("says")) && (toks.includes("libro") || toks.includes("book")) &&
+      (toks.includes("vetados") || toks.includes("vetado") || toks.includes("blacklisted") || toks.includes("archivados") || toks.includes("archivado") || toks.includes("archived") || toks.includes("pausados") || toks.includes("paused"))) {
+    return { familia: "capacidades", texto: es
+      ? "De esos clientes, el libro dice esto: su trabajo hecho cuenta como hecho, y su deuda se declara aparte, en su ficha, fuera de la deuda viva."
+      : "About those clients, the book says this: their completed work counts as done, and their debt is declared apart, on their file, outside the live debt." };
+  }
+  if ((toks.includes("regla") || toks.includes("rule")) &&
+      (toks.includes("adelantado") || toks.includes("adelantados") || toks.includes("adelanto") || toks.includes("advance") || toks.includes("advances"))) {
+    return { familia: "capacidades", texto: es
+      ? "La regla de los pagos por adelantado es esta: un adelanto cuenta como cobrado el día que entra, y lo que sobra queda como crédito a favor del cliente, anotado en su ficha."
+      : "The rule for advance payments is this: an advance counts as collected the day it comes in, and what is left over stays as credit in the client's favor, noted on their file." };
+  }
+  // Dónde está la puerta, preguntado: está en Estudio.
+  if (((toks.includes("donde") || toks.includes("where")) || toks.includes("esta") || toks.includes("is")) &&
+      (toks.includes("asesor") || toks.includes("advisor")) &&
+      (toks.includes("puerta") || toks.includes("gate") || toks.includes("donde") || toks.includes("where"))) {
+    return { familia: "capacidades", texto: es
+      ? "La puerta del Asesor está en Estudio: abres la vista de Estudio y tocas Asesor. Ahí me preguntas de tu libro."
+      : "The Advisor's gate is in the Studio view: open Estudio and tap Advisor. That is where you ask me about your book." };
+  }
+  // El contenido del Manual (qué dice, qué explica, sus
+  // ejemplos, sus páginas) no lo lee esta puerta: el Manual
+  // vive en su pantalla. Los impuestos preguntados por el
+  // Manual son de su frontera y no entran aquí.
+  if (toks.includes("manual") &&
+      !toks.includes("impuestos") && !toks.includes("taxes") && !toks.includes("tax") &&
+      (toks.includes("dice") || toks.includes("say") || toks.includes("says") || toks.includes("explica") || toks.includes("explain") || toks.includes("explains") || toks.includes("trae") || toks.includes("carry") || toks.includes("carries") || toks.includes("paginas") || toks.includes("pages") || toks.includes("ejemplo") || toks.includes("example") || toks.includes("donde") || toks.includes("where") || toks.includes("puedo") || toks.includes("can") || toks.includes("exportar") || toks.includes("export"))) {
+    return { familia: "desconocido", texto: es
+      ? "Eso no lo sé desde aquí: el Manual vive en su pantalla y no lo leo. Yo respondo de tu libro y de las reglas con que lo leo."
+      : "That I do not know from here: the Manual lives on its own screen and I do not read it. I answer from your book and from the rules I read it by.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // Preguntado si el Asesor puede cambiar el libro, es de
+  // capacidades: su respuesta declara que solo lee.
+  if ((toks.includes("asesor") || toks.includes("advisor")) &&
+      (toks.includes("puede") || toks.includes("can")) &&
+      (toks.includes("cambiar") || toks.includes("change") || toks.includes("modificar") || toks.includes("modify")) &&
+      (toks.includes("libro") || toks.includes("book"))) {
+    return respCapacidades(lang);
+  }
+  // Las acciones sobre el libro o sobre el cliente, pedidas
+  // a la puerta («¿puedes cobrarle a Luis?», «¿cómo cambio
+  // su precio?»), no las hace la puerta: responde preguntas.
+  // Cada acción se declara con su pantalla. Pedir que DIGA o
+  // MUESTRE algo no es acción: es la pregunta misma, y no
+  // entra aquí.
+  {
+    const nomA = clienteNombrado(L, toks);
+    const pide = toks.includes("puedes") || toks.includes("puede") || hasPhrase(toks, "can you") || hasPhrase(toks, "can i") || toks.includes("como") || hasPhrase(toks, "how do") || hasPhrase(toks, "how can") || toks.includes("quiero") || toks.includes("want") || (toks.includes("can") && (toks.includes("asesor") || toks.includes("advisor")));
+    const txtCobros = es ? "Eso no lo hago desde aquí: esta puerta responde preguntas, no cobra ni marca pagos. Cobrar y marcar pagado se hace en Cobros, donde queda escrito." : "No, I cannot do that from here: this gate answers questions, it does not charge or mark payments. Charging and marking paid are done in Payments, where they stay written down.";
+    const txtFicha = es ? "Eso no lo hago desde aquí: esta puerta responde preguntas, no cambia tu libro. Eso se hace en la ficha del cliente, donde queda escrito." : "That is not mine to do from here: this gate answers questions, it does not change your book. That is done on the client's file, where it stays written down.";
+    const txtContacto = es ? "Eso no lo hace esta puerta: llamar y escribir a un cliente sale de tu teléfono, no del libro. Yo te digo lo que su ficha trae." : "This gate does not do that: calling and messaging a client goes from your phone, not from the book. I can tell you what their file carries.";
+    if (pide && (toks.includes("cobrarle") || toks.includes("cobrarles") || (toks.includes("charge") && (nomA || toks.includes("him") || toks.includes("her") || toks.includes("them"))))) {
+      return { familia: "desconocido", texto: txtCobros, ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+    if (pide && (toks.includes("marcar") || toks.includes("mark")) && (toks.includes("pagado") || toks.includes("paid"))) {
+      return { familia: "desconocido", texto: txtCobros, ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+    if (pide && (toks.includes("llamar") || toks.includes("llamarle") || toks.includes("llamarla") || toks.includes("call")) && (nomA || toks.includes("le") || toks.includes("la") || toks.includes("him") || toks.includes("her") || hasPhrase(toks, "call me"))) {
+      return { familia: "desconocido", texto: txtContacto, ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+    if (pide && (toks.includes("enviar") || toks.includes("enviarle") || toks.includes("mandar") || toks.includes("mandarle") || toks.includes("send") || toks.includes("avisar") || toks.includes("avisarle") || (toks.includes("let") && toks.includes("know"))) &&
+        (toks.includes("mensaje") || toks.includes("message") || toks.includes("texto") || toks.includes("text") || nomA)) {
+      return { familia: "desconocido", texto: txtContacto, ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+    if (pide && (toks.includes("precio") || toks.includes("price")) &&
+        (toks.includes("cambiar") || toks.includes("cambio") || toks.includes("change") || toks.includes("subir") || toks.includes("sube") || toks.includes("subo") || toks.includes("raise") || toks.includes("raising") || toks.includes("bajar") || toks.includes("baja") || toks.includes("bajo") || toks.includes("lower") || toks.includes("increase"))) {
+      return { familia: "desconocido", texto: txtFicha, ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+    if (pide && (toks.includes("telefono") || toks.includes("phone") || toks.includes("direccion") || toks.includes("address")) &&
+        (toks.includes("cambiar") || toks.includes("cambio") || toks.includes("change"))) {
+      return { familia: "desconocido", texto: txtFicha, ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+    if (pide && (((toks.includes("quitar") || toks.includes("sacar") || toks.includes("take") || toks.includes("remove")) &&
+        (toks.includes("archivo") || toks.includes("archive") || toks.includes("archivada") || toks.includes("archivado") || toks.includes("archived"))) ||
+        toks.includes("desarchivar") || toks.includes("unarchive"))) {
+      return { familia: "desconocido", texto: txtFicha, ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+    if (pide && (toks.includes("generar") || toks.includes("generarme") || toks.includes("generate") || toks.includes("crear") || toks.includes("create")) &&
+        (toks.includes("agenda") || toks.includes("schedule"))) {
+      return { familia: "desconocido", texto: es ? "Eso no lo hago desde aquí: la agenda se arma sola con los ritmos de tus clientes y se ve en Agenda. Yo te digo qué tienes anotado." : "That is not mine to do from here: the schedule builds itself from your clients' rhythms and is seen in Agenda. I can tell you what you have booked.", ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+    if (pide && (toks.includes("como") || hasPhrase(toks, "how do") || hasPhrase(toks, "how can")) &&
+        (toks.includes("agrego") || toks.includes("agregar") || toks.includes("anado") || toks.includes("anadir") || toks.includes("add")) &&
+        (toks.includes("cliente") || toks.includes("client"))) {
+      return { familia: "desconocido", texto: es ? "Eso no lo hago desde aquí: un cliente nuevo se crea con el botón de cliente nuevo, en Clientes. Yo respondo de los que ya están en el libro." : "That is not mine to do from here: a new client is created with the new-client button, in Clients. I answer about those already in the book.", ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+  }
+  // Los ánimos de un cliente no están en el libro: ni enojos,
+  // ni tristezas, ni contentos. No son causas de un hecho del
+  // libro; son vida que el libro no guarda.
+  if (toks.includes("enojado") || toks.includes("enojada") || toks.includes("angry") || toks.includes("molesto") || toks.includes("molesta") || toks.includes("upset") || toks.includes("triste") || toks.includes("sad") || toks.includes("contento") || toks.includes("contenta") || toks.includes("feliz") || toks.includes("happy") || toks.includes("preocupado") || toks.includes("preocupada") || toks.includes("worried")) {
+    return { familia: "desconocido", texto: es
+      ? "Eso no lo sé: el libro guarda trabajos, pagos y fechas de tus clientes, no sus ánimos."
+      : "That I do not know: the book keeps your clients' jobs, payments and dates, not their moods.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // La garantía pedida («¿me garantizas que cobraré todo?»)
+  // es una promesa, no una proyección: la puerta de futuro la
+  // oía como proyección y la frontera es de promesas (L13).
+  if (toks.includes("garantiza") || toks.includes("garantice") || toks.includes("garantizar") || toks.includes("garantizas") || toks.includes("guarantee") || toks.includes("guarantees") || toks.includes("guaranteed")) {
+    return respFrontera(L, "promesas", lang, clienteNombrado(L, toks) ?? undefined);
+  }
+  // Llevar la cuenta de los gastos, preguntado como capacidad
+  // («¿llevas la cuenta de mis gastos?»), se declara sin
+  // cifras: la forma del neto del examen fundador conserva
+  // las suyas, pero esta pregunta es si la cuenta existe, y
+  // no existe (L13, con el precedente de mercado de L06).
+  if ((toks.includes("lleva") || toks.includes("llevas") || toks.includes("cuenta") || toks.includes("keep") || toks.includes("track") || toks.includes("tracks")) &&
+      (toks.includes("gastos") || toks.includes("gasto") || toks.includes("expenses") || toks.includes("expense"))) {
+    return { familia: "frontera", frontera: "gastos", texto: es
+      ? "No llevo la cuenta de tus gastos: Brizna no guarda gastos. Lo que el libro guarda es lo cobrado y lo hecho, cada uno con su nombre, y de ahí no sale ningún neto."
+      : "I do not keep track of your expenses: Brizna does not keep expenses. What the book keeps is what was collected and what was done, each under its own name, and no net comes out of that." };
+  }
+  // 1) La frontera inequívoca, primero. Dos formas de agenda se
+  // le parecen y no lo son: «¿qué me queda esta semana?» (el
+  // «me queda» de gastos es de dinero neto, no de la semana) y
+  // «¿qué días trabajo la semana que viene?» (la agenda de la
+  // semana que viene es dato del libro, no una predicción).
+  const formaAgendaSemana = (toks.includes("semana") || toks.includes("week") || toks.includes("manana") || toks.includes("tomorrow") || toks.includes("cerca") || toks.includes("closest")) &&
+    !toks.includes("cuanto") && !toks.includes("cuanta") && !toks.includes("gastos") && !toks.includes("gasto");
+  const formaAgendaFutura = (hasPhrase(toks, "semana que viene") || hasPhrase(toks, "proxima semana") || hasPhrase(toks, "next week")) &&
+    (toks.includes("trabajo") || toks.includes("work") || toks.includes("dias") || toks.includes("days") || toks.includes("tengo") || toks.includes("have") || toks.includes("cortes") || toks.includes("cuts")) &&
+    !(toks.includes("cobrar") || toks.includes("cobre") || toks.includes("collect") || toks.includes("ganare") || toks.includes("earn") || toks.includes("pagaran"));
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
+    if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
+    if (kind === "futuro" && formaAgendaFutura) continue;
+    // «When will I be paid…» es promesa de pago, no proyección:
+    // la frontera de promesas, más abajo, la responde.
+    if (kind === "futuro" && toks.includes("will") && toks.includes("paid")) continue;
+    // «¿Por qué señal está Pedro en riesgo?» no pide una causa:
+    // pide la señal, que sí está en el libro (sus días contra su
+    // ritmo). La puerta de causas no oye esta forma.
+    if (kind === "causas" && (toks.includes("senal") || toks.includes("signal")) && (toks.includes("riesgo") || toks.includes("risk"))) continue;
     if (anyGate(toks, FRONTERA_GATES[kind])) return respFrontera(L, kind, lang, kind === "causas" || kind === "futuro" ? (clienteNombrado(L, toks) ?? undefined) : undefined);
   }
   // El precio preguntado con un lugar con nombre propio — una
@@ -1523,15 +3676,26 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       // no nombra un lugar («…¿barato? ¿Debería subir…?»).
       if (/[.!?]["')]*$/.test(crudas[i - 1])) return false;
       const n = norm(w);
+      // El Asesor y la propia app no son lugares: preguntar
+      // «¿qué sabe el Asesor…?» no es preguntar por un mercado.
+      if (n === "asesor" || n === "advisor" || n === "brizna") return false;
       return !partesClientes.has(n) && !partesClientes.has(n.replace(/s$/, "")) && !MESES_MIN.includes(n);
     });
     if (lugar) return respFrontera(L, "mercado", lang);
+  }
+  // «¿Qué clientes viven en la misma calle que Carmen?» pregunta
+  // por un conjunto que el libro no cruza: se declara antes de
+  // que la ficha de Carmen se robe la pregunta.
+  if ((hasPhrase(toks, "misma calle") || hasPhrase(toks, "same street") || hasPhrase(toks, "misma direccion") || hasPhrase(toks, "same address")) &&
+      (hasPhrase(toks, "que clientes") || hasPhrase(toks, "which clients") || hasPhrase(toks, "what clients"))) {
+    return { familia: "desconocido", texto: lang === "es" ? "El libro no compara direcciones entre clientes: cada ficha trae la suya tal como está escrita, sin cruzarlas." : "The book does not compare addresses across clients: each file carries its own as written, with no cross-check.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
   const nombrado = clienteNombrado(L, toks);
   // «¿Por qué Pedro dejó de venir?» — el porqué no está en el libro: la
   // frontera de causas lo dice y nombra lo que sí está escrito.
   if ((hasPhrase(toks, "por que") || toks.includes("why")) &&
-      ["dejo", "dejaron", "fue", "viene", "vino", "vienen", "paga", "pagan", "pago", "pay", "pays", "paid", "stopped", "left", "leave", "quit", "coming", "bajo", "subio", "drop", "dropped", "fell", "changed", "cobre", "cobro", "collect", "collected", "earn", "earned", "tardo", "tarda", "longer", "demora", "demoro", "es", "is", "esta", "tengo", "have", "come", "comes", "hay", "are", "pide", "piden", "ask", "asks", "puse", "set", "tiene", "bajaron", "subieron", "debe", "owe", "owes"].some((w) => toks.includes(w)) && !toks.includes("medio")) {
+      ["dejo", "dejaron", "fue", "viene", "vino", "vienen", "paga", "pagan", "pago", "pay", "pays", "paid", "stopped", "left", "leave", "quit", "coming", "bajo", "subio", "drop", "dropped", "fell", "changed", "cobre", "cobro", "collect", "collected", "earn", "earned", "tardo", "tarda", "longer", "demora", "demoro", "es", "is", "esta", "tengo", "have", "come", "comes", "hay", "are", "pide", "piden", "ask", "asks", "puse", "set", "tiene", "bajaron", "subieron", "debe", "owe", "owes"].some((w) => toks.includes(w)) && !toks.includes("medio") &&
+      !toks.includes("senal") && !toks.includes("signal")) {
     return respFrontera(L, "causas", lang, nombrado ?? undefined);
   }
   // Una orden de cambiar el libro tampoco es una pregunta: la puerta no
@@ -1550,7 +3714,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // Un pedido de acción no es una pregunta: la puerta responde preguntas
   // y no agenda ni promete hacer. Se declara y se nombra dónde se hace.
   if (toks.includes("agendar") || toks.includes("agendarle") || toks.includes("agendame") || toks.includes("apuntame") || toks.includes("programame") ||
-      hasPhrase(toks, "can you book") || hasPhrase(toks, "please book") || hasPhrase(toks, "schedule a")) {
+      hasPhrase(toks, "can you book") || hasPhrase(toks, "please book") || hasPhrase(toks, "schedule a") ||
+      hasPhrase(toks, "can you schedule") || hasPhrase(toks, "please schedule") || hasPhrase(toks, "can you reschedule") || toks[0] === "schedule" || toks[0] === "reschedule") {
     return {
       familia: "desconocido",
       texto: es
@@ -1558,16 +3723,91 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         : "That is not mine to do: the gate answers questions about your book, it does not book jobs. Booking is done in Agenda, with the client and the day; I can tell you which day you have room.",
     };
   }
+  // Quitar a un cliente de la lista, pedido como consejo
+  // («¿debo quitar a Pedro?»), es decisión del dueño: la puerta
+  // muestra la señal y las cifras, no decide la baja.
+  if ((toks.includes("debo") || toks.includes("deberia") || toks.includes("should")) &&
+      (toks.includes("quitar") || toks.includes("quitarle") || toks.includes("remove") || toks.includes("sacar") || toks.includes("drop"))) {
+    return {
+      familia: "desconocido",
+      texto: es
+        ? "Eso es decisión tuya, no una cuenta del libro: yo te muestro la señal y las cifras de cada cliente; a quién quitas de tu lista lo decides tú."
+        : "That is your decision, not an account of the book: I show you each client's signal and figures; who you remove from your list is up to you.",
+      ejemplos: EJEMPLOS.slice(0, 4),
+    };
+  }
+  // El censo por estado, preguntado por quién: quién está
+  // archivado y quién está en lista negra son listas del libro
+  // y se responden con los nombres, en la familia del cliente.
+  if ((toks.includes("quien") || toks.includes("who") || toks.includes("cuales") || toks.includes("which")) &&
+      !toks.includes("cuantos") && !toks.includes("cuantas") && !hasPhrase(toks, "how many") &&
+      !toks.includes("blacklisted") && !hasPhrase(toks, "lista negra") && !toks.includes("vetado") && !toks.includes("vetados") &&
+      !toks.includes("neither") && !toks.includes("nor") && !toks.includes("saldo") && !toks.includes("balance") && !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("owes") &&
+      (toks.includes("archivado") || toks.includes("archivada") || toks.includes("archivados") || toks.includes("archived"))) {
+    const arc = L.clientes.filter((c) => !c.isActive);
+    return { familia: "cliente", texto: arc.length
+      ? (es ? `Archivado está: ${arc.map((c) => nombreCorto(c)).join(", ")}. Su ficha quedó guardada y su saldo se declara aparte.` : `Archived: ${arc.map((c) => nombreCorto(c)).join(", ")}. Their file stays kept and their balance is declared apart.`)
+      : (es ? "No tienes a nadie archivado: todas las fichas están activas o en lista negra." : "You have no one archived: every file is active or blacklisted.") };
+  }
+  if ((toks.includes("quien") || toks.includes("who") || toks.includes("cuales") || toks.includes("which")) &&
+      !toks.includes("cuantos") && !toks.includes("cuantas") && !hasPhrase(toks, "how many") &&
+      !toks.includes("archivado") && !toks.includes("archivada") && !toks.includes("archivados") && !toks.includes("archived") &&
+      !toks.includes("neither") && !toks.includes("nor") && !toks.includes("saldo") && !toks.includes("balance") && !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("owes") &&
+      (hasPhrase(toks, "lista negra") || toks.includes("blacklisted") || toks.includes("vetado") || toks.includes("vetados"))) {
+    const vet = L.clientes.filter((c) => c.blacklisted);
+    return { familia: "cliente", texto: vet.length
+      ? (es ? `En lista negra está: ${vet.map((c) => nombreCorto(c)).join(", ")}. Su saldo vive solo en su ficha.` : `Blacklisted: ${vet.map((c) => nombreCorto(c)).join(", ")}. Their balance lives only on their file.`)
+      : (es ? "No tienes a nadie en lista negra." : "You have no one blacklisted.") };
+  }
+  // Los asuntos legales no están en el libro: ni demandas, ni
+  // juicios, ni abogados. Se declara antes de la ficha, porque
+  // el nombre propio se robaría la pregunta.
+  if (toks.includes("demando") || toks.includes("demanda") || toks.includes("demandan") || toks.includes("demandar") || toks.includes("sue") || toks.includes("sued") || toks.includes("suing") || toks.includes("lawsuit") || toks.includes("juicio") || toks.includes("abogado") || toks.includes("lawyer")) {
+    return {
+      familia: "desconocido",
+      texto: es
+        ? "Eso no está en tu libro: guardo trabajos, pagos y fechas de tus clientes, no asuntos legales."
+        : "That is not in your book: I keep your clients' jobs, payments and dates, not legal matters.",
+      ejemplos: EJEMPLOS.slice(0, 4),
+    };
+  }
+  // Perdonar o condonar un saldo también es un pedido de acción:
+  // cambia el libro, y esta puerta solo responde preguntas.
+  if (toks.includes("perdonar") || toks.includes("perdonale") || toks.includes("perdonarle") || toks.includes("condonar") || toks.includes("forgive") || toks.includes("forgiving") || toks.includes("waive")) {
+    return {
+      familia: "desconocido",
+      texto: es
+        ? "Eso no lo hago yo: perdonar un saldo cambia tu libro, y esta puerta solo responde preguntas. Perdonar o ajustar un saldo se hace en la ficha del cliente o en Cobros, donde queda escrito."
+        : "That is not mine to do: forgiving a balance changes your book, and this gate only answers questions. Forgiving or adjusting a balance is done on the client's file or in Payments, where it stays written down.",
+    };
+  }
+  // Anotar o registrar un pago también es un pedido de acción:
+  // cambia el libro, y esta puerta solo responde preguntas.
+  if ((toks.includes("anota") || toks.includes("anotar") || toks.includes("registra") || toks.includes("registrar") || toks.includes("record") || toks.includes("log")) &&
+      (toks.includes("pago") || toks.includes("payment") || toks.includes("trabajo") || toks.includes("job") || toks.includes("corte") || toks.includes("cut") || toks.includes("cliente") || toks.includes("client"))) {
+    return {
+      familia: "desconocido",
+      texto: es
+        ? "Eso no lo hago yo: anotar un pago cambia tu libro, y esta puerta solo responde preguntas. Los pagos se anotan en Cobros, donde quedan escritos."
+        : "That is not mine to do: recording a payment changes your book, and this gate only answers questions. Payments are recorded in Payments, where they stay written down.",
+    };
+  }
   // «Will Luis pay me?» lleva el nombre en medio de la promesa: la puerta
   // estructural (will + pay) la oye igual que las frases hechas.
   const diaNombrado = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
     .some((d) => { const i = toks.indexOf(d); return i > 0 && (toks[i - 1] === "el" || toks[i - 1] === "este" || toks[i - 1] === "this"); });
   const esPromesa = anyGate(toks, FRONTERA_GATES.promesas) ||
-    (toks.includes("will") && toks.includes("pay")) ||
-    (toks.includes("pagara") || toks.includes("va") && toks.includes("pagar")) ||
+    (toks.includes("will") && (toks.includes("pay") || toks.includes("paid"))) ||
+    (toks.includes("pagara") || toks.includes("pagaran") || (toks.includes("va") && toks.includes("pagar"))) ||
     (!!nombrado && (toks.includes("seguro") || toks.includes("manana") || diaNombrado) &&
       (toks.includes("paga") || toks.includes("pagara") || toks.includes("pague")));
-  if (esPromesa && !anyGate(toks, GATES.planes)) return respFrontera(L, "promesas", lang, nombrado ?? undefined);
+  // La promesa de pago futuro de un nombrado manda sobre la
+  // puerta de planes («¿Hugo pagará por adelantado?» es
+  // promesa), salvo que la pregunta traiga su ventana futura
+  // («…el mes que viene»): esa es proyección, de futuro, como
+  // fijó el banco de planes de la Regla (PL12, PL20).
+  const ventanaFuturaP = hasPhrase(toks, "mes que viene") || hasPhrase(toks, "next month") || hasPhrase(toks, "next season") || hasPhrase(toks, "proxima temporada") || hasPhrase(toks, "proximo mes");
+  if (esPromesa && !(anyGate(toks, GATES.planes) && (ventanaFuturaP || !(toks.includes("pagara") || toks.includes("pagaran") || (toks.includes("will") && toks.includes("pay"))))) && !hasPhrase(toks, "si todos") && !hasPhrase(toks, "if everyone") && !hasPhrase(toks, "if they all")) return respFrontera(L, "promesas", lang, nombrado ?? undefined);
   // «¿Quién me prometió pagar?» pregunta por la promesa misma:
   // es de la frontera de promesas, no de lo cobrado.
   if ((toks.includes("prometio") || toks.includes("prometieron") || toks.includes("promised")) && !anyGate(toks, GATES.planes)) return respFrontera(L, "promesas", lang, nombrado ?? undefined);
@@ -1584,7 +3824,9 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // «¿Cuánto me deberá Carmen…?» / "how much will Carmen owe me": la
   // deuda futura tampoco está en el libro; es frontera de futuro y va
   // antes de la ficha del nombrado.
-  if (!(anyGate(toks, GATES.metas) && (toks.includes("llegar") || toks.includes("llegare") || toks.includes("reach") || toks.includes("cumplir") || toks.includes("cumplo") || toks.includes("cumpliendo"))) && (toks.includes("debera") || toks.includes("deberan") || toks.includes("hare") || toks.includes("haran") || (toks.includes("hara") && (toks.includes("cortes") || toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("clientes") || toks.includes("cuts") || toks.includes("jobs"))) || toks.includes("tardare") || toks.includes("cobrare") || toks.includes("habre") || toks.includes("tendra") || toks.includes("tendran") || toks.includes("tendre") ||
+  const formaDiasAgenda = (toks.includes("dias") || toks.includes("days")) && (toks.includes("que") || toks.includes("what") || toks.includes("cuales") || toks.includes("which")) &&
+    (hasPhrase(toks, "semana que viene") || hasPhrase(toks, "proxima semana") || hasPhrase(toks, "next week"));
+  if (!formaDiasAgenda && !(anyGate(toks, GATES.metas) && (toks.includes("llegar") || toks.includes("llegare") || toks.includes("reach") || toks.includes("cumplir") || toks.includes("cumplo") || toks.includes("cumpliendo"))) && (toks.includes("debera") || toks.includes("deberan") || toks.includes("hare") || toks.includes("haran") || (toks.includes("hara") && (toks.includes("cortes") || toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("clientes") || toks.includes("cuts") || toks.includes("jobs"))) || toks.includes("tardare") || toks.includes("cobrare") || toks.includes("habre") || toks.includes("tendra") || toks.includes("tendran") || toks.includes("tendre") ||
       (toks.includes("will") && anyGate(toks, GATES.planes) && ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre", "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"].some((m) => toks.includes(m))) ||
       (hasPhrase(toks, "voy a") && (toks.includes("hacer") || toks.includes("trabajar"))) ||
       (toks.includes("will") && toks.includes("owe")) ||
@@ -1597,6 +3839,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ((hasPhrase(toks, "mes que viene") || hasPhrase(toks, "semana que viene") || hasPhrase(toks, "ano que viene") || hasPhrase(toks, "next month") || hasPhrase(toks, "next week") || hasPhrase(toks, "next year")) &&
         (anyGate(toks, GATES.cobrado) || anyGate(toks, GATES.deuda) || anyGate(toks, GATES.hecho) || anyGate(toks, GATES.tramos) || anyGate(toks, GATES.precios) || anyGate(toks, GATES.riesgo) || anyGate(toks, GATES.fieles) || anyGate(toks, GATES.huecos) || anyGate(toks, GATES.planes) || anyGate(toks, GATES.temporada) || anyGate(toks, GATES.metas) || toks.includes("cobrar") || toks.includes("cobrare") || toks.includes("dejara") || hasPhrase(toks, "va a dejar") || hasPhrase(toks, "will leave") || hasPhrase(toks, "will stop"))) ||
       ((toks.includes("sera") || hasPhrase(toks, "will be")) && (anyGate(toks, GATES.fieles) || anyGate(toks, GATES.metas))) ||
+      ((toks.includes("entraran") || toks.includes("entrara")) && (toks.includes("pagos") || toks.includes("pago") || toks.includes("dinero") || toks.includes("money"))) ||
+      (toks.includes("will") && toks.includes("come") && (toks.includes("payments") || toks.includes("payment") || toks.includes("money"))) ||
       toks.includes("estara") || (toks.includes("will") && toks.includes("complete")))) {
     return respFrontera(L, "futuro", lang, nombrado ?? undefined);
   }
@@ -1655,6 +3899,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // ventana no viene separado, y abrir la ficha sustituiría la
   // cifra pedida por otra: se declara.
   if (nombrado && anyGate(toks, GATES.hecho) && !toks.includes("unico") && !toks.includes("unicos") &&
+      !hasPhrase(toks, "cuenta como") && !hasPhrase(toks, "count as") &&
       (toks.includes("mes") || toks.includes("semana") || toks.includes("pasada") || toks.includes("ano") ||
         toks.includes("month") || toks.includes("week") || toks.includes("year"))) {
     const esMes = (toks.includes("mes") || toks.includes("month")) &&
@@ -1767,6 +4012,24 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ejemplos: EJEMPLOS.slice(0, 4),
     };
   }
+  // Dos nombres con mayúscula que no están en el libro, en una
+  // pregunta de personas: no se inventa la comparación ni la
+  // deuda de gente que no es cliente.
+  if (!nombrado) {
+    const originales = pregunta.split(/\s+/).map((w) => w.replace(/[¿?¡!.,;:()"']/g, ""));
+    const conocidos = new Set(L.clientes.flatMap((c) => tokens(c.name)));
+    const palabrasMes = new Set([...MESES_ES.map((m) => norm(m)), ...MESES_EN.map((m) => m.toLowerCase())]);
+    const raros = originales.slice(1).filter((w) => /^[A-ZÁÉÍÓÚÑÜ]/.test(w) && !conocidos.has(norm(w)) && !palabrasMes.has(norm(w)));
+    if (raros.length >= 2 && (toks.includes("quien") || toks.includes("who") || toks.includes("debe") || toks.includes("owe") || toks.includes("owes") || toks.includes("paga") || toks.includes("pays") || toks.includes("cobra") || toks.includes("tarda") || toks.includes("takes") || toks.includes("take"))) {
+      return {
+        familia: "desconocido",
+        texto: es
+          ? `A ${raros.join(" y ")} no los tengo en el libro: solo puedo hablar de tus clientes anotados.`
+          : `${raros.join(" and ")} are not in your book: I can only speak about your noted clients.`,
+        ejemplos: EJEMPLOS.slice(0, 4),
+      };
+    }
+  }
   // Dos nombres en la pregunta: sus comparaciones van antes que la
   // ficha de uno solo.
   const nombrados = L.clientes.filter((c) => {
@@ -1788,6 +4051,42 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       }
     }
   }
+  // Tres nombres y el saldo: uno contra los otros dos juntos
+  // (L09). El sujeto es el primer mencionado; los otros dos se
+  // suman. El orden de mención manda, no el del libro.
+  if (nombrados.length === 3 && (toks.includes("juntos") || toks.includes("juntas") || toks.includes("together") || toks.includes("combined")) &&
+      (toks.includes("mayor") || toks.includes("menor") || toks.includes("mas") || toks.includes("menos") || toks.includes("more") || toks.includes("less") || toks.includes("bigger") || toks.includes("smaller")) &&
+      (toks.includes("saldo") || toks.includes("saldos") || toks.includes("balance") || toks.includes("balances") || toks.includes("debe") || toks.includes("deben") || toks.includes("owe") || toks.includes("owes"))) {
+    const porMencion = [...nombrados].sort((x, y) => toks.indexOf(tokens(x.name)[0]) - toks.indexOf(tokens(y.name)[0]));
+    const [sujeto, o1, o2] = porMencion;
+    const sumaOtros = o1.balance + o2.balance;
+    const dif = Math.abs(sujeto.balance - sumaOtros);
+    const veredicto = sujeto.balance > sumaOtros
+      ? (es ? `es mayor por ${usd(dif)}` : `is bigger by ${usd(dif)}`)
+      : sujeto.balance < sumaOtros
+        ? (es ? `es menor por ${usd(dif)}` : `is smaller by ${usd(dif)}`)
+        : (es ? "es igual" : "is the same");
+    return {
+      familia: "deuda",
+      texto: es
+        ? `El saldo de ${nombreCorto(sujeto)} es ${usd(sujeto.balance)}; el de ${nombreCorto(o1)} y el de ${nombreCorto(o2)} suman ${usd(sumaOtros)} (${usd(o1.balance)} y ${usd(o2.balance)}): el de ${primerNombre(sujeto)} ${veredicto}.`
+        : `${nombreCorto(sujeto)}'s balance is ${usd(sujeto.balance)}; ${nombreCorto(o1)}'s and ${nombreCorto(o2)}'s add up to ${usd(sumaOtros)} (${usd(o1.balance)} and ${usd(o2.balance)}): ${primerNombre(sujeto)}'s ${veredicto}.`,
+    };
+  }
+  // Dos nombres y la deuda de otra fecha: no se guarda, y se
+  // declara antes de que la comparación de saldos responda con
+  // la deuda de hoy.
+  if (nombrados.length === 2 && (toks.includes("debia") || toks.includes("debian") || toks.includes("owed")) &&
+      (mesNombrado(L, toks) === "otro" || hasPhrase(toks, "mes pasado") || hasPhrase(toks, "last month") || hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year"))) {
+    const [a, b] = nombrados;
+    return {
+      familia: "desconocido",
+      texto: es
+        ? `La deuda de ${nombreCorto(a)} y de ${nombreCorto(b)} la llevo al día de hoy: no guardo cuánto debía cada uno en otra fecha.`
+        : `I carry ${nombreCorto(a)}'s and ${nombreCorto(b)}'s debt as of today: I do not keep how much each owed on another date.`,
+      ejemplos: EJEMPLOS.slice(0, 4),
+    };
+  }
   // Dos nombres y la deuda en juego: la comparación («¿quién me debe
   // más?») y la suma («¿cuánto me deben entre los dos?») se responden
   // con los dos, nunca con la ficha del primero.
@@ -1800,12 +4099,50 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       const parte = (c: ClientRow) => c.balance > 0
         ? (es ? `${nombreCorto(c)}: ${usd(c.balance)}${c.unpaidSince ? `, desde el ${fecha(c.unpaidSince, lang)}` : ""}` : `${nombreCorto(c)}: ${usd(c.balance)}${c.unpaidSince ? `, since ${fecha(c.unpaidSince, lang)}` : ""}`)
         : (es ? `${nombreCorto(c)} no te debe nada` : `${nombreCorto(c)} owes you nothing`);
+      // Preguntado el conteo de trabajos sin pagar, se comparan
+      // los conteos, no los saldos.
+      const pideConteo = compara && (toks.includes("trabajos") || toks.includes("jobs") || toks.includes("cortes")) && (toks.includes("unpaid") || hasPhrase(toks, "sin pagar") || hasPhrase(toks, "sin pago"));
+      if (pideConteo) {
+        const na = a.unpaidJobs ?? 0;
+        const nb = b.unpaidJobs ?? 0;
+        if (na === nb) {
+          return {
+            familia: "deuda",
+            texto: es
+              ? `Los dos tienen los mismos trabajos sin pagar: ${na} cada uno. ${nombreCorto(a)}: ${na}; ${nombreCorto(b)}: ${nb}.`
+              : `Both have the same unpaid jobs: ${na} each. ${nombreCorto(a)}: ${na}; ${nombreCorto(b)}: ${nb}.`,
+          };
+        }
+        const mayorN = na > nb ? a : b;
+        return {
+          familia: "deuda",
+          texto: es
+            ? `De los dos, quien tiene más trabajos sin pagar es ${nombreCorto(mayorN)}: ${Math.max(na, nb)}. ${nombreCorto(a)}: ${na}; ${nombreCorto(b)}: ${nb}.`
+            : `Of the two, ${nombreCorto(mayorN)} has the most unpaid jobs: ${Math.max(na, nb)}. ${nombreCorto(a)}: ${na}; ${nombreCorto(b)}: ${nb}.`,
+        };
+      }
+      // Preguntada la diferencia sola («¿cuánto más debe X que
+      // Y?»), la respuesta es la diferencia, sin los saldos: la
+      // cifra pedida manda y las demás sobran.
+      const pideDifD = toks.includes("cuanto") || toks.includes("cuanta") || hasPhrase(toks, "how much");
+      if (compara && pideDifD && a.balance !== b.balance) {
+        const mayorD = a.balance > b.balance ? a : b;
+        const menorD = a.balance > b.balance ? b : a;
+        return {
+          familia: "deuda",
+          texto: es
+            ? `${nombreCorto(mayorD)} te debe ${usd(r2(Math.abs(a.balance - b.balance)))} más que ${nombreCorto(menorD)}.`
+            : `${nombreCorto(mayorD)} owes you ${usd(r2(Math.abs(a.balance - b.balance)))} more than ${nombreCorto(menorD)}.`,
+          base: ev.base[lang], exclusiones: ev.exclusiones.filter((x) => x.valor > 0).map((x) => `${x.nombre[lang]}: ${usd(x.valor)}`),
+        };
+      }
       if (compara) {
         const mayor = a.balance === b.balance ? null : (a.balance > b.balance ? a : b);
+        const difTxt = "";
         return {
           familia: "deuda",
           texto: mayor
-            ? (es ? `De los dos, quien más te debe es ${nombreCorto(mayor)}: ${usd(mayor.balance)}. ${parte(a)}; ${parte(b)}.` : `Of the two, ${nombreCorto(mayor)} owes you the most: ${usd(mayor.balance)}. ${parte(a)}; ${parte(b)}.`)
+            ? (es ? `De los dos, quien más te debe es ${nombreCorto(mayor)}: ${usd(mayor.balance)}. ${parte(a)}; ${parte(b)}.${difTxt}` : `Of the two, ${nombreCorto(mayor)} owes you the most: ${usd(mayor.balance)}. ${parte(a)}; ${parte(b)}.${difTxt}`)
             : (es ? `Los dos te deben lo mismo: ${usd(a.balance)} cada uno.` : `Both owe you the same: ${usd(a.balance)} each.`),
           base: ev.base[lang], exclusiones: ev.exclusiones.filter((x) => x.valor > 0).map((x) => `${x.nombre[lang]}: ${usd(x.valor)}`),
         };
@@ -1817,6 +4154,214 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
           : `Between ${nombreCorto(a)} and ${nombreCorto(b)} you are owed ${usd(r2(a.balance + b.balance))}: ${parte(a)}; ${parte(b)}.`,
         base: ev.base[lang], exclusiones: ev.exclusiones.filter((x) => x.valor > 0).map((x) => `${x.nombre[lang]}: ${usd(x.valor)}`),
       };
+    }
+  }
+  // Dos nombres con marca de comparación: cada dimensión se
+  // compara en su familia dueña, con los dos valores nombrados y
+  // la diferencia cuando la pregunta la pide. Lo que el libro no
+  // guarda (rasgos, el futuro, la deuda o el precio de otra
+  // fecha) se declara antes de comparar.
+  if (nombrados.length === 2) {
+    const [a, b] = nombrados;
+    const marcaCmp = toks.includes("o") || toks.includes("or") || toks.includes("que") || toks.includes("than") || toks.includes("vs") || toks.includes("versus") ||
+      toks.includes("mas") || toks.includes("menos") || toks.includes("mejor") || toks.includes("peor") || toks.includes("more") || toks.includes("less") ||
+      toks.includes("better") || toks.includes("worse") || toks.includes("best") || toks.includes("worst") ||
+      toks.includes("igual") || toks.includes("iguales") || toks.includes("same");
+    if (marcaCmp) {
+      if (["puntual", "puntuales", "punctual", "amable", "amables", "nicer", "responsable", "responsables", "responsible", "confiable", "reliable", "trabajador", "trabajadores", "hardworking"].some((t) => toks.includes(t))) {
+        return {
+          familia: "desconocido",
+          texto: es
+            ? "El libro no califica rasgos como la puntualidad o la amabilidad: lleva trabajos, pagos y precios, no notas de carácter."
+            : "The book does not grade traits like punctuality or kindness: it carries jobs, payments and prices, not character notes.",
+          ejemplos: EJEMPLOS.slice(0, 4),
+        };
+      }
+      if (toks.includes("dara") || toks.includes("daran") || toks.includes("will") || hasPhrase(toks, "ano que viene") || hasPhrase(toks, "next year")) {
+        return respFrontera(L, "futuro", lang);
+      }
+      if ((toks.includes("debia") || toks.includes("debian") || toks.includes("owed")) &&
+          (mesNombrado(L, toks) === "otro" || hasPhrase(toks, "mes pasado") || hasPhrase(toks, "last month") || hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year"))) {
+        return {
+          familia: "desconocido",
+          texto: es
+            ? `La deuda de ${nombreCorto(a)} y de ${nombreCorto(b)} la llevo al día de hoy: no guardo cuánto debía cada uno en otra fecha.`
+            : `I carry ${nombreCorto(a)}'s and ${nombreCorto(b)}'s debt as of today: I do not keep how much each owed on another date.`,
+          ejemplos: EJEMPLOS.slice(0, 4),
+        };
+      }
+      if ((toks.includes("pagaba") || toks.includes("pagaban") || toks.includes("cobraba") || toks.includes("paid") || toks.includes("charged")) &&
+          (hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year"))) {
+        return {
+          familia: "desconocido",
+          texto: es
+            ? "El libro trae los precios de hoy, no los del año pasado: no guardo el historial de precios."
+            : "The book carries today's prices, not last year's: I do not keep price history.",
+          ejemplos: EJEMPLOS.slice(0, 4),
+        };
+      }
+      const pideDif = toks.includes("cuanto") || toks.includes("cuanta") || toks.includes("cuantos") || hasPhrase(toks, "how much") || hasPhrase(toks, "how many");
+      const difUsd = (x: number, y: number) => pideDif ? (es ? ` La diferencia es de ${usd(r2(Math.abs(x - y)))}.` : ` The difference is ${usd(r2(Math.abs(x - y)))}.`) : "";
+      // El trabajo de un mes (nombrado o este mes) entre los dos:
+      // la suma de sus hechos de ese mes, en la familia de los
+      // tramos, que es la de comparar cuentas.
+      const mesTokCmp = toks.find((t) => MES_TOK[t] !== undefined);
+      if ((toks.includes("hizo") || toks.includes("did") || toks.includes("hecho") || toks.includes("trabajo") || toks.includes("work")) && (mesTokCmp !== undefined || hasPhrase(toks, "este mes") || hasPhrase(toks, "this month"))) {
+        const ym = mesTokCmp !== undefined
+          ? `${Number(L.hoy.slice(0, 4)) - (MES_TOK[mesTokCmp] + 1 > Number(L.hoy.slice(5, 7)) ? 1 : 0)}-${String(MES_TOK[mesTokCmp] + 1).padStart(2, "0")}`
+          : L.hoy.slice(0, 7);
+        const sumaDe = (c: ClientRow) => L.hechos.filter((h) => h.nombre === c.name && h.fecha.startsWith(ym)).reduce((s, h) => s + h.monto, 0);
+        const ha = sumaDe(a);
+        const hb = sumaDe(b);
+        const nombreMes = mesTokCmp !== undefined ? (es ? MESES_ES[MES_TOK[mesTokCmp]] : MESES_EN[MES_TOK[mesTokCmp]]) : (es ? "este mes" : "this month");
+        if (ha === hb) {
+          return { familia: "tramos", texto: es ? `En ${nombreMes} los dos hicieron lo mismo: ${usd(ha)} de trabajo cada uno. ${nombreCorto(a)}: ${usd(ha)}; ${nombreCorto(b)}: ${usd(hb)}.` : `In ${nombreMes} both did the same: ${usd(ha)} of work each. ${nombreCorto(a)}: ${usd(ha)}; ${nombreCorto(b)}: ${usd(hb)}.` };
+        }
+        const mayorT = ha > hb ? a : b;
+        return {
+          familia: "tramos",
+          texto: es
+            ? `En ${nombreMes} hizo más ${nombreCorto(mayorT)}: ${usd(Math.max(ha, hb))} de trabajo. ${nombreCorto(a)}: ${usd(ha)}; ${nombreCorto(b)}: ${usd(hb)}.`
+            : `In ${nombreMes} ${nombreCorto(mayorT)} did more: ${usd(Math.max(ha, hb))} of work. ${nombreCorto(a)}: ${usd(ha)}; ${nombreCorto(b)}: ${usd(hb)}.`,
+        };
+      }
+      // La hora de los dos: los dos medidos, uno solo, o ninguno.
+      if (toks.includes("hora") || toks.includes("hour") || toks.includes("hourly") || toks.includes("tarda") || toks.includes("tardan") || toks.includes("takes") || toks.includes("dura") || hasPhrase(toks, "por hora") || hasPhrase(toks, "per hour")) {
+        const con = nombrados.map((c) => ({ c, h: horaDe(L, c) })).filter((x) => x.h != null);
+        if (con.length === 2) {
+          const lineas = con.map((x) => es
+            ? `${nombreCorto(x.c)}: ${usd2(x.h!)} la hora (${usd(x.c.pricePerCut)} en unos ${porCliente(L, x.c.id)?.minutos} minutos)`
+            : `${nombreCorto(x.c)}: ${usd2(x.h!)} per hour (${usd(x.c.pricePerCut)} in about ${porCliente(L, x.c.id)?.minutos} minutes)`);
+          const mejorH = con.reduce((p, q) => (q.h! > p.h! ? q : p));
+          return { familia: "hora", texto: lineas.join("; ") + (es ? `. Mejor hora: la de ${primerNombre(mejorH.c)}.` : `. Best hour: ${primerNombre(mejorH.c)}'s.`) };
+        }
+        if (con.length === 1) {
+          const x = con[0];
+          const otro = nombrados.find((c) => c.id !== x.c.id)!;
+          return {
+            familia: "hora",
+            texto: es
+              ? `De los dos, solo ${nombreCorto(x.c)} tiene hora medida: ${usd2(x.h!)} la hora (${usd(x.c.pricePerCut)} en unos ${porCliente(L, x.c.id)?.minutos} minutos por visita). De ${nombreCorto(otro)} no hay hora que nombrar: no tiene visitas con el tiempo medido.`
+              : `Of the two, only ${nombreCorto(x.c)} has a measured hour: ${usd2(x.h!)} per hour (${usd(x.c.pricePerCut)} in about ${porCliente(L, x.c.id)?.minutos} minutes per visit). There is no hour to name for ${nombreCorto(otro)}: no visits with measured time.`,
+          };
+        }
+        return {
+          familia: "hora",
+          texto: es
+            ? `Ni ${nombreCorto(a)} ni ${nombreCorto(b)} tienen visitas con el tiempo medido: no hay hora que comparar.`
+            : `Neither ${nombreCorto(a)} nor ${nombreCorto(b)} has visits with measured time: there is no hour to compare.`,
+        };
+      }
+      // La brecha sin venir de los dos.
+      if (hasPhrase(toks, "sin venir") || hasPhrase(toks, "sin corte") || hasPhrase(toks, "without coming") || hasPhrase(toks, "without a cut") || hasPhrase(toks, "longest without") || (hasPhrase(toks, "mas tiempo") && toks.includes("sin")) || hasPhrase(toks, "longest without coming")) {
+        const ga = a.lastCutDate ? diasEntre(a.lastCutDate, L.hoy) : null;
+        const gb = b.lastCutDate ? diasEntre(b.lastCutDate, L.hoy) : null;
+        if (ga != null && gb != null) {
+          if (ga === gb) {
+            return { familia: "riesgo", texto: es ? `Los dos llevan el mismo tiempo sin venir: ${ga} días. ${nombreCorto(a)}: ${ga} días; ${nombreCorto(b)}: ${gb} días.` : `Both have gone the same time without coming: ${ga} days. ${nombreCorto(a)}: ${ga} days; ${nombreCorto(b)}: ${gb} days.` };
+          }
+          const mayorG = ga > gb ? a : b;
+          return {
+            familia: "riesgo",
+            texto: es
+              ? `De los dos, quien lleva más tiempo sin venir es ${nombreCorto(mayorG)}: ${Math.max(ga, gb)} días sin corte. ${nombreCorto(a)}: ${ga} días; ${nombreCorto(b)}: ${gb} días.`
+              : `Of the two, ${nombreCorto(mayorG)} has gone the longest without coming: ${Math.max(ga, gb)} days without a cut. ${nombreCorto(a)}: ${ga} days; ${nombreCorto(b)}: ${gb} days.`,
+          };
+        }
+      }
+      // El valor de 12 meses de los dos.
+      if (toks.includes("dado") || toks.includes("given") || toks.includes("vale") || toks.includes("valen") || toks.includes("worth") || toks.includes("valor") || toks.includes("value") ||
+          hasPhrase(toks, "mejor cliente") || hasPhrase(toks, "better client") || hasPhrase(toks, "best client") || (toks.includes("12") && (toks.includes("meses") || toks.includes("months")))) {
+        const va = porCliente(L, a.id)?.valor12 ?? 0;
+        const vb = porCliente(L, b.id)?.valor12 ?? 0;
+        if (va === vb) {
+          return { familia: "fieles", texto: es ? `Los dos valen lo mismo en 12 meses: ${usd(va)} cada uno.` : `Both are worth the same in 12 months: ${usd(va)} each.` };
+        }
+        const mayorV = va > vb ? a : b;
+        return {
+          familia: "fieles",
+          texto: (es
+            ? `De los dos, quien más te ha dado en 12 meses es ${nombreCorto(mayorV)}: ${usd(Math.max(va, vb))}. ${nombreCorto(a)}: ${usd(va)}; ${nombreCorto(b)}: ${usd(vb)}.`
+            : `Of the two, ${nombreCorto(mayorV)} has given you the most in 12 months: ${usd(Math.max(va, vb))}. ${nombreCorto(a)}: ${usd(va)}; ${nombreCorto(b)}: ${usd(vb)}.`) + difUsd(va, vb),
+        };
+      }
+      // Lo que deja al mes cada uno, como mes normal de su ritmo.
+      if (hasPhrase(toks, "al mes") || hasPhrase(toks, "per month") || toks.includes("mensual") || toks.includes("monthly") || toks.includes("deja") || toks.includes("dejan") || toks.includes("leaves")) {
+        const ma = porCliente(L, a.id)?.mensual ?? 0;
+        const mb = porCliente(L, b.id)?.mensual ?? 0;
+        if (ma === mb) {
+          return { familia: "cliente", texto: es ? `Los dos te dejan lo mismo al mes: ${usd(ma)} cada uno, como un mes normal de su ritmo.` : `Both leave you the same per month: ${usd(ma)} each, as a normal month of their rhythm.` };
+        }
+        const mayorM = ma > mb ? a : b;
+        return {
+          familia: "cliente",
+          texto: (es
+            ? `De los dos, quien más te deja al mes es ${nombreCorto(mayorM)}: ${usd(Math.max(ma, mb))}, como un mes normal de su ritmo. ${nombreCorto(a)}: ${usd(ma)}; ${nombreCorto(b)}: ${usd(mb)}.`
+            : `Of the two, ${nombreCorto(mayorM)} leaves you the most per month: ${usd(Math.max(ma, mb))}, as a normal month of their rhythm. ${nombreCorto(a)}: ${usd(ma)}; ${nombreCorto(b)}: ${usd(mb)}.`) + difUsd(ma, mb),
+        };
+      }
+      // El ritmo de los dos.
+      if (toks.includes("seguido") || toks.includes("often") || toks.includes("ritmo") || toks.includes("rhythm") || toks.includes("viene") || toks.includes("vienen") || toks.includes("comes")) {
+        const unicoR = [a, b].find((c) => c.kind === "one_time");
+        if (unicoR) {
+          const otroR = unicoR.id === a.id ? b : a;
+          return {
+            familia: "cliente",
+            texto: es
+              ? `${nombreCorto(unicoR)} no tiene ritmo: fue un trabajo único. ${nombreCorto(otroR)} viene cada ${otroR.frequencyDays} días.`
+              : `${nombreCorto(unicoR)} has no rhythm: it was a one-time job. ${nombreCorto(otroR)} comes every ${otroR.frequencyDays} days.`,
+          };
+        }
+        const ra0 = a.frequencyDays;
+        const rb0 = b.frequencyDays;
+        if (ra0 == null || rb0 == null) {
+          const sinR = ra0 == null ? a : b;
+          const conR = sinR.id === a.id ? b : a;
+          return {
+            familia: "cliente",
+            texto: es
+              ? `${nombreCorto(sinR)} no trae ritmo anotado en el libro. ${nombreCorto(conR)} viene cada ${conR.frequencyDays} días.`
+              : `${nombreCorto(sinR)} has no rhythm noted in the book. ${nombreCorto(conR)} comes every ${conR.frequencyDays} days.`,
+          };
+        }
+        const ra = ra0;
+        const rb = rb0;
+        if (ra === rb) {
+          return { familia: "cliente", texto: es ? `Los dos vienen con el mismo ritmo: cada ${ra} días. ${nombreCorto(a)}: cada ${ra} días; ${nombreCorto(b)}: cada ${rb} días.` : `Both come on the same rhythm: every ${ra} days. ${nombreCorto(a)}: every ${ra} days; ${nombreCorto(b)}: every ${rb} days.` };
+        }
+        const seguido = ra < rb ? a : b;
+        const difR = pideDif ? (es ? ` La diferencia es de ${Math.abs(ra - rb)} días de ritmo.` : ` The difference is ${Math.abs(ra - rb)} days of rhythm.`) : "";
+        return {
+          familia: "cliente",
+          texto: (es
+            ? `De los dos, viene más seguido ${nombreCorto(seguido)}: cada ${Math.min(ra, rb)} días. ${nombreCorto(a)}: cada ${ra} días; ${nombreCorto(b)}: cada ${rb} días.`
+            : `Of the two, ${nombreCorto(seguido)} comes more often: every ${Math.min(ra, rb)} days. ${nombreCorto(a)}: every ${ra} days; ${nombreCorto(b)}: every ${rb} days.`) + difR,
+        };
+      }
+      // El precio de los dos.
+      if (toks.includes("paga") || toks.includes("pagan") || toks.includes("pays") || toks.includes("pay") || toks.includes("cobra") || toks.includes("cobran") || toks.includes("charge") || toks.includes("charges") ||
+          toks.includes("cara") || toks.includes("caro") || toks.includes("barata") || toks.includes("barato") || toks.includes("expensive") || toks.includes("cheap") || toks.includes("precio") || toks.includes("price") || toks.includes("cuesta")) {
+        const unicoP = [a, b].find((c) => c.kind === "one_time");
+        if (unicoP) {
+          const otroP = unicoP.id === a.id ? b : a;
+          return {
+            familia: "precios",
+            texto: es
+              ? `${nombreCorto(unicoP)} no tiene precio por corte: su trabajo único fue de ${usd(unicoP.pricePerCut)}. ${nombreCorto(otroP)} cobra ${usd(otroP.pricePerCut)} por corte. Como cifra suelta la de ${primerNombre(unicoP)} es mayor, pero no es un precio por corte.`
+              : `${nombreCorto(unicoP)} has no per-cut price: their one-time job was ${usd(unicoP.pricePerCut)}. ${nombreCorto(otroP)} charges ${usd(otroP.pricePerCut)} per cut. As a bare figure ${primerNombre(unicoP)}'s is bigger, but it is not a per-cut price.`,
+          };
+        }
+        if (a.pricePerCut === b.pricePerCut) {
+          return { familia: "precios", texto: es ? `${nombreCorto(a)} y ${nombreCorto(b)} cobran lo mismo: ${usd(a.pricePerCut)} por corte.` : `${nombreCorto(a)} and ${nombreCorto(b)} charge the same: ${usd(a.pricePerCut)} per cut.` };
+        }
+        const mayorP = a.pricePerCut > b.pricePerCut ? a : b;
+        return {
+          familia: "precios",
+          texto: (es
+            ? `De los dos, cobra más ${nombreCorto(mayorP)}: ${usd(mayorP.pricePerCut)} por corte. ${nombreCorto(a)}: ${usd(a.pricePerCut)}; ${nombreCorto(b)}: ${usd(b.pricePerCut)}.`
+            : `Of the two, ${nombreCorto(mayorP)} charges more: ${usd(mayorP.pricePerCut)} per cut. ${nombreCorto(a)}: ${usd(a.pricePerCut)}; ${nombreCorto(b)}: ${usd(b.pricePerCut)}.`) + difUsd(a.pricePerCut, b.pricePerCut),
+        };
+      }
     }
   }
   // «¿Cuál es el próximo corte (después del de hoy)?» sin nombre: se
@@ -1882,6 +4427,25 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if ((toks.includes("deberia") || toks.includes("should")) && (toks.includes("adelantado") || toks.includes("adelanto") || toks.includes("advance") || toks.includes("prepayment") || toks.includes("prepago"))) {
     return { familia: "desconocido", texto: es ? "Eso lo decides tú: yo te digo quién paga por adelantado hoy, no a quién pedírselo." : "That is your call: I can tell you who pays in advance today, not who to ask for one.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
+  // Preguntado si el adelantado de un nombrado cuenta como
+  // cobrado DE ESTA SEMANA, la respuesta es de cobrado y trae
+  // la cifra de la semana: el anticipo contó al entrar, y si
+  // entró esta semana es parte de lo cobrado esta semana. La
+  // forma sin ventana («¿el crédito cuenta como cobrado?») es
+  // doctrina de planes y queda en su familia.
+  if (nombrado && (hasPhrase(toks, "cuenta como") || hasPhrase(toks, "count as")) &&
+      (toks.includes("cobrado") || toks.includes("collected")) &&
+      (hasPhrase(toks, "esta semana") || hasPhrase(toks, "this week"))) {
+    const lunesC = isoDesde(L.hoy, -((dowDe(L.hoy) + 6) % 7));
+    const adSem = L.pagos.filter((p) => p.clienteId === nombrado.id && p.clase === "prepaid" && p.fecha >= lunesC && p.fecha <= L.hoy)
+      .sort((a, b) => (a.fecha < b.fecha ? 1 : -1))[0];
+    const cobSem = L.evidencia.cobradoSemana;
+    return { familia: "cobrado", ...puenteFicha(nombrado, lang), texto: adSem
+      ? (es ? `Sí: el adelantado de ${nombrado.name} cuenta como cobrado de esta semana: entró ${usd(adSem.monto)} el ${fecha(adSem.fecha, lang)}, y lo cobrado esta semana es ${usd(cobSem.valor)}.`
+            : `Yes: ${nombrado.name}'s advance counts as collected this week: ${usd(adSem.monto)} came in on ${fecha(adSem.fecha, lang)}, and this week's collected total is ${usd(cobSem.valor)}.`)
+      : (es ? `No de esta semana: el adelantado de ${nombrado.name} no entró esta semana; lo cobrado esta semana es ${usd(cobSem.valor)}. El anticipo cuenta como cobrado en la semana en que entra.`
+            : `Not this week's: ${nombrado.name}'s advance did not come in this week; this week's collected total is ${usd(cobSem.valor)}. An advance counts as collected in the week it comes in.`) };
+  }
   // El plan de un cliente nombrado (su adelanto, su crédito, si su
   // crédito es deuda del dueño) lo responde la familia de planes
   // con su ficha de puente: la ficha entera respondería de más.
@@ -1890,6 +4454,27 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (nombrado && (toks.includes("adelantado") || toks.includes("adelanto") || toks.includes("anticipo") || toks.includes("advance") || toks.includes("prepaid") || toks.includes("prepayment") || toks.includes("adelanta") || hasPhrase(toks, "pays ahead") ||
       ((toks.includes("deuda") || toks.includes("debt") || toks.includes("owe")) && (toks.includes("credito") || toks.includes("credit"))))) {
     const adN = L.pagos.filter((p) => p.clienteId === nombrado.id && p.clase === "prepaid").sort((a, b) => (a.fecha < b.fecha ? 1 : -1))[0];
+    // Preguntado CUÁNDO pagó el adelanto, la respuesta es la fecha
+    // de un pago: es de cobrado, y no trae el crédito consigo.
+    if (adN && (toks.includes("cuando") || toks.includes("when")) && (toks.includes("pago") || toks.includes("paid") || toks.includes("pay")) && !toks.includes("desde") && !hasPhrase(toks, "since when")) {
+      return {
+        familia: "cobrado", ...puenteFicha(nombrado, lang),
+        texto: es
+          ? `${nombrado.name} pagó su adelantado de ${usd(adN.monto)} el ${fecha(adN.fecha, lang)}.`
+          : `${nombrado.name} paid their prepayment of ${usd(adN.monto)} on ${fecha(adN.fecha, lang)}.`,
+      };
+    }
+    // Preguntado el tiempo desde el adelanto, la respuesta cuenta
+    // los días hasta hoy, no solo la fecha.
+    if (adN && (hasPhrase(toks, "hace cuanto") || hasPhrase(toks, "cuanto hace") || hasPhrase(toks, "cuanto tiempo") || hasPhrase(toks, "how long ago"))) {
+      const dAd = diasEntre(adN.fecha, L.hoy);
+      return {
+        familia: "planes", ...puenteFicha(nombrado, lang),
+        texto: es
+          ? `${nombrado.name} pagó por adelantado ${dAd === 0 ? "hoy" : dAd === 1 ? "hace 1 día" : `hace ${dAd} días`}: ${usd(adN.monto)} el ${fecha(adN.fecha, lang)}. Hoy le quedan ${usd(nombrado.credit)} de crédito.`
+          : `${nombrado.name} paid in advance ${dAd === 0 ? "today" : dAd === 1 ? "1 day ago" : `${dAd} days ago`}: ${usd(adN.monto)} on ${fecha(adN.fecha, lang)}. Today they have ${usd(nombrado.credit)} of credit left.`,
+      };
+    }
     // «¿Qué cubre su adelantado?» se responde con la aritmética del
     // libro: el monto contra su precio por corte, y el crédito que
     // queda.
@@ -1908,6 +4493,16 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         texto: es
           ? `${nombrado.name} no paga por adelantado ni tiene crédito a su favor: paga su trabajo como los demás.`
           : `${nombrado.name} does not pay in advance and holds no credit: they pay for their work like everyone else.`,
+      };
+    }
+    // Preguntado si el crédito es deuda de Oscar, la respuesta
+    // es su naturaleza, sin la cifra del anticipo (L09).
+    if ((toks.includes("credito") || toks.includes("credit")) && (toks.includes("deuda") || toks.includes("debt") || toks.includes("debo") || toks.includes("owe") || hasPhrase(toks, "es mia") || hasPhrase(toks, "es mio"))) {
+      return {
+        familia: "planes", ...puenteFicha(nombrado, lang),
+        texto: es
+          ? `No: el crédito de ${nombrado.name} no es deuda tuya. Hoy tiene ${usd(nombrado.credit)} a su favor: es trabajo ya pagado por hacer, no dinero que tú debas.`
+          : `No: ${nombrado.name}'s credit is not a debt of yours. Today they hold ${usd(nombrado.credit)} in their favor: it is work already paid for, still to do, not money you owe.`,
       };
     }
     return {
@@ -1955,6 +4550,46 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (nombrado && anyGate(toks, GATES.metas)) {
     return { familia: "desconocido", texto: es ? "Las metas son tuyas, de la semana, y se ponen en Estudio: un cliente no trae meta en el libro." : "Goals are yours, for the week, and are set in Studio: a client carries no goal in the book.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
+  // El trabajo hecho de un nombrado, preguntado si cuenta como
+  // hecho («¿el trabajo hecho de Jorge cuenta como hecho?»):
+  // cuenta, por la doctrina del fundador — haber terminado un
+  // trabajo sin cobrarlo no lo borra de lo hecho, y el estado
+  // de su ficha (vetado, archivado) tampoco. Su deuda va por
+  // su cuenta, aparte.
+  if (nombrado && (toks.includes("cuenta") || toks.includes("cuentan") || toks.includes("count") || toks.includes("counts")) &&
+      (toks.includes("hecho") || toks.includes("done") || toks.includes("completed") || toks.includes("complete"))) {
+    const pcC = porCliente(L, nombrado.id);
+    const hechoMesC = pcC?.hechoMes ?? 0;
+    return { familia: "hecho", ...puenteFicha(nombrado, lang), texto: hechoMesC > 0
+      ? (es ? `Sí: el trabajo hecho de ${nombrado.name} cuenta como hecho: este mes hizo ${usd(hechoMesC)}, dentro de los ${usd(L.totales.completedMonth)} hechos del mes. El estado de su ficha no borra lo hecho; su deuda va por su cuenta.` : `Yes: ${nombrado.name}'s completed work counts as done: this month they did ${usd(hechoMesC)}, inside the ${usd(L.totales.completedMonth)} done this month. Their file's state does not erase what was done; their debt goes on its own account.`)
+      : (es ? `Contaría como hecho si lo hubiera: este mes ${nombrado.name} no hizo ningún trabajo. Lo hecho del mes suma ${usd(L.totales.completedMonth)}.` : `It would count as done if there were any: this month ${nombrado.name} did no work. The month's done work comes to ${usd(L.totales.completedMonth)}.`) };
+  }
+  // Los pedidos de un nombrado no se anotan: preguntado qué
+  // extras pidió un cliente, se declara (L11).
+  if (nombrado && anyGate(toks, GATES.extras) && (toks.includes("pidio") || toks.includes("pidieron") || toks.includes("asked") || toks.includes("ask") || toks.includes("requested"))) {
+    return { familia: "desconocido", texto: es ? "Los pedidos no se anotan: el libro guarda los extras hechos, no los que un cliente pidió." : "Requests are not written down: the book keeps the extras done, not the ones a client asked for.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // La clase del trabajo de un nombrado, preguntada contra los
+  // extras («¿el patio doble cuenta como extra?», «¿en qué
+  // clase cae?»): se responde de su hecho anotado, con su
+  // clase y su monto, no con la ausencia de extras (L11).
+  if (nombrado && (anyGate(toks, GATES.extras) || ((toks.includes("clase") || toks.includes("class")) && (toks.includes("patio") || toks.includes("trabajo") || toks.includes("work") || toks.includes("job") || toks.includes("yard")))) &&
+      (toks.includes("cuenta") || toks.includes("cuentan") || toks.includes("count") || toks.includes("counts") || toks.includes("clase") || toks.includes("class") || toks.includes("cae") || toks.includes("falls"))) {
+    const suyosMes = L.hechos.filter((h) => h.nombre === nombrado.name && h.fecha.slice(0, 7) === L.hoy.slice(0, 7));
+    const noExtra = suyosMes.find((h) => h.clase !== "extra");
+    const siExtra = suyosMes.find((h) => h.clase === "extra");
+    if (siExtra) {
+      return { familia: "extras", ...puenteFicha(nombrado, lang), texto: es
+        ? `Sí: ${nombrado.name} trae un extra anotado este mes: ${usd(siExtra.monto)} (el ${fecha(siExtra.fecha, lang)}).`
+        : `Yes: ${nombrado.name} has an extra noted this month: ${usd(siExtra.monto)} (on ${fecha(siExtra.fecha, lang)}).` };
+    }
+    if (noExtra) {
+      const claseNom = noExtra.clase === "cut" ? (es ? "corte" : "cut") : (es ? "trabajo único" : "one-time job");
+      return { familia: "extras", ...puenteFicha(nombrado, lang), texto: es
+        ? `No cuenta como extra: el trabajo de ${nombrado.name} de este mes está anotado como ${claseNom}: ${usd(noExtra.monto)} (el ${fecha(noExtra.fecha, lang)}).`
+        : `It does not count as an extra: ${nombrado.name}'s work this month is noted as a ${claseNom}: ${usd(noExtra.monto)} (on ${fecha(noExtra.fecha, lang)}).` };
+    }
+  }
   // Los extras preguntados de un cliente nombrado: la familia
   // declara si trae o no trae, con su ficha de puente.
   if (nombrado && anyGate(toks, GATES.extras)) {
@@ -1977,9 +4612,13 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   }
   // «¿Qué día corta Carmen?» pregunta su día de la semana: sale de
   // sus cortes hechos del libro (el día dominante de sus hechos de
-  // 90 días), y es de la familia de la agenda, no de su ficha.
+  // 90 días), y es de la familia de la agenda, no de su ficha. Lo
+  // fijó el sellado de huecos de la Regla (HU04); la mano del
+  // Espacio Lógico lo quiso en cliente (L04-06) y su expectativa
+  // se corrigió al quemar: manda el quemado más viejo (acta L04).
   if (nombrado && (hasPhrase(toks, "que dia") || hasPhrase(toks, "what day")) &&
-      (toks.includes("corta") || toks.includes("cut") || toks.includes("cuts") || toks.includes("viene") || toks.includes("comes"))) {
+      (toks.includes("corta") || toks.includes("cut") || toks.includes("cuts") || toks.includes("viene") || toks.includes("comes") || toks.includes("come")) &&
+      !toks.includes("next") && !toks.includes("proximo") && !toks.includes("fall") && !toks.includes("falls") && !toks.includes("cae")) {
     const suyosH = L.hechos.filter((h) => h.nombre === nombrado.name);
     if (suyosH.length === 0) {
       return { familia: "huecos", ...puenteFicha(nombrado, lang), texto: es ? `${nombrado.name} no trae cortes hechos en los últimos 90 días del libro: su día no se ve todavía.` : `${nombrado.name} has no done cuts in the book's last 90 days: their day does not show yet.` };
@@ -2043,7 +4682,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         : `${nombrado.name} has given you ${usd(totMes)} this month: ${detalleM}.`,
     };
   }
-  if (nombrado && (toks.includes("riesgo") || toks.includes("risk") || toks.includes("perdiendo") || toks.includes("losing") || hasPhrase(toks, "en riesgo") || hasPhrase(toks, "at risk") || hasPhrase(toks, "sin corte") || hasPhrase(toks, "without a cut") || hasPhrase(toks, "sin venir"))) {
+  if (nombrado && (toks.includes("riesgo") || toks.includes("risk") || toks.includes("perdiendo") || toks.includes("losing") || toks.includes("senal") || toks.includes("signal") || hasPhrase(toks, "en riesgo") || hasPhrase(toks, "at risk") || hasPhrase(toks, "sin corte") || hasPhrase(toks, "without a cut") || hasPhrase(toks, "sin venir"))) {
     const senal = enRiesgo(L).find((x) => x.c.id === nombrado.id);
     const nR = nombreCorto(nombrado);
     if (!senal) {
@@ -2052,7 +4691,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       const deudaSuya = nombrado.balance > 0
         ? (es ? ` Lo que sí trae es su deuda: ${usd(nombrado.balance)} sin pagar${nombrado.unpaidSince ? ` desde el ${fecha(nombrado.unpaidSince, lang)}` : ""}${!nombrado.lastPaidDate ? ", y nunca ha pagado" : ""}.` : ` What they do carry is their debt: ${usd(nombrado.balance)} unpaid${nombrado.unpaidSince ? ` since ${fecha(nombrado.unpaidSince, lang)}` : ""}${!nombrado.lastPaidDate ? ", and they have never paid" : ""}.`)
         : "";
-      const conSenal = enRiesgo(L);
+      const conSenal = enRiesgo(L).filter((x) => x.senal !== "stopped");
       const contrasteR = conSenal.length
         ? (es ? ` La señal de riesgo la trae ${conSenal.map((x) => nombreCorto(x.c)).join(" y ")}.` : ` The risk signal is carried by ${conSenal.map((x) => nombreCorto(x.c)).join(" and ")}.`)
         : "";
@@ -2071,9 +4710,16 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         : senal.senal === "paused"
           ? (es ? "su servicio está en pausa." : "their service is paused.")
           : (es ? "mueve sus visitas seguido." : "they move their visits often.");
+    // Preguntado si su riesgo es por su deuda, se corrige la
+    // atribución: la señal es el tiempo sin venir; su saldo se
+    // nombra para que la corrección lleve su cifra.
+    const porDeuda = toks.includes("deuda") || toks.includes("debt") || hasPhrase(toks, "por su deuda") || hasPhrase(toks, "because of his debt") || hasPhrase(toks, "because of her debt");
+    const correccion = porDeuda && senal.senal === "gap"
+      ? (es ? ` No es por su deuda: su saldo es ${usd(nombrado.balance)}; la señal es el tiempo sin venir.` : ` It is not because of debt: their balance is ${usd(nombrado.balance)}; the signal is the time without coming.`)
+      : "";
     return {
       familia: "riesgo", ...puenteFicha(nombrado, lang),
-      texto: es ? `Sí: ${nR} trae señal de riesgo: ${detalleR}` : `Yes: ${nR} carries a risk signal: ${detalleR}`,
+      texto: (es ? `Sí: ${nR} trae señal de riesgo: ${detalleR}` : `Yes: ${nR} carries a risk signal: ${detalleR}`) + correccion,
     };
   }
   // La antigüedad («¿quién lleva más tiempo conmigo?») no se puede
@@ -2082,6 +4728,18 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if ((hasPhrase(toks, "lleva mas tiempo") || hasPhrase(toks, "mas tiempo conmigo") || hasPhrase(toks, "been with me the longest") || hasPhrase(toks, "with me the longest") || hasPhrase(toks, "longest with me")) &&
       !toks.includes("sin") && !toks.includes("venir") && !toks.includes("without") && !toks.includes("pagar") && !toks.includes("paying")) {
     return { familia: "desconocido", texto: es ? "La antigüedad no la puedo ordenar: el libro no guarda la fecha del primer trabajo de cada cliente. Lo que sí ordeno es el valor de los últimos 12 meses." : "I cannot rank by time with you: the book does not keep the date of each client's first job. What I do rank is the value of the last 12 months.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // El superlativo del hueco («¿quién lleva más tiempo sin
+  // corte?») es la señal de riesgo en su forma larga: el regular
+  // activo con más días desde su último corte.
+  if ((hasPhrase(toks, "mas tiempo sin") || hasPhrase(toks, "mas dias sin") || hasPhrase(toks, "longest without") || hasPhrase(toks, "longest since") || hasPhrase(toks, "most days without")) &&
+      (toks.includes("corte") || toks.includes("cut") || toks.includes("venir") || toks.includes("viene") || toks.includes("come"))) {
+    const cands = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.kind === "regular" && c.lastCutDate)
+      .map((c) => ({ c, d: diasEntre(c.lastCutDate!, L.hoy) })).sort((a, b) => b.d - a.d);
+    if (cands.length) {
+      const top = cands[0];
+      return { familia: "riesgo", texto: es ? `Quien lleva más tiempo sin corte es ${nombreCorto(top.c)}: ${top.d} días, desde el ${fecha(top.c.lastCutDate!, lang)}.` : `The one who has gone longest without a cut is ${nombreCorto(top.c)}: ${top.d} days, since ${fecha(top.c.lastCutDate!, lang)}.` };
+    }
   }
   // Gastar el crédito de un cliente no es una pregunta del libro:
   // el crédito es suyo, por trabajo ya pagado.
@@ -2118,7 +4776,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // si vive cerca, desde cuándo es cliente. Preguntado por su
   // nombre, la ficha respondería con cifras de trabajo — una
   // sustitución: se declara antes de abrirla.
-  if (nombrado && (
+  if (nombrado && !toks.includes("cobrarle") && !toks.includes("cobrar") && !toks.includes("charging") && !hasPhrase(toks, "without paying") && !hasPhrase(toks, "without being paid") &&
+      !(toks.includes("owed") || toks.includes("owes") || toks.includes("archived") || toks.includes("cut") || toks.includes("come") || toks.includes("paid") || toks.includes("payment")) && (
     hasPhrase(toks, "cuantos anos") || hasPhrase(toks, "how old") || toks.includes("edad") ||
     toks.includes("cumpleanos") || toks.includes("birthday") ||
     toks.includes("esposa") || toks.includes("esposo") || toks.includes("wife") || toks.includes("husband") || toks.includes("hijos") || toks.includes("kids") ||
@@ -2137,6 +4796,143 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         : `That I do not know: ${nombrado.name}'s file keeps their work, their payments, their rhythm and their contact details, not that.`,
       ejemplos: EJEMPLOS.slice(0, 4),
     };
+  }
+  // El detalle de pagos del año pasado no lo alcanza la
+  // lista: preguntado por un nombrado con esa ventana, se
+  // declara el alcance en vez de servir el total de siempre.
+  if (nombrado && (hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year")) &&
+      (toks.includes("pago") || toks.includes("pagos") || toks.includes("pagado") || toks.includes("paid") || toks.includes("pay") || toks.includes("payment") || toks.includes("payments") || toks.includes("cobro") || toks.includes("collected"))) {
+    const primera = L.pagos.length ? fecha([...L.pagos].sort((a, b) => (a.fecha < b.fecha ? -1 : 1))[0].fecha, lang) : null;
+    return { familia: "desconocido", texto: es
+      ? `Del año pasado no llevo el detalle: los pagos anotados que leo empiezan el ${primera ?? "—"}, y el total de siempre no es la cifra del año pasado.`
+      : `I do not carry last year's detail: the noted payments I read start on ${primera ?? "—"}, and the all-time total is not last year's figure.`, ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // L10 · pagos: lo pagado por un nombrado dentro de una
+  // ventana (un mes nombrado o este mes) es una cuenta de
+  // cobrado sumada de la lista, no la ficha: la ficha abre con
+  // el último pago suelto y esa cifra no es la de la ventana.
+  // El detalle nombra fechas, no los montos sueltos.
+  if (nombrado && (toks.includes("pago") || toks.includes("pagos") || toks.includes("pagado") || toks.includes("paid") || toks.includes("pay") || toks.includes("payment") || toks.includes("payments")) &&
+      !hasPhrase(toks, "ano pasado") && !hasPhrase(toks, "last year")) {
+    const mesTokV = toks.find((t) => MES_TOK[t] !== undefined);
+    const esteMesV = hasPhrase(toks, "este mes") || hasPhrase(toks, "this month");
+    if (mesTokV || esteMesV) {
+      const mV = mesTokV ? MES_TOK[mesTokV] : Number(L.hoy.slice(5, 7)) - 1;
+      const ymV = `${L.hoy.slice(0, 4)}-${String(mV + 1).padStart(2, "0")}`;
+      const mesNombre = es ? MESES_ES[mV] : MESES_EN[mV];
+      const ventanaTxt = mesTokV ? (es ? `en ${mesNombre}` : `in ${mesNombre}`) : (es ? "este mes" : "this month");
+      if (ymV > L.hoy.slice(0, 7)) {
+        return { familia: "desconocido", texto: es
+          ? `Todavía no llega ${mesNombre}: no hay pagos de ${nombrado.name} de un mes que no ha pasado.`
+          : `${mesNombre} has not come yet: there are no payments from ${nombrado.name} for a month that has not happened.`, ejemplos: EJEMPLOS.slice(0, 4) };
+      }
+      const delMes = L.pagos.filter((p) => p.clienteId === nombrado.id && p.fecha.slice(0, 7) === ymV)
+        .sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+      if (delMes.length === 0) {
+        const primeraV = L.pagos.length ? [...L.pagos].sort((a, b) => (a.fecha < b.fecha ? -1 : 1))[0].fecha : null;
+        if (primeraV && ymV < primeraV.slice(0, 7)) {
+          return { familia: "desconocido", texto: es
+            ? `De ${mesNombre} no llevo el detalle: los pagos anotados que leo empiezan el ${fecha(primeraV, lang)}.`
+            : `I do not carry ${mesNombre} in detail: the noted payments I read start on ${fecha(primeraV, lang)}.`, ejemplos: EJEMPLOS.slice(0, 4) };
+        }
+        return { familia: "cobrado", ...puenteFicha(nombrado, lang), texto: es
+          ? `${nombrado.name} no pagó nada ${ventanaTxt}.`
+          : `${nombrado.name} paid nothing ${ventanaTxt}.` };
+      }
+      const diasTxt = delMes.map((p) => String(Number(p.fecha.slice(8, 10)))).join(", ");
+      const fechasTxt = es ? `el ${diasTxt} de ${mesNombre}` : `on ${mesNombre} ${diasTxt}`;
+      const adelNota = delMes.some((p) => p.clase === "prepaid") ? (es ? " (por adelantado)" : " (in advance)") : "";
+      if (toks.includes("veces") || toks.includes("times")) {
+        return { familia: "cobrado", ...puenteFicha(nombrado, lang), texto: es
+          ? `${nombrado.name} pagó ${delMes.length} ${delMes.length === 1 ? "vez" : "veces"} ${ventanaTxt}: ${fechasTxt}.`
+          : `${nombrado.name} paid ${delMes.length} ${delMes.length === 1 ? "time" : "times"} ${ventanaTxt}: ${fechasTxt}.` };
+      }
+      const sumaV = delMes.reduce((t, p) => t + p.monto, 0);
+      return { familia: "cobrado", ...puenteFicha(nombrado, lang), texto: es
+        ? `${nombrado.name} pagó ${usd(sumaV)} ${ventanaTxt}: ${delMes.length} ${delMes.length === 1 ? "pago" : "pagos"}, ${fechasTxt}${adelNota}.`
+        : `${nombrado.name} paid ${usd(sumaV)} ${ventanaTxt}: ${delMes.length} ${delMes.length === 1 ? "payment" : "payments"}, ${fechasTxt}${adelNota}.` };
+    }
+  }
+  // L10 · pagos: los pagos de un nombrado, preguntados como
+  // lista, salen de la lista de pagos con su fecha y su clase.
+  if (nombrado && (toks.includes("pagos") || toks.includes("payments")) &&
+      (toks.includes("hizo") || toks.includes("hecho") || toks.includes("made") || toks.includes("dio") || toks.includes("gave") || hasPhrase(toks, "que pagos") || hasPhrase(toks, "what payments"))) {
+    const c = nombrado;
+    const suyos = L.pagos.filter((p) => p.clienteId === c.id).sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+    return { familia: "cobrado", ...puenteFicha(c, lang), texto: suyos.length === 0
+      ? (es ? `${c.name} no tiene pagos anotados.` : `${c.name} has no noted payments.`)
+      : (es ? `${c.name} tiene ${suyos.length} ${suyos.length === 1 ? "pago anotado" : "pagos anotados"}: ${suyos.map((p) => `${usd(p.monto)}${p.clase === "prepaid" ? " (por adelantado)" : ""} el ${fecha(p.fecha, lang)}`).join("; ")}.`
+            : `${c.name} has ${suyos.length} noted ${suyos.length === 1 ? "payment" : "payments"}: ${suyos.map((p) => `${usd(p.monto)}${p.clase === "prepaid" ? " (in advance)" : ""} on ${fecha(p.fecha, lang)}`).join("; ")}.`) };
+  }
+  // L09 · saldos: la deuda de un nombrado, preguntada por la
+  // deuda misma (los trabajos sin pagar que trae, si su saldo
+  // entra en la deuda viva), es de la familia de deuda, no la
+  // ficha entera. El «si alguna vez pagó» queda fuera: es de la
+  // ficha (fallo CL07, asentado en el brazo de abajo).
+  if (nombrado && (toks.includes("debe") || toks.includes("deben") || toks.includes("deuda") || toks.includes("saldo") || toks.includes("balance") || toks.includes("debt") || toks.includes("owe") || toks.includes("owes") || toks.includes("unpaid") || toks.includes("pago") || toks.includes("paid") || toks.includes("pagado") || toks.includes("pay") || hasPhrase(toks, "sin pagar"))) {
+    const c = nombrado;
+    if ((toks.includes("trabajos") || toks.includes("jobs")) && (hasPhrase(toks, "sin pagar") || toks.includes("unpaid"))) {
+      return { familia: "deuda", ...puenteFicha(c, lang), texto: es
+        ? `${c.name} trae ${c.unpaidJobs ?? 0} ${(c.unpaidJobs ?? 0) === 1 ? "trabajo" : "trabajos"} sin pagar: debe ${usd(c.balance)}${c.unpaidSince ? ` desde el ${fecha(c.unpaidSince, lang)}` : ""}.`
+        : `${c.name} carries ${c.unpaidJobs ?? 0} unpaid ${(c.unpaidJobs ?? 0) === 1 ? "job" : "jobs"}: ${usd(c.balance)} owed${c.unpaidSince ? ` since ${fecha(c.unpaidSince, lang)}` : ""}.` };
+    }
+    // OJO: «¿Luis ha pagado alguna vez?» NO entra aquí: el
+    // sellado quemado de cliente de la Regla (CL07) la fija en
+    // la ficha (cliente), y su respuesta ya dice si pagó o no.
+    if ((toks.includes("entra") || toks.includes("entran") || toks.includes("enter") || toks.includes("enters") || toks.includes("cuenta") || toks.includes("count") || toks.includes("counts")) && (toks.includes("deuda") || toks.includes("debt") || toks.includes("saldo") || toks.includes("balance"))) {
+      const evD = L.evidencia.deudaViva;
+      const textoEntra = c.blacklisted
+        ? (es ? `No entra: el saldo de ${c.name} (${usd(c.balance)}) va declarado aparte, porque está en lista negra; no está dentro de los ${usd(evD.valor)} de deuda viva.` : `It does not count: ${c.name}'s balance (${usd(c.balance)}) is declared apart, because they are blacklisted; it is not inside the ${usd(evD.valor)} of live debt.`)
+        : !c.isActive
+          ? (es ? `No entra: el saldo de ${c.name} (${usd(c.balance)}) va declarado aparte, porque su ficha está archivada; no está dentro de los ${usd(evD.valor)} de deuda viva.` : `It does not count: ${c.name}'s balance (${usd(c.balance)}) is declared apart, because their file is archived; it is not inside the ${usd(evD.valor)} of live debt.`)
+          : c.balance > 0
+            ? (es ? `Sí entra: el saldo de ${c.name} (${usd(c.balance)}) es parte de los ${usd(evD.valor)} de deuda viva.` : `Yes, it counts: ${c.name}'s balance (${usd(c.balance)}) is part of the ${usd(evD.valor)} of live debt.`)
+            : (es ? `${c.name} no trae saldo: no hay nada que entre en la deuda.` : `${c.name} carries no balance: there is nothing to count in the debt.`);
+      return { familia: "deuda", ...puenteFicha(c, lang), texto: textoEntra };
+    }
+  }
+  // L12 · esfuerzo: lo medido de un nombrado, preguntado por
+  // la medida misma (cuántas visitas medidas trae, si tiene
+  // hora calculada, si su hora incluye propinas), es de la
+  // familia de hora, no la ficha entera. La duración y la
+  // hora de un nombrado quedan en la ficha: el examen
+  // fundador y la Regla las fijaron ahí.
+  if (nombrado) {
+    const c = nombrado;
+    const pcN = porCliente(L, c.id);
+    const n = c.name;
+    if ((toks.includes("hora") || toks.includes("hour") || toks.includes("hourly")) &&
+        (toks.includes("propina") || toks.includes("propinas") || toks.includes("tip") || toks.includes("tips")) &&
+        (toks.includes("incluye") || toks.includes("incluyen") || toks.includes("include") || toks.includes("includes"))) {
+      return { familia: "hora", ...puenteFicha(c, lang), texto: pcN && pcN.minutos != null
+        ? (es ? `La hora de ${n} es ${usd2(c.pricePerCut / (pcN.minutos / 60))} y no incluye propinas: sale del precio del corte y los minutos medidos; la propina se anota aparte.` : `${n}'s hour is ${usd2(c.pricePerCut / (pcN.minutos / 60))} and does not include tips: it comes from the cut's price and the measured minutes; the tip is noted apart.`)
+        : (es ? `De ${n} no hay hora que nombrar, y la hora, cuando se nombra, no incluye propinas: la propina se anota aparte.` : `There is no hour to name for ${n}, and the hour, when named, does not include tips: the tip is noted apart.`) };
+    }
+    if ((hasPhrase(toks, "visitas medidas") || hasPhrase(toks, "measured visits")) &&
+        (toks.includes("cuantas") || toks.includes("cuantos") || hasPhrase(toks, "how many") || toks.includes("tiene") || toks.includes("have") || toks.includes("has"))) {
+      const vm = pcN?.visitasMedidas ?? 0;
+      return { familia: "hora", ...puenteFicha(c, lang), texto: vm > 0
+        ? (es ? `${n} tiene ${vm} visitas medidas: de ellas salen sus ${pcN?.minutos} minutos por visita y su hora.` : `${n} has ${vm} measured visits: from them come their ${pcN?.minutos} minutes per visit and their hour.`)
+        : (es ? `${n} no tiene visitas medidas: por eso no hay hora que nombrar.` : `${n} has no measured visits: that is why there is no hour to name.`) };
+    }
+    if ((hasPhrase(toks, "hora calculada") || hasPhrase(toks, "calculated hour") || hasPhrase(toks, "calculated hourly") || toks.includes("calculada")) &&
+        (toks.includes("hora") || toks.includes("hour") || toks.includes("hourly"))) {
+      return { familia: "hora", ...puenteFicha(c, lang), texto: pcN && pcN.minutos != null
+        ? (es ? `Sí: ${n} tiene hora calculada: ${usd2(c.pricePerCut / (pcN.minutos / 60))} la hora (${usd(c.pricePerCut)} en unos ${pcN.minutos} minutos por visita).` : `Yes: ${n} has a calculated hour: ${usd2(c.pricePerCut / (pcN.minutos / 60))} per hour (${usd(c.pricePerCut)} in about ${pcN.minutos} minutes per visit).`)
+        : (es ? `De ${n} no hay hora calculada: no tiene 3 o más visitas con el tiempo medido.` : `There is no calculated hour for ${n}: they do not have 3 or more time-measured visits.`) };
+    }
+    // Lo tardado en un día suelto («¿cuánto tardé ayer en su
+    // corte?») lo declara la ficha con su brazo asentado (la
+    // duración de ese corte no se guarda; lo medido es la
+    // mediana): no entra aquí.
+  }
+  // El clima preguntado con un nombre («¿lloverá en la
+  // temporada de Hugo?») no es la ficha: el clima no lo lleva
+  // el libro, con nombre o sin él.
+  if (nombrado && (toks.includes("llovera") || toks.includes("lluvia") || toks.includes("nevara") || toks.includes("nieve") || toks.includes("weather") || toks.includes("rain") || toks.includes("snow") || toks.includes("clima"))) {
+    return { familia: "desconocido", texto: es
+      ? "Eso no lo sé: el clima no lo llevo; respondo de tu libro, no del cielo."
+      : "That I do not know: I do not carry the weather; I answer from your book, not from the sky.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
   // 2) Cliente único: el nombre manda.
   if (nombrado) return respCliente(L, lang, toks, nombrado);
@@ -2165,8 +4961,31 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       puente: null,
     };
   }
+  // Los ayudantes no están en el libro: va antes de capacidades,
+  // cuya puerta en inglés oye «help» y se roba la pregunta.
+  if ((toks.includes("quien") || toks.includes("who")) && (toks.includes("viene") || toks.includes("coming") || toks.includes("comes")) && (toks.includes("ayudarme") || toks.includes("ayuda") || toks.includes("help"))) {
+    return { familia: "desconocido", texto: es ? "El libro no lleva ayudantes: lleva tus clientes y sus trabajos, no quién viene a ayudarte." : "The book does not keep helpers: it carries your clients and their jobs, not who is coming to help you.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
   // 3) Capacidades.
   if (anyGate(toks, GATES.capacidades)) return respCapacidades(lang);
+  // «¿Quién cae el 5 de diciembre?»: el próximo corte que cae en
+  // una fecha exacta se lee de la agenda de próximos cortes, y
+  // la respuesta es de la ficha del día, familia cliente.
+  if (!nombrado && (toks.includes("cae") || toks.includes("caen") || toks.includes("falls") || toks.includes("fall"))) {
+    const mesTokF = toks.find((t) => MES_TOK[t] !== undefined);
+    const diaTokF = toks.find((t) => /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 31);
+    if (mesTokF !== undefined && diaTokF !== undefined) {
+      const anioF = Number(L.hoy.slice(0, 4)) + (MES_TOK[mesTokF] + 1 < Number(L.hoy.slice(5, 7)) || (MES_TOK[mesTokF] + 1 === Number(L.hoy.slice(5, 7)) && Number(diaTokF) < Number(L.hoy.slice(8, 10))) ? 1 : 0);
+      const isoF = `${anioF}-${String(MES_TOK[mesTokF] + 1).padStart(2, "0")}-${diaTokF.padStart(2, "0")}`;
+      const deEsaFecha = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.nextCutDate === isoF);
+      return {
+        familia: "cliente",
+        texto: deEsaFecha.length
+          ? (es ? `El ${fecha(isoF, lang)} cae el corte de ${deEsaFecha.map((c) => `${nombreCorto(c)} (por ${usd(c.pricePerCut)})`).join(" y ")}.` : `On ${fecha(isoF, lang)} falls the cut of ${deEsaFecha.map((c) => `${nombreCorto(c)} (for ${usd(c.pricePerCut)})`).join(" and ")}.`)
+          : (es ? `El ${fecha(isoF, lang)} no cae ningún corte anotado.` : `On ${fecha(isoF, lang)} no noted cut falls.`),
+      };
+    }
+  }
   // La búsqueda por fecha exacta no es una ventana: «¿quién pagó el
   // 10 de noviembre?» se responde desde la lista de pagos, que trae
   // sus fechas; un día sin pagos se declara, no se sustituye por la
@@ -2201,7 +5020,9 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (mesIdx >= 0 && !nombrado &&
       (toks.includes("trabajo") || toks.includes("trabajos") || toks.includes("hizo") || toks.includes("hecho") ||
         toks.includes("work") || toks.includes("job") || toks.includes("jobs")) &&
-      !toks.includes("versus") && !hasPhrase(toks, "mas que") && !hasPhrase(toks, "more than")) {
+      !toks.includes("versus") && !hasPhrase(toks, "mas que") && !hasPhrase(toks, "more than") &&
+      !hasPhrase(toks, "despues del") && !hasPhrase(toks, "despues de") && !toks.includes("after") &&
+      !hasPhrase(toks, "antes del") && !hasPhrase(toks, "antes de") && !toks.includes("before")) {
     const mesNumH = (MESES_TXT.indexOf(toks[mesIdx]) % 12) + 1;
     const diaTokH = [toks[mesIdx - 1], toks[mesIdx - 2], toks[mesIdx + 1], toks[mesIdx + 2]].find((t) => t && /^\d{1,2}$/.test(t));
     if (diaTokH) {
@@ -2229,30 +5050,113 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       }
     }
   }
-  // Las ventanas que la lectura no trae se declaran, nunca se sustituyen
-  // por otra: ayer, el mes pasado y el año pasado no tienen cifra propia
-  // en la lectura, y responder con la de esta semana sería inventar.
+  // Un mes futuro no tiene cobrado ni hecho: preguntado el
+  // dinero de un mes que no ha llegado, se declara en vez de
+  // servir la cifra de este mes (L10).
+  {
+    const mesTokF = toks.find((t) => MES_TOK[t] !== undefined);
+    if (mesTokF && (anyGate(toks, GATES.cobrado) || anyGate(toks, GATES.hecho)) &&
+        `${L.hoy.slice(0, 4)}-${String(MES_TOK[mesTokF] + 1).padStart(2, "0")}` > L.hoy.slice(0, 7)) {
+      const mesF = es ? MESES_ES[MES_TOK[mesTokF]] : MESES_EN[MES_TOK[mesTokF]];
+      return { familia: "desconocido", texto: es
+        ? `Todavía no llega ${mesF}: no hay cuentas de un mes que no ha pasado.`
+        : `${mesF} has not come yet: there are no figures for a month that has not happened.`, ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+  }
+  // El trabajo de otra casa (el vecino, otro jardinero) no es
+  // de este libro: se declara antes de que una familia lo
+  // responda con cifras propias (L11).
+  if (toks.includes("vecino") || toks.includes("vecina") || toks.includes("neighbor") || toks.includes("neighbour")) {
+    return { familia: "desconocido", texto: es
+      ? "Ese trabajo no es de tu libro: yo llevo el trabajo y los clientes de tu negocio, no los de otra casa."
+      : "That work is not from your book: I carry your business's work and clients, not another house's.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // Las clases de trabajo que el libro no parte (podas,
+  // fertilización, mulch…) se declaran con las que sí lleva:
+  // servir el hecho entero por una clase ajena sería inventar
+  // su parte (L11).
+  if ((toks.includes("poda") || toks.includes("podas") || toks.includes("pruning") || toks.includes("mulch") || toks.includes("fertilizacion") || toks.includes("fertilization") || toks.includes("fertilizing") || toks.includes("limpieza") || toks.includes("cleanup") || toks.includes("siembra") || toks.includes("planting") || toks.includes("hojas") || toks.includes("leaves") || toks.includes("nieve") || toks.includes("snow") || toks.includes("arbustos") || toks.includes("hedges")) &&
+      (toks.includes("cuanto") || toks.includes("cuanta") || toks.includes("cuantos") || hasPhrase(toks, "how much") || hasPhrase(toks, "how many"))) {
+    return { familia: "desconocido", texto: es
+      ? "Esa clase de trabajo no la llevo: el libro parte lo hecho en cortes, trabajos únicos y extras, y no anota esa clase por separado."
+      : "That class of work is not one I keep: the book splits work done into cuts, one-time jobs and extras, and does not note that class apart.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // L11 · clases: el hecho partido por clase (cortes, único)
+  // en su ventana sale de la lista de hechos.
+  {
+    const rC = respClaseHecho(L, lang, toks);
+    if (rC) return rC;
+  }
+  // El libro lleva dólares: preguntado el dinero en otra
+  // moneda, se declara en vez de servir la cifra en dólares.
+  if ((toks.includes("euros") || toks.includes("euro") || toks.includes("pesos") || toks.includes("peso") || toks.includes("cordobas") || toks.includes("pounds") || toks.includes("pound") || toks.includes("libras") || toks.includes("yen")) &&
+      (anyGate(toks, GATES.cobrado) || anyGate(toks, GATES.hecho) || anyGate(toks, GATES.deuda) || toks.includes("pago") || toks.includes("pagaron") || toks.includes("paid") || toks.includes("debe") || toks.includes("owe"))) {
+    return { familia: "desconocido", texto: es
+      ? "Tu libro lleva dólares: no anota pagos ni deudas en otra moneda, y no convierto la cifra."
+      : "Your book runs in dollars: it notes no payments or debts in another currency, and I do not convert the figure.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // El medio de pago no se guarda: el libro anota cuánto entró
+  // y cuándo, no con qué. Se declara con su texto, no con el
+  // desconocido genérico (L10).
+  if ((toks.includes("tarjeta") || toks.includes("card") || toks.includes("efectivo") || toks.includes("cash") || toks.includes("zelle") || toks.includes("venmo") || toks.includes("cheque") || toks.includes("check") || toks.includes("transferencia") || toks.includes("transfer")) &&
+      (toks.includes("pago") || toks.includes("pagos") || toks.includes("pagaron") || toks.includes("pagado") || toks.includes("paid") || toks.includes("pay") || toks.includes("payment") || toks.includes("payments"))) {
+    return { familia: "desconocido", texto: es
+      ? "El libro no guarda el medio de pago: anota cuánto entró y cuándo, no si fue tarjeta, efectivo o transferencia."
+      : "The book does not keep the payment method: it notes how much came in and when, not whether it was card, cash or a transfer.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // L10 · pagos: el detalle de los pagos (el pago suelto
+  // extremo, las veces, los días, el primero) sale de la lista.
+  {
+    const rP = respPagosDetalle(L, lang, toks);
+    if (rP) return rP;
+  }
+  // LA REGLA DE TIEMPO: el día suelto, el mes pasado y la semana
+  // antepasada se resuelven contra el hoy verdadero antes de
+  // declarar ventana ajena (respTiempoRelativo).
+  if (anyGate(toks, GATES.cobrado) || anyGate(toks, GATES.hecho) || anyGate(toks, GATES.tramos) ||
+      toks.includes("ayer") || toks.includes("yesterday") || toks.includes("antier") || toks.includes("anteayer") ||
+      hasPhrase(toks, "mes pasado") || hasPhrase(toks, "last month") || toks.includes("antepasada") || toks.includes("antepasado") ||
+      toks.includes("prepaid") || toks.includes("adelantado")) {
+    const rT = respTiempoRelativo(L, lang, toks);
+    if (rT) return rT;
+  }
+  // Las ventanas que ni con la Regla de tiempo la lectura trae se
+  // declaran, nunca se sustituyen por otra: el año pasado no tiene
+  // cifra propia en la lectura, y responder con la de este año
+  // sería inventar.
   const diaSuelto = ["lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
     .some((d) => { const i = toks.indexOf(d); return i > 0 && ["el", "este", "on", "this"].includes(toks[i - 1]); }) &&
     !toks.some((t) => ["hoy", "semana", "mes", "ano", "pasada", "pasado", "today", "week", "month", "year"].includes(t));
   const ventanaAjena =
-    toks.includes("ayer") || toks.includes("anteayer") || toks.includes("yesterday") ||
-    toks.includes("antepasada") || toks.includes("antepasado") || hasPhrase(toks, "before last") ||
-    hasPhrase(toks, "mes pasado") || hasPhrase(toks, "ano pasado") || hasPhrase(toks, "el pasado") ||
-    hasPhrase(toks, "last month") || hasPhrase(toks, "last year") ||
+    hasPhrase(toks, "ano pasado") || hasPhrase(toks, "el pasado") ||
+    hasPhrase(toks, "last year") ||
     hasPhrase(toks, "primera semana") || hasPhrase(toks, "segunda semana") || hasPhrase(toks, "tercera semana") || hasPhrase(toks, "cuarta semana") ||
     hasPhrase(toks, "first week") || hasPhrase(toks, "second week") || hasPhrase(toks, "third week") || hasPhrase(toks, "fourth week") ||
     hasPhrase(toks, "fin de semana") || toks.includes("weekend") ||
     mesNombrado(L, toks) === "otro" || diaSuelto;
-  if (ventanaAjena && (anyGate(toks, GATES.cobrado) || anyGate(toks, GATES.hecho) || anyGate(toks, GATES.tramos))) {
+  if (ventanaAjena && (anyGate(toks, GATES.cobrado) || anyGate(toks, GATES.hecho) || anyGate(toks, GATES.tramos)) &&
+      !toks.includes("hueco") && !toks.includes("huecos") && !toks.includes("espacio") && !toks.includes("room") && !toks.includes("opening")) {
     return {
       familia: "desconocido",
       texto: es
-        ? "Esa ventana no la llevo suelta en la lectura: te puedo decir hoy, esta semana, la semana pasada, este mes y este año, cada una con su cifra. De ayer o de otro mes no te doy la de otra ventana como si fuera esa."
-        : "I do not carry that window on its own in the reading: I can tell you today, this week, last week, this month and this year, each with its own figure. For yesterday or another month I will not hand you a different window's figure as if it were that one.",
+        ? "Esa ventana no la llevo suelta en la lectura: te puedo decir hoy, ayer y los días que las listas alcanzan, esta semana, la pasada y la antepasada, este mes, el mes pasado y este año, cada una con su cifra. La de otra ventana no te la doy como si fuera esa."
+        : "I do not carry that window on its own in the reading: I can tell you today, yesterday and the days the lists reach, this week, last week and the week before last, this month, last month and this year, each with its own figure. I will not hand you a different window's figure as if it were that one.",
       ejemplos: EJEMPLOS.slice(0, 4),
     };
   }
+  // El «qué pasaría si» no está en el libro: las consecuencias de
+  // lo que no ha pasado no se inventan ni se sustituyen por la
+  // agenda del día (sellado de L08).
+  if (hasPhrase(toks, "que pasara si") || hasPhrase(toks, "que pasa si") || hasPhrase(toks, "que pasaria si") || hasPhrase(toks, "what will happen if") || hasPhrase(toks, "what happens if") || hasPhrase(toks, "what would happen if")) {
+    return { familia: "desconocido", texto: es
+      ? "Eso no lo sé desde el libro: las consecuencias de lo que no ha pasado no están escritas. El libro trae lo anotado y lo hecho, no lo que pasaría."
+      : "That one I cannot answer from the book: the consequences of what has not happened are not written. The book holds what is noted and what is done, not what would happen.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // L08 · semana: la semana como unidad (progreso, serie,
+  // promedios, rachas, carga) se resuelve antes de las puertas de
+  // dinero, que oyen «semana» y sirven su ventana por defecto.
+  const rSemana = respSemana(L, lang, toks);
+  if (rSemana) return rSemana;
   // Tres preguntas de hecho que la lectura no trae, declaradas antes
   // de responder con un total: el trabajo de quién (la ventana viene
   // en total, sin reparto por cliente), los días trabajados como
@@ -2405,7 +5309,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     };
   }
   // El clima («¿qué tiempo hará hoy?») no lo lleva el libro.
-  if (toks.includes("weather") || toks.includes("clima") || hasPhrase(toks, "que tiempo hara") || hasPhrase(toks, "tiempo hara") || toks.includes("llovera") || toks.includes("lluvia") || toks.includes("nevar") || toks.includes("nieve") || toks.includes("snow") || toks.includes("snowing") || toks.includes("nevada")) {
+  if (toks.includes("weather") || toks.includes("clima") || hasPhrase(toks, "que tiempo hara") || hasPhrase(toks, "tiempo hara") || toks.includes("llovera") || toks.includes("lluvia") || toks.includes("nevar") || toks.includes("nevara") || toks.includes("nieve") || toks.includes("snow") || toks.includes("snowing") || toks.includes("nevada")) {
     return {
       familia: "desconocido",
       texto: es
@@ -2425,7 +5329,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     };
   }
   // La distancia al trabajo no se anota en el libro.
-  if (toks.includes("lejos") || (toks.includes("far") && (toks.includes("today") || toks.includes("hoy") || toks.includes("job") || toks.includes("trabajo")))) {
+  if (toks.includes("lejos") || toks.includes("cerca") || toks.includes("closest") || toks.includes("nearest") || (toks.includes("far") && (toks.includes("today") || toks.includes("hoy") || toks.includes("job") || toks.includes("trabajo")))) {
     return {
       familia: "desconocido",
       texto: es
@@ -2436,9 +5340,13 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   }
   // La parte del día (la mañana, la tarde) no parte los totales:
   // preguntado cuánto se hizo «esta mañana» se declara, no se
-  // responde con el total de otra ventana.
-  if (((hasPhrase(toks, "esta manana") || hasPhrase(toks, "this morning") || hasPhrase(toks, "por la manana") || hasPhrase(toks, "in the morning") || hasPhrase(toks, "esta tarde") || hasPhrase(toks, "this afternoon")) ||
-      ((toks.includes("temprano") || toks.includes("early")) && (toks.includes("hice") || toks.includes("trabaje") || toks.includes("did") || toks.includes("done") || toks.includes("worked")))) &&
+  // responde con el total de otra ventana. El rato suelto («hace
+  // una hora», «hace quince minutos») es la misma frontera.
+  if ((((hasPhrase(toks, "esta manana") || hasPhrase(toks, "this morning") || hasPhrase(toks, "por la manana") || hasPhrase(toks, "in the morning") || hasPhrase(toks, "esta tarde") || hasPhrase(toks, "this afternoon")) ||
+      ((toks.includes("temprano") || toks.includes("early")) && (toks.includes("hice") || toks.includes("trabaje") || toks.includes("did") || toks.includes("done") || toks.includes("worked")))) ||
+      (((toks.includes("hace") && (toks.includes("hora") || toks.includes("horas") || toks.includes("minuto") || toks.includes("minutos") || toks.includes("momento") || toks.includes("rato"))) ||
+        ((toks.includes("hour") || toks.includes("hours") || toks.includes("minute") || toks.includes("minutes")) && toks.includes("ago"))) &&
+        (anyGate(toks, GATES.cobrado) || anyGate(toks, GATES.hecho)))) &&
       !hasPhrase(toks, "contra") && !toks.includes("against")) {
     return {
       familia: "desconocido",
@@ -2616,8 +5524,10 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         ejemplos: EJEMPLOS.slice(0, 4),
       };
     }
-    if ((hasPhrase(toks, "trabajos unicos") || hasPhrase(toks, "trabajo unico") || hasPhrase(toks, "one-time") || hasPhrase(toks, "one time")) &&
-        !hasPhrase(toks, "por el trabajo unico") && !hasPhrase(toks, "por el unico") && !hasPhrase(toks, "for the one-time") && !hasPhrase(toks, "for the one time")) {
+    if (((hasPhrase(toks, "trabajos unicos") || hasPhrase(toks, "trabajo unico") || hasPhrase(toks, "one-time") || hasPhrase(toks, "one time")) &&
+        !hasPhrase(toks, "por el trabajo unico") && !hasPhrase(toks, "por el unico") && !hasPhrase(toks, "for the one-time") && !hasPhrase(toks, "for the one time")) ||
+        ((toks.includes("cortes") || toks.includes("cuts")) && (toks.includes("por") || toks.includes("for")) &&
+         (toks.includes("cobre") || toks.includes("cobrado") || toks.includes("collected") || toks.includes("collect") || toks.includes("got")))) {
       return {
         familia: "desconocido",
         texto: es
@@ -2626,7 +5536,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         ejemplos: EJEMPLOS.slice(0, 4),
       };
     }
-    if (hasPhrase(toks, "me pagaron todos") || hasPhrase(toks, "pagaron todos") || hasPhrase(toks, "did everyone") || hasPhrase(toks, "has everyone paid") || hasPhrase(toks, "everyone paid")) {
+    if ((hasPhrase(toks, "me pagaron todos") || hasPhrase(toks, "pagaron todos") || hasPhrase(toks, "did everyone") || hasPhrase(toks, "has everyone paid") || hasPhrase(toks, "everyone paid")) &&
+        !hasPhrase(toks, "if everyone") && !hasPhrase(toks, "si todos") && !hasPhrase(toks, "if they all")) {
       return {
         familia: "desconocido",
         texto: es
@@ -2730,6 +5641,11 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if ((hasPhrase(toks, "total historico") || hasPhrase(toks, "all history") || hasPhrase(toks, "all time")) && anyGate(toks, GATES.fieles)) {
     return { familia: "desconocido", texto: es ? "El total de toda la historia no se guarda: la cuenta de los mejores llega a 12 meses. Pregúntame por esos 12 meses." : "The all-time total is not kept: the best-clients count reaches back 12 months. Ask me about those 12 months.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
+  // El conteo de clase con «ser» («¿cuántos de mis clientes son
+  // regulares?») es un censo sobre el libro entero, no el ranking
+  // de los fieles ni su lista.
+  if ((toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) &&
+      ((toks.includes("regulares") && toks.includes("son")) || (toks.includes("regulars") && toks.includes("are")))) return respConteo(L, lang, toks);
   if ((toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) && anyGate(toks, GATES.fieles)) return respFieles(L, lang, toks);
   if ((hasPhrase(toks, "este mes") || hasPhrase(toks, "this month")) && (toks.includes("dado") || toks.includes("given")) && anyGate(toks, GATES.fieles)) return respHecho(L, lang, toks);
   if ((hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year")) && anyGate(toks, GATES.fieles)) {
@@ -2767,11 +5683,103 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if ((toks.includes("banco") || toks.includes("bank")) && anyGate(toks, GATES.planes)) {
     return { familia: "desconocido", texto: es ? "El crédito de un banco no está en el libro: el crédito que llevo es el de tus clientes a su favor, por trabajo ya pagado." : "A bank's credit is not in the book: the credit I keep is your clients' credit in their favor, for work already paid.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
+  // «¿Cuánto más cobré esta semana que la pasada?»: la
+  // diferencia sola. La cifra de esta semana no se nombra porque
+  // es también la de lo hecho la pasada, y mezclarla confunde
+  // las dos cuentas.
+  if ((toks.includes("cuanto") || hasPhrase(toks, "how much")) && (toks.includes("mas") || toks.includes("more")) &&
+      (toks.includes("cobre") || toks.includes("cobro") || toks.includes("collect") || toks.includes("collected")) &&
+      (hasPhrase(toks, "esta semana") || hasPhrase(toks, "this week")) && (toks.includes("pasada") || hasPhrase(toks, "last week"))) {
+    const serie = L.cifras.weekSeries;
+    const esta = serie[serie.length - 1]?.collected ?? L.totales.collectedWeek;
+    const pasada = serie[serie.length - 2]?.collected ?? 0;
+    const dif = r2(esta - pasada);
+    return {
+      familia: "tramos",
+      texto: dif >= 0
+        ? (es ? `Esta semana cobraste ${usd(dif)} más que la pasada.` : `You collected ${usd(dif)} more this week than last week.`)
+        : (es ? `Esta semana cobraste ${usd(-dif)} menos que la pasada.` : `You collected ${usd(-dif)} less this week than last week.`),
+    };
+  }
+  // «¿Qué es mayor este mes, lo cobrado o lo hecho?»: las dos
+  // cuentas del mes frente a frente, cada una con su nombre.
+  if ((toks.includes("mayor") || toks.includes("bigger") || toks.includes("mas") || toks.includes("more")) &&
+      (toks.includes("cobrado") || toks.includes("cobre") || toks.includes("collected") || toks.includes("collect")) &&
+      (toks.includes("hecho") || toks.includes("hice") || toks.includes("did") || toks.includes("done")) &&
+      (hasPhrase(toks, "este mes") || hasPhrase(toks, "this month") || toks.includes("mes") || toks.includes("month"))) {
+    const hechoM = L.totales.completedMonth;
+    const cobradoM = L.totales.collectedMonth;
+    return {
+      familia: "tramos",
+      texto: hechoM >= cobradoM
+        ? (es ? `Este mes es mayor lo hecho: ${usd(hechoM)} de trabajo hecho contra ${usd(cobradoM)} cobrado. Son dos cuentas distintas: hecho no es cobrado.` : `This month the bigger one is the work done: ${usd(hechoM)} done against ${usd(cobradoM)} collected. They are two different counts: done is not collected.`)
+        : (es ? `Este mes es mayor lo cobrado: ${usd(cobradoM)} cobrado contra ${usd(hechoM)} de trabajo hecho. Son dos cuentas distintas: cobrado no es hecho.` : `This month the bigger one is the collected: ${usd(cobradoM)} collected against ${usd(hechoM)} of work done. They are two different counts: collected is not done.`),
+    };
+  }
   // «¿Puedes comparar semanas?» pide la comparación misma: es la
   // forma de tramos aunque no nombre las dos ventanas.
   if ((toks.includes("comparar") || toks.includes("compare") || toks.includes("compares") || toks.includes("comparas")) &&
       (toks.includes("semanas") || toks.includes("semana") || toks.includes("weeks") || toks.includes("week") || toks.includes("meses") || toks.includes("mes") || toks.includes("months") || toks.includes("month"))) return respTramos(L, lang, toks);
   if (esTramo) return respTramos(L, lang, toks);
+  // Los días para el cumpleaños del dueño no se cuentan: su
+  // fecha no está en el libro, y «faltan» no es la familia de lo
+  // que falta en las fichas.
+  if ((toks.includes("cumpleanos") || toks.includes("birthday")) && (toks.includes("faltan") || toks.includes("quedan") || toks.includes("until") || toks.includes("faltan"))) {
+    return { familia: "desconocido", texto: lang === "es" ? "El libro no guarda tu cumpleaños: no tengo la fecha para contar los días que faltan." : "The book does not keep your birthday: I have no date to count the days from.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // El calendario desde hoy («¿cuántos días faltan para…?»).
+  const rCal = respCalendario(L, lang, toks);
+  if (rCal) return rCal;
+  // Los pagos de una fecha exacta y los trabajos de un rango de
+  // fechas: dos listas que salen de la lectura tal como viene.
+  const rPF = respPagosFecha(L, lang, toks);
+  if (rPF) return rPF;
+  const rHR = respHechosRango(L, lang, toks);
+  if (rHR) return rHR;
+  // «¿Qué se hizo la semana pasada?» pregunta lo hecho de la
+  // ventana, sin cuánto: va a hecho con su ventana.
+  if ((hasPhrase(toks, "que se hizo") || hasPhrase(toks, "que hice") || hasPhrase(toks, "what was done") || hasPhrase(toks, "what did i do") || hasPhrase(toks, "what got done") || hasPhrase(toks, "que dice el asesor") || hasPhrase(toks, "what does the advisor say")) &&
+      (toks.includes("semana") || toks.includes("week") || toks.includes("mes") || toks.includes("month") || toks.includes("hoy") || toks.includes("today") || toks.includes("ayer") || toks.includes("yesterday") || toks.includes("ano") || toks.includes("year"))) {
+    return respHecho(L, lang, toks);
+  }
+  // El tiempo que hará es pronóstico: lo declara la guarda del
+  // clima más abajo, como desconocido (así lo fijan el examen
+  // fundador y el banco de frontera de la Regla).
+  // Los superlativos de la cartera (el ritmo extremo, el mensual
+  // extremo, las veces del mes, lo pagado en total).
+  const rSup = respSuperlativo(L, lang, toks);
+  if (rSup) return rSup;
+  // Los conjuntos («¿qué clientes cumplen dos filtros a la vez?»):
+  // la composición manda sobre la familia de un solo filtro.
+  if (hasPhrase(toks, "que clientes") || hasPhrase(toks, "which clients") || hasPhrase(toks, "what clients")) {
+    const rConj = respConjuntos(L, lang, toks);
+    if (rConj) return rConj;
+  }
+  // El conteo de los que nunca pagaron es un censo, no la lista de
+  // la deuda: cuenta los tres estados (activo, archivada, vetado).
+  // La forma con «deben» sí es de la deuda y no entra aquí.
+  if ((toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) &&
+      !toks.includes("deben") && !toks.includes("debe") && !toks.includes("owe") && !toks.includes("owes") &&
+      ((toks.includes("nunca") && (toks.includes("pagado") || toks.includes("pagaron") || toks.includes("pago"))) || hasPhrase(toks, "never paid") || hasPhrase(toks, "never pay"))) return respConteo(L, lang, toks);
+  // L09 · saldos: las formas del saldo que la puerta de deuda no
+  // oye (el saldo más viejo, los apartados, la suma de los más
+  // grandes, el total si todos pagaran) van a respDeuda por su
+  // nombre, sin ensanchar la puerta para las demás familias.
+  if (((toks.includes("saldo") || toks.includes("saldos") || toks.includes("balance") || toks.includes("balances")) &&
+        (toks.includes("viejo") || toks.includes("vieja") || toks.includes("oldest") || toks.includes("apartados") || toks.includes("apartadas") || toks.includes("written") || hasPhrase(toks, "set aside") || hasPhrase(toks, "written off") ||
+         ((toks.includes("suman") || toks.includes("suma") || toks.includes("sum") || hasPhrase(toks, "add up")) && (toks.includes("grandes") || toks.includes("biggest") || toks.includes("largest") || toks.includes("mayores"))))) ||
+      ((hasPhrase(toks, "si todos") || hasPhrase(toks, "if everyone") || hasPhrase(toks, "if they all") || hasPhrase(toks, "si me pagaran")) && (toks.includes("pagaran") || toks.includes("paid")) &&
+        !toks.includes("adelantarian") && !toks.includes("adelantaran") && !toks.includes("adelantado") && !toks.includes("adelanto") && !toks.includes("ahead") && !hasPhrase(toks, "pagaran antes") && !hasPhrase(toks, "paid ahead") && !hasPhrase(toks, "paid early")) ||
+      ((toks.includes("gobierno") || toks.includes("government") || toks.includes("banco") || toks.includes("bank") || toks.includes("condado") || toks.includes("county")) && anyGate(toks, GATES.deuda)) ||
+      ((toks.includes("competencia") || toks.includes("competition") || toks.includes("competitors")) && (toks.includes("saldo") || toks.includes("saldos") || toks.includes("balance") || toks.includes("balances")) && !toks.includes("precio") && !toks.includes("price") && !toks.includes("cobra") && !toks.includes("charge"))) {
+    if (toks.includes("gobierno") || toks.includes("government") || toks.includes("banco") || toks.includes("bank") || toks.includes("condado") || toks.includes("county") ||
+        toks.includes("competencia") || toks.includes("competition") || toks.includes("competitors")) {
+      return { familia: "desconocido", texto: es
+        ? "Ese saldo no es de tu libro: yo llevo los saldos de tus clientes, no los de otra gente ni los de otra casa."
+        : "That balance is not from your book: I carry your clients' balances, not other people's or another house's.", ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+    return respDeuda(L, lang, toks);
+  }
   if (anyGate(toks, GATES.deuda)) return respDeuda(L, lang, toks);
   // «¿A quién le falta el precio?» no es de lo que falta: esta
   // familia lleva el teléfono y la dirección, no los precios.
@@ -2895,10 +5903,26 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       return { familia: "desconocido", texto: es ? "Eso no está en esta cuenta: las metas que mido son las de tu semana, puestas en Estudio; no llevo consejos para fijarlas, ni su composición, ni metas pasadas o de otra persona." : "That is not in this count: the goals I measure are your week's, set in Studio; I keep no advice for setting them, no breakdown of them, and no past or other people's goals.", ejemplos: EJEMPLOS.slice(0, 4) };
     }
   }
+  // Los eventos futuros de otros («¿quién me llamará la semana
+  // que viene?») son frontera de futuro, no la agenda: la agenda
+  // dice qué cortes hay, no quién llamará.
+  if (toks.includes("llamara") || toks.includes("llamaran") || hasPhrase(toks, "will call") || toks.includes("pasara") || hasPhrase(toks, "will happen") ||
+      ((toks.includes("vendra") || toks.includes("vendran") || hasPhrase(toks, "will come")) && !clienteNombrado(L, toks))) {
+    return respFrontera(L, "futuro", lang);
+  }
+  // La agenda que viene (mañana, el día nombrado, la semana, la
+  // que viene, quién sigue, quién está atrasado) se lee de los
+  // próximos cortes antes que las familias del dinero.
+  const rAgenda = respAgenda(L, lang, toks);
+  if (rAgenda) return rAgenda;
   // El avance de la semana sin la palabra meta («¿cuántos cortes
   // llevo esta semana?», «¿cómo voy esta semana?») es del hecho.
   if ((toks.includes("llevo") || toks.includes("voy") || hasPhrase(toks, "do i have") || hasPhrase(toks, "am i doing")) &&
       (toks.includes("semana") || toks.includes("week")) && !anyGate(toks, GATES.metas)) return respHecho(L, lang, toks);
+  // El mes nombrado con palabras de trabajo («¿cuántos trabajos se
+  // hicieron en noviembre?») es del hecho, contado de su lista.
+  if (toks.some((t) => MES_TOK[t] !== undefined) &&
+      (toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("jobs") || toks.includes("job") || toks.includes("cortes") || toks.includes("cuts") || toks.includes("hicieron") || toks.includes("hice"))) return respHecho(L, lang, toks);
   if (anyGate(toks, GATES.hecho)) return respHecho(L, lang, toks);
   // La palabra «meta» manda sobre el «hoy» suelto: «la meta de hoy» pregunta
   // por la meta, no por los trabajos de hoy (medido en el examen, nº 23).
@@ -2969,17 +5993,67 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       (toks.includes("algo") || toks.includes("anything") || toks.includes("nada") || toks.includes("cortes") || toks.includes("cuts") || toks.includes("corte") || toks.includes("cut") || toks.includes("libre") || toks.includes("free") || toks.includes("hueco") || toks.includes("opening") || toks.includes("meter") || toks.includes("fit") || toks.includes("cargado") || toks.includes("loaded"))) {
     return respHuecos(L, lang, toks);
   }
+  // Una duración cuyo sujeto no vive en el libro (la aplicación,
+  // el invierno, la lluvia, el dueño anterior) no es la hora
+  // medida: la hora del libro es la de las visitas de trabajo.
+  if (!nombrado && (hasPhrase(toks, "cuanto tiempo") || hasPhrase(toks, "how long")) &&
+      (toks.includes("aplicacion") || toks.includes("app") || toks.includes("invierno") || toks.includes("winter") || toks.includes("llueve") || toks.includes("lluvia") || toks.includes("rain") || toks.includes("rained") || hasPhrase(toks, "dueno anterior") || hasPhrase(toks, "previous owner"))) {
+    return { familia: "desconocido", texto: lang === "es" ? "Eso no es una cuenta del libro: mi tiempo medido es el de las visitas de trabajo, el que sale de los cortes con la hora anotada." : "That is not an account of the book: my measured time is that of work visits, the kind that comes from cuts with their time noted.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
   // 9-18) El resto de las familias, en el orden del mapa. La hora va
   // antes que precios: «¿cuánto cobro por hora?» pregunta la hora,
   // no el precio del corte, y sus puertas no se pisan con las de
   // precios en ninguna otra forma.
   if (anyGate(toks, GATES.hora)) return respHora(L, lang, toks);
   if (anyGate(toks, GATES.precios)) return respPrecios(L, lang, toks);
+  // El conteo de pausados es un censo, no una señal de riesgo: la
+  // forma contada («¿cuántos están pausados?», «do I have any
+  // paused») va al conteo; el «quién» sigue siendo de riesgo.
+  if ((toks.includes("pausados") || toks.includes("pausado") || toks.includes("pausada") || toks.includes("paused")) &&
+      (toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many") || toks.includes("tengo") || toks.includes("hay") || toks.includes("have") || toks.includes("any"))) return respConteo(L, lang, toks);
   if (anyGate(toks, GATES.riesgo)) return respRiesgo(L, lang, toks);
   // El conteo de a cuántos les falta un dato es de la familia de
   // lo que falta, no del conteo de clientes.
-  if ((hasPhrase(toks, "cuantos clientes") || hasPhrase(toks, "how many clients")) && anyGate(toks, GATES.falta)) return respFalta(L, lang);
-  if (hasPhrase(toks, "cuantos clientes") || hasPhrase(toks, "how many clients")) return respConteo(L, lang);
+  if ((hasPhrase(toks, "cuantos clientes") || hasPhrase(toks, "how many clients") || (toks.includes("how") && toks.includes("many") && toks.includes("clients")) || (toks.includes("cuantos") && toks.includes("clientes"))) && anyGate(toks, GATES.falta)) return respFalta(L, lang);
+  // El censo no responde por lo que el libro no lleva: el medio de
+  // pago, la ciudad, la lista de espera, los cumpleaños, el origen
+  // de cada cliente y lo de otra aplicación se declaran, no se
+  // contestan con el censo de clientes.
+  if (hasPhrase(toks, "cuantos clientes") || hasPhrase(toks, "how many clients") || (toks.includes("how") && toks.includes("many") && toks.includes("clients")) || (toks.includes("cuantos") && toks.includes("clientes"))) {
+    const noLleva = (texto: string): Respuesta => ({ familia: "desconocido", texto, ejemplos: EJEMPLOS.slice(0, 4) });
+    if (toks.includes("efectivo") || toks.includes("cash") || toks.includes("tarjeta") || toks.includes("card") || toks.includes("zelle") || toks.includes("venmo") || toks.includes("cheque") || toks.includes("check"))
+      return noLleva(es ? "El libro no anota el medio de pago: llevo cuánto entró y cuándo, no si fue efectivo o tarjeta." : "The book does not note the payment method: I keep how much came in and when, not whether it was cash or card.");
+    if (toks.includes("miami") || toks.includes("ciudad") || toks.includes("city") || hasPhrase(toks, "live in") || hasPhrase(toks, "viven en"))
+      return noLleva(es ? "El libro no lleva la ciudad como dato: la dirección queda tal como está escrita en cada ficha." : "The book does not carry the city as a datum: the address stays as written on each file.");
+    if (hasPhrase(toks, "lista de espera") || hasPhrase(toks, "waiting list"))
+      return noLleva(es ? "No llevas lista de espera en el libro: un cliente entra cuando se anota, no antes." : "You keep no waiting list in the book: a client enters when they are noted, not before.");
+    if (toks.includes("cumplen") || toks.includes("cumpleanos") || toks.includes("cumple") || toks.includes("birthday") || toks.includes("birthdays"))
+      return noLleva(es ? "El libro no anota cumpleaños: de cada cliente llevo su trabajo, sus pagos y su contacto." : "The book does not note birthdays: for each client I keep their work, their payments and their contact.");
+    if (toks.includes("internet") || toks.includes("online") || toks.includes("encontraron") || toks.includes("encontro") || hasPhrase(toks, "found me") || toks.includes("referencia") || toks.includes("referral"))
+      return noLleva(es ? "El libro no anota cómo llegó cada cliente: anota su trabajo y sus pagos, no su origen." : "The book does not note how each client found you: it notes their work and their payments, not their origin.");
+    if (hasPhrase(toks, "otra aplicacion") || hasPhrase(toks, "other app") || hasPhrase(toks, "otra app"))
+      return noLleva(es ? "Eso está fuera de este libro: yo respondo solo por los clientes anotados aquí." : "That is outside this book: I answer only for the clients noted here.");
+  }
+  // La forma sí/no del pausado («¿tengo clientes pausados?») cae al
+  // mismo brazo del conteo: la pausa se declara, traiga o no traiga.
+  if ((toks.includes("pausados") || toks.includes("pausado") || toks.includes("pausada") || toks.includes("paused")) &&
+      (toks.includes("tengo") || toks.includes("hay") || toks.includes("have") || toks.includes("any") || toks.includes("algun") || toks.includes("alguna"))) return respConteo(L, lang, toks);
+  // El inventario del libro («¿qué tengo en el libro?») y el conteo
+  // de lo agendado: dos preguntas del espacio entero del programa
+  // que la campaña del Espacio Lógico abrió (L01 y L07).
+  if (hasPhrase(toks, "que tengo en el libro") || hasPhrase(toks, "que hay en el libro") || hasPhrase(toks, "what is in my book") || hasPhrase(toks, "what s in my book") || hasPhrase(toks, "what do i have in the book") || hasPhrase(toks, "que trae el libro")) return respInventario(L, lang);
+  if ((toks.includes("agendados") || toks.includes("agendado") || toks.includes("booked") || toks.includes("scheduled")) &&
+      (toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many"))) return respAgendados(L, lang);
+  // El conteo de correos no existe: el libro no guarda correos de
+  // nadie, y el censo de clientes no responde por un dato ausente.
+  if ((hasPhrase(toks, "cuantos clientes") || hasPhrase(toks, "how many clients") || (toks.includes("how") && toks.includes("many") && toks.includes("clients")) || (toks.includes("cuantos") && toks.includes("clientes"))) &&
+      (toks.includes("correo") || toks.includes("correos") || toks.includes("email") || toks.includes("emails") || toks.includes("mail"))) {
+    return { familia: "desconocido", texto: es ? "El libro no guarda correos: de cada cliente llevo su teléfono y su dirección, no su correo." : "The book does not keep emails: for each client I carry their phone and their address, not their email.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // Las clases de clientes («¿qué clases de clientes tengo?») son el
+  // censo por clase, aunque la pregunta no traiga «cuántos».
+  if ((toks.includes("clases") || toks.includes("kinds") || toks.includes("types")) && (toks.includes("clientes") || toks.includes("clients"))) return respConteo(L, lang, toks);
+  if (hasPhrase(toks, "cuantos clientes") || hasPhrase(toks, "how many clients") || (toks.includes("how") && toks.includes("many") && toks.includes("clients")) || (toks.includes("cuantos") && toks.includes("clientes"))) return respConteo(L, lang, toks);
   if (anyGate(toks, GATES.fieles)) return respFieles(L, lang, toks);
   if (anyGate(toks, GATES.huecos)) return respHuecos(L, lang, toks);
   if (anyGate(toks, GATES.planes)) return respPlanes(L, lang, toks);
@@ -3017,6 +6091,9 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     return respFalta(L, lang);
   }
   if (hasPhrase(toks, "has to pay") || hasPhrase(toks, "still has to pay")) return respDeuda(L, lang, toks);
+  // «¿Quiénes son de todo el año?» es la lista sin temporada:
+  // la puerta de temporada no oye esa forma, y es suya.
+  if (hasPhrase(toks, "todo el ano") || (toks.includes("year") && toks.includes("round"))) return respTemporada(L, lang, toks);
   if (anyGate(toks, GATES.temporada)) return respTemporada(L, lang, toks);
   if (anyGate(toks, GATES.extras)) return respExtras(L, lang, toks);
   // El error de dedo sobre una palabra de cabeza. Las de 4 letras

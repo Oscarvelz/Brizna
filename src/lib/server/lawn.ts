@@ -7973,6 +7973,13 @@ async function computeAdvisorData(sql: Awaited<ReturnType<typeof getSql>>, uid: 
       const g = gapsBy.get(id);
       return g && g.length >= 3 ? Math.round(median(g)) : null;
     };
+    // Cuántas visitas medidas sostienen la mediana (la misma
+    // lista de huecos de minutesOf): la puerta del Asesor la
+    // nombra cuando se pregunta cuántas visitas medidas hay.
+    const measuredCountOf = (id: number) => {
+      const g = gapsBy.get(id);
+      return g ? g.length : 0;
+    };
     const bookedBy = new Map<number, number>();
     const bookedDays = new Set<string>();
     for (const row of soonRows) {
@@ -7981,7 +7988,7 @@ async function computeAdvisorData(sql: Awaited<ReturnType<typeof getSql>>, uid: 
       bookedDays.add(asIsoDate(row.d));
     }
 
-    return { clients, statRows, stat, paid90, done90, avgCut, monthRows, loadRows, business, dayRows, soonRows, offRows, prefs, visitsOf, bucketOf, typicalBy, typicalAll, typicalFor, minutesOf, bookedBy, bookedDays, thisMonthKey };
+    return { clients, statRows, stat, paid90, done90, avgCut, monthRows, loadRows, business, dayRows, soonRows, offRows, prefs, visitsOf, bucketOf, typicalBy, typicalAll, typicalFor, minutesOf, measuredCountOf, bookedBy, bookedDays, thisMonthKey };
 }
 
 export type AdvisorData = Awaited<ReturnType<typeof computeAdvisorData>>;
@@ -8404,6 +8411,8 @@ export type ClienteLectura = {
   visitasMes: number;
   /** Minutos medianos por visita; solo con 3 o más visitas medidas. */
   minutos: number | null;
+  /** Cuántas visitas medidas sostienen la mediana (0 si no hay). */
+  visitasMedidas: number;
   /** Valor de un mes normal: visitas al mes por precio. Nunca deuda ni ingreso. */
   mensual: number;
   /** Trabajos pendientes en los próximos 14 días. */
@@ -8517,6 +8526,7 @@ export const getLectura = createServerFn({ method: "GET" })
         hechos90: intId(s?.done90),
         visitasMes: data.visitsOf(c),
         minutos: data.minutesOf(c.id),
+        visitasMedidas: data.measuredCountOf(c.id),
         mensual: r2(data.visitsOf(c) * c.pricePerCut),
         agendados14: data.bookedBy.get(c.id) ?? 0,
         hechoMes: r2(hechoMesPor.get(c.id)?.monto ?? 0),
