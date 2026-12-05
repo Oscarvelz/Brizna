@@ -3673,6 +3673,58 @@ function respPlanes(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
   if (adelantos.length === 0 && conCredito.length === 0) {
     return { familia: "planes", texto: es ? "Nadie paga por adelantado en este libro: no hay adelantos ni créditos a favor." : "No one pays in advance in this book: there are no advance payments or credits." };
   }
+  // El evento y el estado son dos conjuntos distintos y no
+  // se responden el uno por el otro: quién PAGÓ adelantado
+  // sale de la lista de pagos, y quién TIENE crédito sale de
+  // las fichas. En un libro donde los dos conjuntos no se
+  // tocan, responder el evento con el estado nombra a otros
+  // (cacería 2, clase 5).
+  const esEvento = (toks.includes("pagaron") || toks.includes("pago") || toks.includes("paid")) &&
+    (toks.includes("adelantado") || toks.includes("adelantados") || toks.includes("adelanto") || toks.includes("advance") || toks.includes("prepaid") || toks.includes("anticipo"));
+  if (esEvento) {
+    const vE = ventanaDe2(L, toks) ?? "mes";
+    const dowE = dowDe(L.hoy);
+    const lunesE = (delta: number) => {
+      const d = new Date(L.hoy + "T12:00:00Z");
+      d.setUTCDate(d.getUTCDate() - ((dowE + 6) % 7) + delta);
+      return d.toISOString().slice(0, 10);
+    };
+    const rangoE: [string, string] =
+      vE === "hoy" ? [L.hoy, L.hoy]
+      : vE === "semana" ? [lunesE(0), L.hoy]
+      : vE === "pasada" ? [lunesE(-7), lunesE(-1)]
+      : vE === "ano" ? [`${L.hoy.slice(0, 5)}01-01`, L.hoy]
+      : [`${L.hoy.slice(0, 8)}01`, L.hoy];
+    const enV = adelantos.filter((p) => p.fecha >= rangoE[0] && p.fecha <= rangoE[1]);
+    const vTxtE = ventanaTxt(vE, lang);
+    if (!enV.length) {
+      const ultimoAd = [...adelantos].sort((a, b) => (a.fecha < b.fecha ? 1 : -1))[0];
+      return { familia: "planes", texto: es
+        ? `Nadie te pagó por adelantado ${vTxtE}: no hay pagos adelantados anotados en esa ventana.${ultimoAd ? ` El último anotado es de ${ultimoAd.nombre}: ${usd(ultimoAd.monto)} el ${fecha(ultimoAd.fecha, lang)}.` : ""}`
+        : `No one paid you in advance ${vTxtE}: there are no advance payments noted in that window.${ultimoAd ? ` The last one noted is from ${ultimoAd.nombre}: ${usd(ultimoAd.monto)} on ${fecha(ultimoAd.fecha, lang)}.` : ""}` };
+    }
+    const porNombre = new Map<string, { total: number; pagos: typeof enV }>();
+    for (const p of enV) {
+      const g = porNombre.get(p.nombre) ?? { total: 0, pagos: [] };
+      g.total += p.monto; g.pagos.push(p); porNombre.set(p.nombre, g);
+    }
+    const sumaE = enV.reduce((s, p) => s + p.monto, 0);
+    const lineasE = [...porNombre.entries()].map(([nombre, g]) => {
+      const u = g.pagos.length === 1 ? g.pagos[0] : null;
+      return es
+        ? `${nombre}: ${usd(g.total)}${u ? ` el ${fecha(u.fecha, lang)}` : ` en ${g.pagos.length} pagos`}`
+        : `${nombre}: ${usd(g.total)}${u ? ` on ${fecha(u.fecha, lang)}` : ` in ${g.pagos.length} payments`}`;
+    }).join("; ");
+    const pideSumaE = toks.includes("cuanto") || toks.includes("cuanta") || hasPhrase(toks, "how much");
+    const pideConteoE = toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many");
+    return { familia: "planes", texto: es
+      ? pideSumaE
+        ? `Te pagaron ${usd(sumaE)} por adelantado ${vTxtE}: ${lineasE}.`
+        : `${pideConteoE ? `Pagaron por adelantado ${porNombre.size} ${porNombre.size === 1 ? "cliente" : "clientes"} ${vTxtE}: ` : `Pagaron por adelantado ${vTxtE}: `}${lineasE}. Entraron ${usd(sumaE)}.`
+      : pideSumaE
+        ? `You were paid ${usd(sumaE)} in advance ${vTxtE}: ${lineasE}.`
+        : `${pideConteoE ? `${porNombre.size} ${porNombre.size === 1 ? "client" : "clients"} paid in advance ${vTxtE}: ` : `Paid in advance ${vTxtE}: `}${lineasE}. ${usd(sumaE)} came in.` };
+  }
   const lineas: string[] = [];
   for (const c of conCredito) {
     const ad = adelantos.filter((p) => p.clienteId === c.id).sort((a, b) => (a.fecha < b.fecha ? 1 : -1))[0];
@@ -3683,7 +3735,7 @@ function respPlanes(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
   // Preguntado el conteo, la respuesta lo abre con su cifra.
   const pideConteoP = toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many");
   const leadP = pideConteoP
-    ? (es ? `Paga por adelantado ${conCredito.length} ${conCredito.length === 1 ? "cliente" : "clientes"}: ` : `${conCredito.length} ${conCredito.length === 1 ? "client pays" : "clients pay"} in advance: `)
+    ? (es ? `Paga por adelantado ${conCredito.length} ${conCredito.length === 1 ? "cliente" : "clientes"}: ` : `${conCredito.length} ${conCredito.length === 1 ? "client" : "clients pay"} in advance: `)
     : "";
   return {
     familia: "planes",
