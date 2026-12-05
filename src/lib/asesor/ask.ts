@@ -118,6 +118,18 @@ function ventanaDe2(L: Lectura, toks: string[]): Ventana | null {
   return null;
 }
 
+/** La ventana de un fragmento suelto («cobrado mes»): sin
+ *  verbo ni pregunta entera, la palabra de ventana que el
+ *  fragmento trae manda entera; sin este paso, «mes» a
+ *  secas caía en la ventana por defecto, la semana, y el
+ *  fragmento nombraba la semana sirviendo su cifra
+ *  (cacería 3H, clase S). */
+function ventanaFragmento(toks: string[]): Ventana | null {
+  if (toks.length > 3) return null;
+  if (toks.includes("mes") || toks.includes("month")) return "mes";
+  return null;
+}
+
 const nombreCorto = (c: ClientRow) => c.name.trim();
 const primerNombre = (c: ClientRow) => c.name.trim().split(/\s+/)[0] ?? c.name;
 
@@ -452,6 +464,39 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       ? `Si todos pagaran, entrarían ${usd(ev.valor)}: ${lineasT}. Es la deuda viva de hoy, no una promesa de fecha.`
       : `If everyone paid, ${usd(ev.valor)} would come in: ${lineasT}. That is today's live debt, not a promised date.` };
   }
+  // La existencia con cifra («¿alguien me debe ochenta?»,
+  // «¿alguien me debe cincuenta dólares?»): la pregunta
+  // pide un veredicto sobre esa cifra, no la lista entera
+  // (cacería 3H, clase L). La cifra viene en dígitos o en
+  // palabras; el saldo que la cumple se nombra, y si
+  // ninguno la cumple exacto se declara con los saldos
+  // que sí hay. Con «más de» manda el brazo del umbral.
+  {
+    const NUMPAL: Record<string, number> = {
+      diez: 10, once: 11, doce: 12, trece: 13, catorce: 14, quince: 15, veinte: 20, treinta: 30, cuarenta: 40,
+      cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90, cien: 100, ciento: 100,
+      doscientos: 200, trescientos: 300, cuatrocientos: 400, quinientos: 500, seiscientos: 600,
+      setecientos: 700, ochocientos: 800, novecientos: 900, mil: 1000,
+      ten: 10, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,
+    };
+    const cifraEx = toks.find((t) => /^\d+$/.test(t) && Number(t) >= 10) ?? toks.find((t) => NUMPAL[t] !== undefined);
+    const nEx = cifraEx === undefined ? null : (/^\d+$/.test(cifraEx) ? Number(cifraEx) : NUMPAL[cifraEx]);
+    if (nEx !== null && list.length > 0 && (toks.includes("alguien") || toks.includes("anyone") || toks.includes("anybody") || toks.includes("nadie") || toks.includes("nobody")) &&
+        (toks.includes("debe") || toks.includes("deben") || toks.includes("deve") || toks.includes("owe") || toks.includes("owes")) &&
+        !toks.includes("mas") && !toks.includes("more") && !toks.includes("menos") && !toks.includes("cuantos") && !toks.includes("cuantas") && !hasPhrase(toks, "how many")) {
+      const exactos = list.filter((c) => c.balance === nEx);
+      if (exactos.length > 0) {
+        const nombres = exactos.map((c) => nombreCorto(c)).join("; ");
+        return { familia: "deuda", texto: es
+          ? `Sí: ${nombres} te ${exactos.length === 1 ? "debe" : "deben"} ${usd(nEx)}.`
+          : `Yes: ${nombres} ${exactos.length === 1 ? "owes" : "owe"} you ${usd(nEx)}.` };
+      }
+      const saldos = [...list].sort((a, b) => b.balance - a.balance).map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ");
+      return { familia: "deuda", texto: es
+        ? `Nadie te debe exactamente ${usd(nEx)}: los saldos vivos son ${saldos}.`
+        : `No one owes you exactly ${usd(nEx)}: the live balances are ${saldos}.` };
+    }
+  }
   if (list.length === 0) {
     return { familia: "deuda", texto: es ? "Nadie te debe: la deuda viva está en cero." : "No one owes you: the live debt is zero.", base: ev.base[lang] };
   }
@@ -571,7 +616,7 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       };
     }
   }
-  const v = ventanaDe2(L, toks) ?? "semana";
+  const v = ventanaDe2(L, toks) ?? ventanaFragmento(toks) ?? "semana";
   const c = cobradoDe(L, v);
   const h = hechoDe(L, v);
   // Nombrar de quién vino lo cobrado, cuando son pocos: la evidencia con nombre.
@@ -634,7 +679,7 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
 function respHecho(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
   const vRaw = ventanaDe2(L, toks);
-  const v = vRaw ?? "semana";
+  const v = vRaw ?? ventanaFragmento(toks) ?? "semana";
   const h = hechoDe(L, v);
   const c = cobradoDe(L, v);
   // El mes nombrado («¿cuántos trabajos se hicieron en
@@ -1485,10 +1530,18 @@ function respSuperlativo(L: Lectura, lang: Lang, toks: string[]): Respuesta | nu
   }
   // La deuda extrema, en singular: quien más o menos debe, sin
   // la lista entera.
-  if ((frase("debe mas") || frase("owes the most") || frase("owes me the most") || frase("debe menos") || frase("owes the least") || frase("owes me the least") || frase("saldo mas grande") || frase("biggest balance") || (tiene("balance") && tiene("biggest")) || (tiene("saldo") && tiene("mayor") && (tiene("quien") || tiene("tiene")))) && !tiene("segundo") && !tiene("second") && !frase("mas de un") && !frase("more than one") && !toks.some((t) => /^\d+$/.test(t))) {
+  // El superlativo también se pregunta al revés («¿quién
+  // es el que más debe?», «quien me deve mas»): con el
+  // «quién» y el extremo nombrados, la forma del verbo no
+  // decide (cacería 3H, clase L: esas formas caían a la
+  // lista entera de la deuda, sin el veredicto pedido).
+  const superlativoAlReves = (tiene("quien") || tiene("quienes") || tiene("who")) &&
+    (tiene("mas") || tiene("menos")) && !tiene("cuanto") && !tiene("cuanta") && !tiene("tiempo") &&
+    (tiene("debe") || tiene("deben") || tiene("deve") || tiene("deven"));
+  if ((frase("debe mas") || frase("owes the most") || frase("owes me the most") || frase("debe menos") || frase("owes the least") || frase("owes me the least") || frase("saldo mas grande") || frase("biggest balance") || (tiene("balance") && tiene("biggest")) || (tiene("saldo") && tiene("mayor") && (tiene("quien") || tiene("tiene"))) || superlativoAlReves) && !tiene("segundo") && !tiene("second") && !frase("mas de un") && !frase("more than one") && !toks.some((t) => /^\d+$/.test(t))) {
     const deudores = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.balance > 0).sort((a, b) => b.balance - a.balance);
     if (!deudores.length) return null;
-    const menosD = frase("debe menos") || frase("owes the least") || frase("owes me the least");
+    const menosD = frase("debe menos") || frase("owes the least") || frase("owes me the least") || (superlativoAlReves && tiene("menos") && !tiene("mas"));
     const topD = menosD ? deudores[deudores.length - 1] : deudores[0];
     return { familia: "deuda", texto: es
       ? `${menosD ? "Quien menos te debe" : "Quien más te debe"} es ${nombreCorto(topD)}: ${usd(topD.balance)}${topD.unpaidSince ? `, desde el ${fecha(topD.unpaidSince, lang)}` : ""}.`
@@ -3506,9 +3559,15 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
   // lleva sin pagar?», «¿hace cuánto fue su último corte?»): la
   // cuenta sale de la fecha que la ficha sí trae, hasta hoy.
   const pideTiempo = hasPhrase(toks, "cuanto tiempo") || hasPhrase(toks, "cuanto hace") || hasPhrase(toks, "hace cuanto") || hasPhrase(toks, "ha pasado") || hasPhrase(toks, "han pasado") || hasPhrase(toks, "how long") || hasPhrase(toks, "how much time") || hasPhrase(toks, "has passed") || hasPhrase(toks, "sin cobrar") || hasPhrase(toks, "sin cobrarle");
+  // La DURACIÓN del trabajo («¿cuánto tiempo tardo en el
+  // corte de Carmen?») no es tiempo transcurrido: cualquier
+  // persona de los verbos de duración (tardo, toma, demora,
+  // dura, took) saca la pregunta de este brazo y la deja
+  // caer en el brazo de la hora medida de abajo (cacería
+  // 3H, clase R: se servía la fecha del último corte).
   // «Entre corte y corte» pregunta el ritmo, no el tiempo desde
   // el último: el brazo de transcurrido no lo toca.
-  if (pideTiempo && !hasPhrase(toks, "entre corte y corte") && !(toks.includes("between") && (toks.includes("cut") || toks.includes("cuts"))) && !(toks.includes("next") && toks.includes("cut")) && !toks.includes("proximo") && !toks.includes("tarda") && !toks.includes("tardan") && !toks.includes("dura") && !toks.includes("take") && !toks.includes("takes")) {
+  if (pideTiempo && !hasPhrase(toks, "entre corte y corte") && !(toks.includes("between") && (toks.includes("cut") || toks.includes("cuts"))) && !(toks.includes("next") && toks.includes("cut")) && !toks.includes("proximo") && !toks.includes("tarda") && !toks.includes("tardan") && !toks.includes("tardo") && !toks.includes("tardar") && !toks.includes("toma") && !toks.includes("toman") && !toks.includes("tomo") && !toks.includes("tomar") && !toks.includes("demora") && !toks.includes("demoran") && !toks.includes("demoro") && !toks.includes("dura") && !toks.includes("duran") && !toks.includes("durar") && !toks.includes("take") && !toks.includes("takes") && !toks.includes("took")) {
     const hace = (d: number) => es ? (d === 0 ? "hoy" : d === 1 ? "hace 1 día" : `hace ${d} días`) : (d === 0 ? "today" : d === 1 ? "1 day ago" : `${d} days ago`);
     if ((toks.includes("archivada") || toks.includes("archivado") || toks.includes("archived")) && c.deactivatedAt) {
       const f = c.deactivatedAt.slice(0, 10);
@@ -4027,7 +4086,13 @@ function respSumaCompuesta(L: Lectura, lang: Lang, toks: string[]): Respuesta | 
   const es = lang === "es";
   const junta = toks.includes("juntas") || toks.includes("juntos") || toks.includes("junta") || toks.includes("together") || toks.includes("combined") || toks.includes("suman") || toks.includes("suma") || toks.includes("sumado") || toks.includes("sumados") || toks.includes("sum") || hasPhrase(toks, "en total") || hasPhrase(toks, "in total");
   const esCobrado = anyGate(toks, GATES.cobrado) || toks.includes("cobrado") || toks.includes("cobre") || toks.includes("collected") || toks.includes("cobraron") || toks.includes("pagaron");
-  const esHecho = anyGate(toks, GATES.hecho) || toks.includes("hecho") || toks.includes("hice") || toks.includes("hicieron");
+  // «Sin contar a…» es la marca de exclusión, no la
+  // familia de lo hecho: su «contar» no alimenta la
+  // puerta de hecho de esta composición (cacería 3H,
+  // clase K: con la marca presente, el par de deuda se
+  // leía como hecho y el brazo no componía nada).
+  const toksFam = toks.filter((t, idx) => !((t === "contar" || t === "counting") && idx > 0 && (toks[idx - 1] === "sin" || toks[idx - 1] === "without")));
+  const esHecho = anyGate(toksFam, GATES.hecho) || toks.includes("hecho") || toks.includes("hice") || toks.includes("hicieron");
   // D · Dos meses nombrados (ronda 2, clases E y Q): la
   // comparación entre dos meses y su suma se componen
   // sumando cada mes desde las listas, como las semanas;
@@ -4123,10 +4188,17 @@ function respSumaCompuesta(L: Lectura, lang: Lang, toks: string[]): Respuesta | 
       : `Between what you collected and what you completed, ${ventanaTxt(v, lang)} they add up to ${usd(c + h)}: ${usd(c)} collected and ${usd(h)} completed.` };
   }
   // C · Dos clientes juntos en una ventana.
-  const nombrados2 = L.clientes.filter((c) => {
+  const nombradosTodos = L.clientes.filter((c) => {
     const partes = tokens(c.name);
     return partes.length > 0 && (hasPhrase(toks, norm(c.name)) || (partes[0].length >= 3 && toks.includes(partes[0])));
   });
+  // El tercero nombrado SOLO como exclusión («entre Carmen
+  // y José, sin contar a Luis») no rompe la pareja: la
+  // pareja es los nombrados menos los excluidos (cacería
+  // 3H, clase K: con los tres contados, el brazo pedía
+  // exactamente dos y la pregunta caía a una sola ficha).
+  const excluidosIdsC = new Set([...clientesExcluidos(L, toks), ...excluidosPorDescripcion(L, toks)].map((c) => c.id));
+  const nombrados2 = nombradosTodos.filter((c) => !excluidosIdsC.has(c.id));
   const verboPlural = toks.includes("cobraron") || toks.includes("pagaron") || toks.includes("hicieron") || toks.includes("paid");
   // La deuda de dos nombrados sin «entre» («¿cuánto deben
   // José y Carmen?») también compone: el brazo asentado la
@@ -5036,13 +5108,55 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // sobre José).
   if (profundidadDivision < 1) {
     const PUERTA_DOBLE = new Set(["cuanto", "cuanta", "cuantos", "cada", "que", "quien", "quienes", "como", "cuando", "donde", "how", "what", "when", "who", "which", "whose", "does", "do", "hay", "tiene", "tienen"]);
+    // El pronombre sin antecedente (cacería 3H, clase T):
+    // una mitad que solo trae un pronombre («¿y ella cuánto
+    // cobra?») no hereda el nombre de la otra mitad si el
+    // pronombre no le calza: heredarlo en silencio servía
+    // la ficha del cliente equivocado. Con calce (ella tras
+    // Carmen) la herencia sigue, como siempre.
+    const pronombreDoble = (lado: string[]): "f" | "m" | null => {
+      if (lado.includes("ella") || lado.includes("ellas") || lado.includes("she")) return "f";
+      if (lado.includes("he") || lado.includes("him")) return "m";
+      return null;
+    };
+    const FEM_NOMBRES = new Set(["carmen", "isabel", "dolores", "mercedes", "ines", "raquel", "pilar", "rosario", "beatriz", "luz", "guadalupe", "marisol", "soledad", "milagros", "consuelo", "remedios"]);
+    const generoCliente = (c: ClientRow): "f" | "m" => {
+      const p = norm(primerNombre(c));
+      return p.endsWith("a") || FEM_NOMBRES.has(p) ? "f" : "m";
+    };
+    const declPronombre = (lado: string[], pron: "f" | "m"): string => {
+      const tok = lado.find((t) => ["ella", "ellas", "she", "he", "him"].includes(t)) ?? (pron === "f" ? "ella" : "he");
+      return es
+        ? `La parte «${lado.join(" ")}» no la puedo responder: su «${tok}» no tiene un nombre en la pregunta.`
+        : `The part "${lado.join(" ")}" I cannot answer: its "${tok}" has no matching name in the question.`;
+    };
     for (let i = 2; i + 2 < toks.length; i++) {
       if (toks[i] !== "y" && toks[i] !== "and") continue;
       const lado1 = toks.slice(0, i);
       const lado2 = toks.slice(i + 1);
-      if (!lado1.some((t) => PUERTA_DOBLE.has(t)) || !lado2.some((t) => PUERTA_DOBLE.has(t))) continue;
+      const tieneVoz = (lado: string[]) => lado.some((t) => PUERTA_DOBLE.has(t)) || pronombreDoble(lado) !== null;
+      if (!tieneVoz(lado1) || !tieneVoz(lado2)) continue;
       const c1 = clienteNombrado(L, lado1);
       const c2 = clienteNombrado(L, lado2);
+      const pron1 = pronombreDoble(lado1);
+      const pron2 = pronombreDoble(lado2);
+      const bloq1 = pron1 !== null && !c1 && !!c2 && generoCliente(c2) !== pron1;
+      const bloq2 = pron2 !== null && !c2 && !!c1 && generoCliente(c1) !== pron2;
+      if (bloq1 || bloq2) {
+        profundidadDivision++;
+        try {
+          if (bloq2) {
+            const r1 = preguntarCrudo(L, lado1.join(" "), lang);
+            if (r1.familia !== "desconocido") return { familia: r1.familia, texto: `${r1.texto} ${declPronombre(lado2, pron2!)}` };
+          } else {
+            const r2 = preguntarCrudo(L, lado2.join(" "), lang);
+            if (r2.familia !== "desconocido") return { familia: r2.familia, texto: `${declPronombre(lado1, pron1!)} ${r2.texto}` };
+          }
+        } finally {
+          profundidadDivision--;
+        }
+        break;
+      }
       const q1 = c1 || !c2 ? lado1 : [...lado1, ...tokens(c2.name)];
       let q2 = c2 || !c1 ? lado2 : [...lado2, ...tokens(c1.name)];
       // La ventana nombrada en una mitad y no en la otra es
