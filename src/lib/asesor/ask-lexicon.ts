@@ -55,7 +55,7 @@ export const GATES: Record<Exclude<Familia, "frontera" | "desconocido" | "client
     en: ["today", "for today", "do i have today"],
   },
   deuda: {
-    es: ["debe", "deben", "deuda", "deudas", "deudor", "deudores", "me debe", "me deben", "debiendo", "sin pagar", "no ha pagado", "nunca ha pagado", "nunca me ha pagado", "ha pagado nunca", "no me ha pagado", "me ha pagado nunca", "nunca han pagado", "nunca me han pagado", "no me han pagado", "han pagado nunca", "me han pagado nunca", "mas tiempo sin pagar", "quien debe", "cuanto me deben", "debe en total", "dejo de pagar", "dejaron de pagar", "los que no pagan", "que no pagan", "fallando con la paga", "falla con la paga", "fallan con la paga"],
+    es: ["debe", "deben", "deuda", "deudas", "deudor", "deudores", "me debe", "me deben", "debiendo", "sin pagar", "no ha pagado", "nunca ha pagado", "nunca me ha pagado", "ha pagado nunca", "no me ha pagado", "me ha pagado nunca", "nunca han pagado", "nunca me han pagado", "no me han pagado", "han pagado nunca", "me han pagado nunca", "mas tiempo sin pagar", "quien debe", "anda debiendome", "andan debiendome", "anda debiendo", "andan debiendo", "cuanto me deben", "debe en total", "dejo de pagar", "dejaron de pagar", "los que no pagan", "que no pagan", "fallando con la paga", "falla con la paga", "fallan con la paga"],
     en: ["owe", "owes", "owed", "debt", "debts", "debtor", "debtors", "owes me", "owe me", "unpaid", "never paid", "hasnt paid", "has not paid", "longest without paying", "who owes", "owes in total", "stopped paying", "stop paying", "don t pay"],
   },
   cobrado: {
