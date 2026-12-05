@@ -702,11 +702,37 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
   if (toks.includes("propina") || toks.includes("propinas") || toks.includes("tips") || toks.includes("tip")) {
     const v = ventanaDe(toks) ?? "mes";
-    const monto = v === "mes" || v === "semana" ? L.cifras.tipsMonth : 0;
+    // La propina se lee de la lista de pagos del año, donde
+    // viene anotada junto a su pago: así cada ventana (también
+    // el año) suma lo suyo, y el quién de la mayor se nombra
+    // (cacería 2, clase 4: el año se declaraba en cero contra
+    // el propio libro y la mayor repetía el total sin nombre).
+    const dowT = dowDe(L.hoy);
+    const lunesT = (delta: number) => {
+      const d = new Date(L.hoy + "T12:00:00Z");
+      d.setUTCDate(d.getUTCDate() - ((dowT + 6) % 7) + delta);
+      return d.toISOString().slice(0, 10);
+    };
+    const rangoT: [string, string] =
+      v === "hoy" ? [L.hoy, L.hoy]
+      : v === "semana" ? [lunesT(0), L.hoy]
+      : v === "pasada" ? [lunesT(-7), lunesT(-1)]
+      : v === "ano" ? [`${L.hoy.slice(0, 5)}01-01`, L.hoy]
+      : [`${L.hoy.slice(0, 8)}01`, L.hoy];
+    const conPropina = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.propina > 0 && p.fecha >= rangoT[0] && p.fecha <= rangoT[1]);
+    const monto = conPropina.reduce((s, p) => s + p.propina, 0);
+    if (toks.includes("quien") || toks.includes("who") || toks.includes("grande") || toks.includes("largest") || toks.includes("biggest") || toks.includes("mayor")) {
+      const mayorP = [...conPropina].sort((a, b) => b.propina - a.propina)[0];
+      if (mayorP) {
+        return { familia: "cobrado", texto: es
+          ? `La propina más grande de ${ventanaTxt(v, lang)} fue de ${mayorP.nombre}: ${usd(mayorP.propina)}, el ${fecha(mayorP.fecha, lang)}.`
+          : `The largest tip of ${ventanaTxt(v, lang)} was from ${mayorP.nombre}: ${usd(mayorP.propina)}, on ${fecha(mayorP.fecha, lang)}.` };
+      }
+    }
     return {
       familia: "cobrado",
       texto: monto > 0
-        ? (es ? `De propina van ${usd(monto)} este mes, declarado aparte de lo cobrado por trabajo.` : `Tips come to ${usd(monto)} this month, declared apart from what was collected for work.`)
+        ? (es ? `De propina van ${usd(monto)} ${ventanaTxt(v, lang)}, declarado aparte de lo cobrado por trabajo.` : `Tips come to ${usd(monto)} ${ventanaTxt(v, lang)}, declared apart from what was collected for work.`)
         : v !== "mes" && v !== "semana"
           ? (es ? "De propina: $0. En esa ventana el libro no trae ninguna propina registrada, y no la sumo a lo cobrado en silencio." : "Tips: $0. In that window the book holds no recorded tip, and I do not fold any into collected in silence.")
           : (es ? "De propina: cero. El libro no trae ninguna propina registrada, y no la sumo a lo cobrado en silencio." : "Tips: zero. The book holds no recorded tip, and I do not fold any into collected in silence."),
@@ -778,6 +804,69 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       };
     }
   }
+  // Las preguntas por la clase del pago (parcial, adelantado,
+  // completo, sin deber) se responden desde la lista de pagos
+  // del año, cada una con su base declarada: sin este brazo
+  // caían a la ventana de la semana del final, que no era su
+  // pregunta (cacería 2, clase 4). Un pago cuenta como parcial
+  // cuando no llega al precio del corte de su cliente, y como
+  // completo cuando lo cubre: el libro no ata un pago a un
+  // trabajo, y la respuesta lo declara en su base.
+  const vK = ventanaDe2(L, toks) ?? "mes";
+  const dowK = dowDe(L.hoy);
+  const lunesK = (delta: number) => {
+    const d = new Date(L.hoy + "T12:00:00Z");
+    d.setUTCDate(d.getUTCDate() - ((dowK + 6) % 7) + delta);
+    return d.toISOString().slice(0, 10);
+  };
+  const rangoK: [string, string] =
+    vK === "hoy" ? [L.hoy, L.hoy]
+    : vK === "semana" ? [lunesK(0), L.hoy]
+    : vK === "pasada" ? [lunesK(-7), lunesK(-1)]
+    : vK === "ano" ? [`${L.hoy.slice(0, 5)}01-01`, L.hoy]
+    : [`${L.hoy.slice(0, 8)}01`, L.hoy];
+  const pagosK = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.fecha >= rangoK[0] && p.fecha <= rangoK[1]);
+  const precioK = new Map(L.clientes.map((c) => [c.id, c.pricePerCut]));
+  const vTxtK = ventanaTxt(vK, lang);
+  if (toks.includes("parcial") || toks.includes("parciales") || toks.includes("partial")) {
+    const lista = pagosK.filter((p) => p.clase === "paid" && (precioK.get(p.clienteId) ?? 0) > 0 && p.monto < (precioK.get(p.clienteId) ?? 0));
+    if (!lista.length) return { familia: "cobrado", texto: es ? `Ningún pago parcial ${vTxtK}: ningún pago anotado quedó por debajo del precio del corte de su cliente.` : `No partial payment ${vTxtK}: no noted payment fell short of its client's cut price.` };
+    const suma = lista.reduce((s, p) => s + p.monto, 0);
+    const lineas = lista.map((p) => es ? `${p.nombre} (${usd(p.monto)} de un corte de ${usd(precioK.get(p.clienteId) ?? 0)})` : `${p.nombre} (${usd(p.monto)} on a cut of ${usd(precioK.get(p.clienteId) ?? 0)})`).join("; ");
+    return { familia: "cobrado", texto: es
+      ? `Pagos parciales ${vTxtK}: ${lista.length}. Entraron ${usd(suma)}. ${lineas}. Un pago cuenta como parcial cuando no llega al precio del corte de su cliente.`
+      : `Partial payments ${vTxtK}: ${lista.length}. ${usd(suma)} came in. ${lineas}. A payment counts as partial when it falls short of its client's cut price.` };
+  }
+  if ((toks.includes("adelantado") || toks.includes("adelantados") || toks.includes("adelanto") || toks.includes("advance") || toks.includes("prepaid")) &&
+      !toks.includes("quien") && !toks.includes("quienes") && !toks.includes("who")) {
+    const lista = pagosK.filter((p) => p.clase === "prepaid");
+    if (!lista.length) return { familia: "cobrado", texto: es ? `De pagos adelantados no entró nada ${vTxtK}.` : `No advance payments came in ${vTxtK}.` };
+    const suma = lista.reduce((s, p) => s + p.monto, 0);
+    const nombres = [...new Set(lista.map((p) => p.nombre))].join(", ");
+    return { familia: "cobrado", texto: es
+      ? `De pagos adelantados entraron ${usd(suma)} ${vTxtK}: ${lista.length} ${lista.length === 1 ? "pago" : "pagos"}. De: ${nombres}.`
+      : `Advance payments brought in ${usd(suma)} ${vTxtK}: ${lista.length} ${lista.length === 1 ? "payment" : "payments"}. From: ${nombres}.` };
+  }
+  if ((toks.includes("completo") || toks.includes("completos") || toks.includes("completa") || toks.includes("completas") || toks.includes("complete") || toks.includes("full")) &&
+      (toks.includes("pago") || toks.includes("pagos") || toks.includes("payment") || toks.includes("payments"))) {
+    const lista = pagosK.filter((p) => p.clase === "paid" && (precioK.get(p.clienteId) ?? 0) > 0 && p.monto >= (precioK.get(p.clienteId) ?? 0));
+    const suma = lista.reduce((s, p) => s + p.monto, 0);
+    return { familia: "cobrado", texto: es
+      ? `Fueron ${lista.length} pagos completos ${vTxtK}: los que cubrieron el precio entero del corte de su cliente. Suman ${usd(suma)}.`
+      : `That was ${lista.length} complete payments ${vTxtK}: the ones that covered their client's full cut price. They add up to ${usd(suma)}.` };
+  }
+  if (hasPhrase(toks, "sin deber") || hasPhrase(toks, "without owing") || hasPhrase(toks, "owes nothing") || hasPhrase(toks, "owed nothing") || hasPhrase(toks, "owing nothing")) {
+    const porId = new Map(L.clientes.map((c) => [c.id, c]));
+    const nombres: string[] = [];
+    for (const p of pagosK) {
+      const c = porId.get(p.clienteId);
+      if (c && !(c.balance > 0) && !((c.unpaidJobs ?? 0) > 0) && !c.unpaidSince && !nombres.includes(p.nombre)) nombres.push(p.nombre);
+    }
+    if (!nombres.length) return { familia: "cobrado", texto: es ? `Nadie pagó ${vTxtK} estando sin deuda: cada pago anotado vino de alguien con saldo o con trabajos sin pagar.` : `No one paid ${vTxtK} while owing nothing: every noted payment came from someone with a balance or unpaid jobs.` };
+    return { familia: "cobrado", texto: es
+      ? `Pagaron sin deber nada ${vTxtK}: ${nombres.join(", ")}. Su saldo está en cero y no tienen trabajos sin pagar.`
+      : `They paid owing nothing ${vTxtK}: ${nombres.join(", ")}. Their balance is at zero and they have no unpaid jobs.` };
+  }
   const v = ventanaDe2(L, toks) ?? ventanaFragmento(toks) ?? "semana";
   const c = cobradoDe(L, v);
   const h = hechoDe(L, v);
@@ -830,16 +919,33 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const conteoTxt = pideConteo
     ? (es ? ` Fueron ${enVentana.length} ${enVentana.length === 1 ? "pago" : "pagos"}.` : ` That was ${enVentana.length} ${enVentana.length === 1 ? "payment" : "payments"}.`)
     : "";
+  // Cuando la respuesta nombra las partes («vino de»), el
+  // total que encabeza es la suma de esas mismas partes,
+  // leída de la lista de pagos: la cifra y su evidencia no
+  // pueden contradecirse (cacería 2, clase 4).
+  const cTitular = deQuien ? enVentana.reduce((s, p) => s + p.monto, 0) : c;
   return {
     familia: "cobrado",
     texto: es
-      ? `Cobraste ${usd(c)} ${ventanaTxt(v, lang)}.${deQuien}${conteoTxt}`
-      : `You collected ${usd(c)} ${ventanaTxt(v, lang)}.${deQuien}${conteoTxt}`,
+      ? `Cobraste ${usd(cTitular)} ${ventanaTxt(v, lang)}.${deQuien}${conteoTxt}`
+      : `You collected ${usd(cTitular)} ${ventanaTxt(v, lang)}.${deQuien}${conteoTxt}`,
   };
 }
 
 function respHecho(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
+  // «¿Cuánto me falta por cobrar de lo hecho?» no sale de una
+  // resta limpia y se declara: los pagos del libro no vienen
+  // atados a un trabajo, y lo cobrado de un periodo puede
+  // cubrir deuda de antes. Lo que el libro sí trae es la
+  // deuda viva de hoy (cacería 2, eje 2, disputa fallada).
+  if (hasPhrase(toks, "falta por cobrar") || hasPhrase(toks, "falta cobrar") || hasPhrase(toks, "queda por cobrar") || hasPhrase(toks, "left to collect") || hasPhrase(toks, "still to collect")) {
+    const deudores = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.balance > 0);
+    const deudaViva = deudores.reduce((s, c) => s + c.balance, 0);
+    return { familia: "hecho", texto: es
+      ? `Lo que falta por cobrar de lo hecho no sale de una resta limpia: los pagos del libro no vienen atados a un trabajo, y lo cobrado de un periodo puede cubrir deuda de antes. Lo que el libro sí trae es la deuda viva de hoy: ${usd(deudaViva)} entre ${deudores.length} ${deudores.length === 1 ? "cliente" : "clientes"}.`
+      : `What is left to collect on the work done does not come out of a clean subtraction: the book's payments are not tied to a job, and what a period collected can cover older debt. What the book does carry is today's live debt: ${usd(deudaViva)} across ${deudores.length} ${deudores.length === 1 ? "client" : "clients"}.` };
+  }
   const vRaw = ventanaDe2(L, toks);
   const v = vRaw ?? ventanaFragmento(toks) ?? "semana";
   const h = hechoDe(L, v);
@@ -954,6 +1060,20 @@ function respHecho(L: Lectura, lang: Lang, toks: string[]): Respuesta {
 
 function respTramos(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
+  // Con una sola ventana nombrada que no es la semana («¿cuánto
+  // cobré contra lo que hice este mes?»), la comparación es
+  // entre las dos cuentas de esa ventana, no entre dos
+  // semanas: cada cuenta con su cifra y la diferencia entre
+  // las dos (cacería 2, clase 4).
+  const vUnica = ventanaDe2(L, toks);
+  if (vUnica === "mes" || vUnica === "ano") {
+    const hU = hechoDe(L, vUnica), cU = cobradoDe(L, vUnica);
+    const dU = r2(cU - hU);
+    const vTxtU = ventanaTxt(vUnica, lang);
+    return { familia: "tramos", texto: es
+      ? `${vUnica === "mes" ? "Este mes" : "Este año"}: trabajo hecho ${usd(hU)} y cobrado ${usd(cU)}. Cada cuenta con su nombre: ${dU === 0 ? "cobraste lo mismo que hiciste" : `cobraste ${usd(Math.abs(dU))} ${dU > 0 ? "más" : "menos"} de lo que hiciste`} ${vTxtU}.`
+      : `${vUnica === "mes" ? "This month" : "This year"}: work completed ${usd(hU)} and collected ${usd(cU)}. Each count under its own name: ${dU === 0 ? "you collected the same as you completed" : `you collected ${usd(Math.abs(dU))} ${dU > 0 ? "more" : "less"} than you completed`} ${vTxtU}.` };
+  }
   const hP = hechoDe(L, "pasada"), hE = hechoDe(L, "semana");
   const cP = cobradoDe(L, "pasada"), cE = cobradoDe(L, "semana");
   // La comparación siempre cierra con sus diferencias hechas: la
@@ -7875,14 +7995,14 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     toks.includes("doble") || toks.includes("double") ||
     ((toks.includes("semana") || toks.includes("week")) &&
       ["mas", "menos", "mejor", "peor", "more", "less", "most", "better", "worse"].some((w) => toks.includes(w))) ||
-    ((toks.includes("contra") || toks.includes("against")) && (toks.includes("semana") || toks.includes("week"))) ||
+    ((toks.includes("contra") || toks.includes("against")) && (toks.includes("semana") || toks.includes("week") || toks.includes("mes") || toks.includes("month"))) ||
     hasPhrase(toks, "de una semana a la otra") || hasPhrase(toks, "from one week to the other") ||
     ((toks.includes("cayo") || toks.includes("fall") || toks.includes("fell")) && (toks.includes("semana") || toks.includes("week")));
   const esTramo = formaComparacion &&
     (anyGate(toks, GATES.cobrado) || anyGate(toks, GATES.hecho) ||
       (anyGate(toks, WINDOWS.semanaPasada) && anyGate(toks, WINDOWS.estaSemana)) ||
       anyGate(toks, WINDOWS.semanaPasada) || toks.includes("pasada") ||
-      ((toks.includes("contra") || toks.includes("against")) && (toks.includes("semana") || toks.includes("week"))) ||
+      ((toks.includes("contra") || toks.includes("against")) && (toks.includes("semana") || toks.includes("week") || toks.includes("mes") || toks.includes("month"))) ||
       hasPhrase(toks, "de una semana a la otra") || hasPhrase(toks, "from one week to the other") ||
       ((toks.includes("cayo") || toks.includes("fall") || toks.includes("fell")) && (toks.includes("semana") || toks.includes("week"))));
   // Las formas de fieles que otras familias se roban, resueltas
@@ -8104,6 +8224,17 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       return { familia: "desconocido", texto: es ? "Un crédito negativo no existe en el libro: el crédito es a favor del cliente, y lo que un cliente trae en contra se llama deuda." : "Negative credit does not exist in the book: credit is in the client's favor, and what a client carries against them is called debt.", ejemplos: EJEMPLOS.slice(0, 4) };
     }
   }
+  // La suma que entró de los pagos adelantados, nombrados
+  // como pagos («entró de pagos adelantados», «came in from
+  // advance payments»), es de lo cobrado, no del crédito: la
+  // puerta de planes responde el quién, el conteo y el
+  // crédito vivo, y esas formas suyas no se tocan — «me
+  // pagaron por adelantado», «¿cuántos clientes pagan por
+  // adelantado?» y «¿cuántos pagos fueron por adelantado?»
+  // son de planes por bancos asentados (cacería 2, clase 4).
+  if (!nombrado && (hasPhrase(toks, "pagos adelantados") || hasPhrase(toks, "advance payments")) &&
+      (toks.includes("entro") || toks.includes("entraron") || toks.includes("cuanto") || hasPhrase(toks, "how much") || hasPhrase(toks, "came in")) &&
+      !toks.includes("quien") && !toks.includes("quienes") && !toks.includes("who")) return respCobrado(L, lang, toks);
   if (!nombrado && anyGate(toks, GATES.planes)) return respPlanes(L, lang, toks);
   // «¿Cuánto cobré por el trabajo único?» pregunta por el único, no
   // por la ventana de cobrado: su forma vive en hecho, y sin ventana
