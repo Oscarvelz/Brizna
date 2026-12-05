@@ -55,15 +55,15 @@ export const GATES: Record<Exclude<Familia, "frontera" | "desconocido" | "client
     en: ["today", "for today", "do i have today"],
   },
   deuda: {
-    es: ["debe", "deben", "deuda", "deudas", "deudor", "deudores", "me debe", "me deben", "debiendo", "sin pagar", "no ha pagado", "nunca ha pagado", "nunca me ha pagado", "ha pagado nunca", "no me ha pagado", "me ha pagado nunca", "nunca han pagado", "nunca me han pagado", "no me han pagado", "han pagado nunca", "me han pagado nunca", "mas tiempo sin pagar", "quien debe", "cuanto me deben", "debe en total", "dejo de pagar", "dejaron de pagar", "los que no pagan"],
-    en: ["owe", "owes", "owed", "debt", "debts", "debtor", "debtors", "owes me", "owe me", "unpaid", "never paid", "hasnt paid", "has not paid", "longest without paying", "who owes", "owes in total", "stopped paying", "stop paying"],
+    es: ["debe", "deben", "deuda", "deudas", "deudor", "deudores", "me debe", "me deben", "debiendo", "sin pagar", "no ha pagado", "nunca ha pagado", "nunca me ha pagado", "ha pagado nunca", "no me ha pagado", "me ha pagado nunca", "nunca han pagado", "nunca me han pagado", "no me han pagado", "han pagado nunca", "me han pagado nunca", "mas tiempo sin pagar", "quien debe", "cuanto me deben", "debe en total", "dejo de pagar", "dejaron de pagar", "los que no pagan", "que no pagan", "fallando con la paga", "falla con la paga", "fallan con la paga"],
+    en: ["owe", "owes", "owed", "debt", "debts", "debtor", "debtors", "owes me", "owe me", "unpaid", "never paid", "hasnt paid", "has not paid", "longest without paying", "who owes", "owes in total", "stopped paying", "stop paying", "don t pay"],
   },
   cobrado: {
-    es: ["cobre", "cobrado", "cobrados", "cobramos", "me pagaron", "pagaron", "me pago", "quien me pago", "quien pago", "entro", "ha entrado", "propina", "propinas", "de propina", "gane", "ganaste", "cuantos pagos", "numero de pagos", "ultimo pago"],
+    es: ["cobre", "cobrado", "cobrados", "cobramos", "me pagaron", "pagaron", "me pago", "quien me pago", "quien pago", "entro", "ha entrado", "propina", "propinas", "de propina", "gane", "ganaste", "cuantos pagos", "numero de pagos", "ultimo pago", "llevo ganado", "llevo cobrado", "lana cobrada"],
     en: ["collect", "collected", "colect", "colected", "did i collect", "got paid", "get paid", "paid me", "pay me", "came in", "come in", "who paid", "who paid me", "tips", "tip", "in tips", "earned", "earn", "collections", "collection", "how many payments", "number of payments", "last payment", "was i paid", "paid for"],
   },
   hecho: {
-    es: ["hice", "hecho", "hechos", "trabajo hice", "cuanto trabajo", "cuanto hice", "trabaje", "cortes hice", "trabajos hice", "trabajo del", "trabajo de la", "trabajo de este", "como va el mes", "mes en trabajo", "que tal el mes", "como va la semana", "semana en trabajo", "trabajo unico", "unico", "produje", "cuenta los", "contar", "cuanto se hizo", "que se hizo", "cuanto se ha hecho"],
+    es: ["hice", "hecho", "hechos", "trabajo hice", "cuanto trabajo", "cuanto hice", "trabaje", "cortes hice", "trabajos hice", "trabajo del", "trabajo de la", "trabajo de este", "como va el mes", "mes en trabajo", "que tal el mes", "como va la semana", "semana en trabajo", "trabajo unico", "unico", "produje", "cuenta los", "contar", "cuanto se hizo", "que se hizo", "cuanto se ha hecho", "llevo trabajado", "llevo hecho"],
     en: ["did i do", "how much i did", "work did i do", "how much work", "jobs did i do", "cuts did i do", "did this week", "did this month", "work done", "month going", "going in work", "how is the month", "work this month", "work in the month", "did i work", "have i done", "month s work", "week s work", "one time job", "one time jobs", "didn t do", "did not do", "didn t i do", "produce", "count", "was done", "got done", "has been done"],
   },
   tramos: {
@@ -71,8 +71,8 @@ export const GATES: Record<Exclude<Familia, "frontera" | "desconocido" | "client
     en: ["versus", "vs", "compared", "compare", "compares", "last week versus", "difference between", "better or worse", "how much more", "or last", "up or down"],
   },
   precios: {
-    es: ["precio", "precios", "subir el precio", "subirle", "subir", "precio normal", "precio usual", "cuanto cobro por", "cobra por corte", "cobro por corte", "caro", "cara", "barato", "barata", "vale un corte", "vale el corte", "cuanto vale"],
-    en: ["price", "prices", "raise", "usual price", "normal price", "charge per", "charge for a cut", "charges", "charge less than", "charge more than", "expensive", "cheap", "cheapest", "lowest", "highest", "worth"],
+    es: ["precio", "precios", "subir el precio", "subirle", "subir", "precio normal", "precio usual", "cuanto cobro por", "cobra por corte", "cobro por corte", "caro", "cara", "barato", "barata", "vale un corte", "vale el corte", "cuanto vale", "pagan igual", "pagan lo mismo"],
+    en: ["price", "prices", "raise", "usual price", "normal price", "charge per", "charge for a cut", "charges", "charge less than", "charge more than", "expensive", "cheap", "cheapest", "lowest", "highest", "worth", "pay the same", "pay equally"],
   },
   hora: {
     es: ["por hora", "la hora", "mi hora", "gano por hora", "cobro por hora", "hora me deja", "mejor la hora", "paga mejor la hora", "tardo", "tarda", "toma mas tiempo", "tarda mas", "mas tiempo", "cuanto tardo", "cuanto tarda", "rapido", "rapida", "minutos", "medido", "cuanto tiempo", "cuanto me toma", "tiempo medido", "mismo tiempo"],
@@ -83,8 +83,8 @@ export const GATES: Record<Exclude<Familia, "frontera" | "desconocido" | "client
     en: ["losing", "at risk", "risk", "hasn t come", "has not come", "stopped coming", "stop coming", "am i losing", "paused", "on pause", "left the service", "quit", "about to leave", "cancelled", "canceled", "not cut in", "moves their", "move their", "has not been coming", "not been coming", "in danger", "danger of leaving", "not seen", "have not seen", "slipping away", "slipping", "without a cut", "risks", "will stop coming", "will leave"],
   },
   fieles: {
-    es: ["mejores clientes", "mejores", "fieles", "estrellas", "buenos clientes", "cliente fiel", "mis mejores", "mejor cliente", "mi mejor cliente", "ha dado mas", "da mas trabajo", "dan mas trabajo", "mas valioso", "de siempre", "mis regulares", "mejor clienta", "mas fiel", "cliente mas fiel", "peor cliente", "peor clienta"],
-    en: ["best clients", "best customers", "loyal", "stars", "top clients", "faithful", "best client", "best customer", "most work", "most valuable", "star", "given me the most", "regulars", "most loyal", "worst client", "worst customer"],
+    es: ["mejores clientes", "mejores", "fieles", "estrellas", "buenos clientes", "cliente fiel", "mis mejores", "mejor cliente", "mi mejor cliente", "ha dado mas", "da mas trabajo", "dan mas trabajo", "mas valioso", "de siempre", "mis regulares", "mejor clienta", "mas fiel", "cliente mas fiel", "peor cliente", "peor clienta", "mas me deja", "me da mas", "mas me da"],
+    en: ["best clients", "best customers", "loyal", "stars", "top clients", "faithful", "best client", "best customer", "most work", "most valuable", "star", "given me the most", "regulars", "most loyal", "worst client", "worst customer", "leaves me the most", "gives me the most"],
   },
   huecos: {
     es: ["hueco", "huecos", "dia libre", "esta libre", "que dia puedo", "que dia tengo libre", "meter a alguien", "espacio para", "dia tengo hueco", "cabe alguien", "tengo espacio", "hay espacio", "mas cargado", "dias libres", "dia vacio", "vacio", "no trabajo", "mas ligero", "agenda llena", "mas trabajos", "donde puedo poner", "ocupado", "libres", "dias trabajo", "carga"],
@@ -114,7 +114,7 @@ export const GATES: Record<Exclude<Familia, "frontera" | "desconocido" | "client
 
 /** Ventanas de tiempo que cobrado, hecho y tramos comparten. */
 export const WINDOWS = {
-  semanaPasada: { es: ["semana pasada", "la semana pasada"], en: ["last week"] },
+  semanaPasada: { es: ["semana pasada", "la semana pasada", "la pasada"], en: ["last week"] },
   estaSemana: { es: ["esta semana"], en: ["this week"] },
   esteMes: { es: ["este mes", "el mes", "del mes"], en: ["this month", "the month"] },
 } as const;
