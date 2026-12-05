@@ -504,6 +504,47 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
         : `No one owes you exactly ${usd(nEx)}: the live balances are ${saldos}.` };
     }
   }
+  // El «desde <mes>» filtra la lista por el nacimiento
+  // de la deuda (anexo E2 de la cacería de 3 horas, en
+  // disputa y fallado por el canon): «¿cuánto me deben
+  // desde diciembre?» servía la lista entera, con la
+  // deuda nacida en noviembre dentro y su fecha visible.
+  // La cerca: «desde hace» no es este filtro (es el
+  // brazo del que lleva más tiempo, arriba), y sin mes
+  // nombrado tras el «desde» no hay filtro. El mes se
+  // resuelve por la regla del mes nombrado.
+  {
+    const idxDesde = toks.findIndex((t) => t === "desde" || t === "since");
+    if (idxDesde >= 0 && toks[idxDesde + 1] !== "hace") {
+      const MES_ANY: Record<string, number> = { ...MES_TOK };
+      MESES_ES.forEach((n, i) => { MES_ANY[norm(n)] = i; });
+      MESES_EN.forEach((n, i) => { MES_ANY[n.toLowerCase()] = i; });
+      const mesTok = toks.slice(idxDesde + 1, idxDesde + 4).find((t) => MES_ANY[t] !== undefined);
+      if (mesTok !== undefined) {
+        const m = MES_ANY[mesTok];
+        const hoyY = Number(L.hoy.slice(0, 4));
+        const hoyM = Number(L.hoy.slice(5, 7));
+        const diff = (hoyM - (m + 1) + 12) % 12;
+        const anio = diff <= 6 ? hoyY - (m + 1 > hoyM ? 1 : 0) : hoyY + (m + 1 < hoyM ? 1 : 0);
+        const corte = `${anio}-${String(m + 1).padStart(2, "0")}-01`;
+        const filtrados = list.filter((c) => c.unpaidSince && c.unpaidSince >= corte);
+        const nombreMes = es ? MESES_ES[m] : MESES_EN[m];
+        if (filtrados.length === 0) {
+          return { familia: "deuda", texto: es
+            ? `Desde ${nombreMes} no te debe nadie: las deudas vivas nacieron antes de ese mes.`
+            : `No one has owed you since ${nombreMes}: the live debts started before that month.` };
+        }
+        const sumaF = filtrados.reduce((t, c) => t + c.balance, 0);
+        const lineasF = [...filtrados].sort((a, b) => b.balance - a.balance).map((c) => {
+          const desde = c.unpaidSince ? (es ? `, desde el ${fecha(c.unpaidSince, lang)}` : `, since ${fecha(c.unpaidSince, lang)}`) : "";
+          return `${nombreCorto(c)}: ${usd(c.balance)}${desde}`;
+        });
+        return { familia: "deuda", texto: (es
+          ? `Desde ${nombreMes} te deben ${usd(sumaF)} entre ${filtrados.length} ${filtrados.length === 1 ? "cliente" : "clientes"}: `
+          : `Since ${nombreMes} you are owed ${usd(sumaF)} across ${filtrados.length} ${filtrados.length === 1 ? "client" : "clients"}: `) + lineasF.join("; ") + "." };
+      }
+    }
+  }
   if (list.length === 0) {
     return { familia: "deuda", texto: es ? "Nadie te debe: la deuda viva está en cero." : "No one owes you: the live debt is zero.", base: ev.base[lang] };
   }
@@ -3936,8 +3977,15 @@ function clientesExcluidos(L: Lectura, toks: string[]): ClientRow[] {
           if (j >= 0 && m.every((w, k) => toks[j + k] === w)) hallados.set(c.id, { c, porApellido: esApellido });
         }
         // «sin el señor Luis»: la marca a distancia corta, con
-        // solo palabras de parada entre ella y el nombre.
-        for (let j = Math.max(0, i - 3); j < i; j++) {
+        // solo palabras de parada entre ella y el nombre. La
+        // distancia llega a cinco: «sin contar a los Sosa»
+        // trae la marca, el «contar», el artículo y el
+        // apellido, y con tres la exclusión no veía la marca
+        // y la pregunta caía en la declaración del apellido
+        // (anexo E2 de la cacería de 3 horas). La cerca es la
+        // misma: entre la marca y el nombre solo palabras de
+        // parada o el «contar».
+        for (let j = Math.max(0, i - 5); j < i; j++) {
           if ((toks[j] === "sin" || toks[j] === "without") && toks.slice(j + 1, i).every((t) => PARADA.has(t) || t === "contar" || t === "counting")) hallados.set(c.id, { c, porApellido: esApellido });
         }
       }
@@ -4251,6 +4299,39 @@ function respSumaCompuesta(L: Lectura, lang: Lang, toks: string[]): Respuesta | 
     return { familia: "tramos", texto: es
       ? `Entre lo cobrado y lo hecho, ${ventanaTxt(v, lang)} suman ${usd(c + h)}: ${usd(c)} cobrado y ${usd(h)} hecho.`
       : `Between what you collected and what you completed, ${ventanaTxt(v, lang)} they add up to ${usd(c + h)}: ${usd(c)} collected and ${usd(h)} completed.` };
+  }
+  // C0 · El apellido como grupo («¿cuánto me deben los
+  // Sosa?», anexo E2 de la cacería de 3 horas): el
+  // apellido con artículo de grupo y dos o más dueños es
+  // un conjunto nombrado, como la pareja por nombre, y
+  // su deuda se suma con sus partes. Sin el artículo, o
+  // con un nombre de pila de un dueño en la pregunta, el
+  // apellido sigue en su declaración de ambigüedad de la
+  // ficha: este brazo no elige a nadie, suma al grupo.
+  {
+    const ambG = apellidoMultiple(L, toks);
+    if (ambG) {
+      const idxAp = toks.indexOf(ambG.apellido);
+      const articuloGrupo = idxAp > 0 && ["los", "las", "the"].includes(toks[idxAp - 1]);
+      const algunNombre = ambG.duenos.some((c) => toks.includes(tokens(c.name)[0]));
+      const esDeudaG = toks.includes("debe") || toks.includes("deben") || toks.includes("deuda") || toks.includes("owes") || toks.includes("owe");
+      const exclG = new Set([...clientesExcluidos(L, toks), ...excluidosPorDescripcion(L, toks)].map((c) => c.id));
+      const delGrupo = ambG.duenos.filter((c) => !exclG.has(c.id));
+      if (articuloGrupo && !algunNombre && esDeudaG && delGrupo.length === ambG.duenos.length &&
+          !toks.includes("quien") && !toks.includes("who") && !toks.includes("o") &&
+          !["mas", "menos", "mayor", "menor", "more", "less", "than"].some((t) => toks.includes(t))) {
+        const ordenados = [...ambG.duenos].sort((a, b) => b.balance - a.balance);
+        const total = ordenados.reduce((t, c) => t + c.balance, 0);
+        const nombres = ordenados.map((c) => c.name);
+        const juntaNombres = nombres.length === 2
+          ? (es ? `${nombres[0]} y ${nombres[1]}` : `${nombres[0]} and ${nombres[1]}`)
+          : (es ? `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}` : `${nombres.slice(0, -1).join(", ")} and ${nombres[nombres.length - 1]}`);
+        const partes = ordenados.map((c) => `${c.name}: ${usd(c.balance)}`).join("; ");
+        return { familia: "deuda", texto: es
+          ? `Entre ${juntaNombres} te deben ${usd(total)}: ${partes}.`
+          : `Between ${juntaNombres} you are owed ${usd(total)}: ${partes}.` };
+      }
+    }
   }
   // C · Dos clientes juntos en una ventana.
   const nombradosTodos = L.clientes.filter((c) => {
