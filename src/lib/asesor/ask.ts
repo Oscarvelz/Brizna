@@ -4123,7 +4123,28 @@ function respExclusion(L: Lectura, lang: Lang, toks: string[], exSet: ClientRow[
   // luego cobrado («me deben» es deuda aunque «hecho»
   // también oiga la pregunta).
   if (esDeuda) {
-    const rest = deudores(L).filter((c) => !exIds.has(c.id));
+    // El conjunto de partida puede ser un grupo
+    // nombrado: «los Sosa sin contar a Bruno» recorta
+    // sobre los Sosa, no sobre el libro entero (la
+    // exclusión general servía $420 por $75; mutación
+    // sellada 11 de los anexos E1/E2). El grupo manda
+    // cuando el apellido trae su artículo, todos los
+    // excluidos son dueños del apellido y la exclusión
+    // es un subconjunto propio: si los excluidos son
+    // el grupo entero («sin contar a los Sosa»), la
+    // pregunta es la exclusión general del grupo y el
+    // conjunto de partida es el libro.
+    let base = deudores(L);
+    const ambX = apellidoMultiple(L, toks);
+    if (ambX) {
+      const idxAp = toks.indexOf(ambX.apellido);
+      const articuloGrupo = idxAp > 0 && ["los", "las", "the"].includes(toks[idxAp - 1]);
+      const duenosIds = new Set(ambX.duenos.map((c) => c.id));
+      if (articuloGrupo && exSet.length >= 1 && exSet.length < ambX.duenos.length && exSet.every((c) => duenosIds.has(c.id))) {
+        base = base.filter((c) => duenosIds.has(c.id));
+      }
+    }
+    const rest = base.filter((c) => !exIds.has(c.id));
     const suma = rest.reduce((t, c) => t + c.balance, 0);
     if (rest.length === 0) return { familia: "deuda", texto: es ? `Sin ${first}, nadie te debe.` : `Without ${first}, no one owes you.` };
     return { familia: "deuda", texto: es
@@ -4331,6 +4352,10 @@ function respSumaCompuesta(L: Lectura, lang: Lang, toks: string[]): Respuesta | 
           ? `Entre ${juntaNombres} te deben ${usd(total)}: ${partes}.`
           : `Between ${juntaNombres} you are owed ${usd(total)}: ${partes}.` };
       }
+      // El grupo con la exclusión dentro («los Sosa sin
+      // contar a Bruno») no es de este brazo: lo compone
+      // la exclusión con el grupo como conjunto de
+      // partida, en respExclusion, que corre antes.
     }
   }
   // C · Dos clientes juntos en una ventana.
@@ -4537,7 +4562,18 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     // borraba a la clienta de la pregunta.
     for (const c of L.clientes) for (const w of tokens(c.name)) REAL.add(w);
     const originales = [...toks];
+    // Las ventanas pegadas en una palabra se despegan
+    // aquí, en la normalización, para que todos los
+    // lectores vean la forma suelta: «elmespasado» era
+    // invisible y la pregunta caía en la semana por
+    // defecto (mutación sellada 8 de los anexos E1/E2).
+    const PEGADAS: Record<string, string[]> = {
+      elmespasado: ["el", "mes", "pasado"], lastmonth: ["last", "month"],
+      estemes: ["este", "mes"], thismonth: ["this", "month"],
+      estasemana: ["esta", "semana"], thisweek: ["this", "week"],
+    };
     toks = toks.flatMap((t) => {
+      if (PEGADAS[t]) return PEGADAS[t];
       // Las formas verbales (participios y futuros:
       // «casado», «pasará») no son errores de dedo de una
       // palabra de ventana, aunque queden a distancia 1:
@@ -8272,7 +8308,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     const VOCAB = new Set<string>();
     for (const g of Object.values(GATES)) for (const lista of [g.es, g.en]) for (const f of lista) for (const w of f.split(" ")) VOCAB.add(w);
     for (const g of Object.values(WINDOWS)) for (const lista of [g.es, g.en]) for (const f of lista) for (const w of f.split(" ")) VOCAB.add(w);
-    for (const w of ["me", "te", "se", "el", "la", "los", "las", "un", "una", "de", "del", "en", "con", "por", "para", "que", "es", "son", "hay", "sin", "sobre", "entre", "desde", "hasta", "ya", "si", "no", "y", "o", "a", "al", "lo", "como", "cuando", "donde", "quien", "quienes", "este", "esta", "esto", "ese", "esa", "clientes", "cliente", "dolares", "pesos", "total", "cuanto", "cuanta", "cuantos", "cuantas", "the", "a", "an", "of", "to", "in", "on", "is", "are", "was", "do", "does", "did", "have", "has", "my", "your", "and", "or", "if", "so", "me", "him", "them", "us", "we", "you", "he", "she", "they", "at", "by", "for", "with", "from", "not", "this", "that", "it", "its"]) VOCAB.add(w);
+    for (const w of ["me", "te", "se", "el", "la", "los", "las", "un", "una", "de", "del", "en", "con", "por", "para", "que", "es", "son", "hay", "sin", "sobre", "entre", "desde", "hasta", "ya", "si", "no", "y", "o", "a", "al", "lo", "como", "cuando", "donde", "quien", "quienes", "este", "esta", "esto", "ese", "esa", "clientes", "cliente", "personas", "persona", "gente", "dolares", "pesos", "total", "cuanto", "cuanta", "cuantos", "cuantas", "the", "a", "an", "of", "to", "in", "on", "is", "are", "was", "do", "does", "did", "have", "has", "my", "your", "and", "or", "if", "so", "me", "him", "them", "us", "we", "you", "he", "she", "they", "at", "by", "for", "with", "from", "not", "this", "that", "it", "its", "people", "person"]) VOCAB.add(w);
     for (const m of [...MESES_ES, ...MESES_EN]) VOCAB.add(norm(m));
     for (const c of L.clientes) for (const w of tokens(c.name)) VOCAB.add(w);
     const buena = (t: string): boolean => {
@@ -8293,31 +8329,42 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     // palabra exacta del vocabulario sobre la que solo
     // queda a distancia 1: sin ese peso, «de benen» (una
     // junta borrosa) le ganaba a «deben» (la junta
-    // exacta) por costar menos cambios.
+    // exacta) por costar menos cambios. Cada posición
+    // guarda un haz de hasta tres relecturas: con una
+    // sola, el prefijo barato y muerto («kobra» + «do»,
+    // palabra inglesa suelta) desplazaba al camino que
+    // sí completa («kobrado»), y la ventana partida de
+    // la mutación sellada 2 no se releía.
     const exacta = (t: string): boolean => VOCAB.has(t) || /^\d+$/.test(t);
     const n = toks.length;
-    const dp: (string[] | null)[] = new Array(n + 1).fill(null);
-    const costo: number[] = new Array(n + 1).fill(Infinity);
-    dp[0] = []; costo[0] = 0;
+    type Camino = { toks: string[]; costo: number };
+    const haz: Camino[][] = Array.from({ length: n + 1 }, () => []);
+    const mete = (celda: Camino[], c: Camino) => {
+      if (celda.some((x) => x.toks.join(" ") === c.toks.join(" "))) return;
+      celda.push(c);
+      celda.sort((a, b) => a.costo - b.costo);
+      if (celda.length > 3) celda.length = 3;
+    };
+    haz[0] = [{ toks: [], costo: 0 }];
     for (let i = 0; i < n; i++) {
-      if (dp[i] === null) continue;
-      const base = dp[i]!;
-      if (buena(toks[i]) && costo[i] + (exacta(toks[i]) ? 0 : 2) < costo[i + 1]) { dp[i + 1] = [...base, toks[i]]; costo[i + 1] = costo[i] + (exacta(toks[i]) ? 0 : 2); }
-      const sk = porEsqueleto(toks[i]);
-      if (sk && costo[i] + 1 < costo[i + 1]) { dp[i + 1] = [...base, sk]; costo[i + 1] = costo[i] + 1; }
-      if (i + 1 < n) {
-        const j2 = toks[i] + toks[i + 1];
-        if (buena(j2) && costo[i] + (exacta(j2) ? 1 : 3) < costo[i + 2]) { dp[i + 2] = [...base, j2]; costo[i + 2] = costo[i] + (exacta(j2) ? 1 : 3); }
-        if (i + 2 < n) {
-          const j3 = j2 + toks[i + 2];
-          if (buena(j3) && costo[i] + (exacta(j3) ? 1 : 3) < costo[i + 3]) { dp[i + 3] = [...base, j3]; costo[i + 3] = costo[i] + (exacta(j3) ? 1 : 3); }
+      for (const base of haz[i]) {
+        if (buena(toks[i])) mete(haz[i + 1], { toks: [...base.toks, toks[i]], costo: base.costo + (exacta(toks[i]) ? 0 : 2) });
+        const sk = porEsqueleto(toks[i]);
+        if (sk) mete(haz[i + 1], { toks: [...base.toks, sk], costo: base.costo + 1 });
+        if (i + 1 < n) {
+          const j2 = toks[i] + toks[i + 1];
+          if (buena(j2)) mete(haz[i + 2], { toks: [...base.toks, j2], costo: base.costo + (exacta(j2) ? 1 : 3) });
+          if (i + 2 < n) {
+            const j3 = j2 + toks[i + 2];
+            if (buena(j3)) mete(haz[i + 3], { toks: [...base.toks, j3], costo: base.costo + (exacta(j3) ? 1 : 3) });
+          }
         }
       }
     }
-    const releida = dp[n];
-    if (releida && costo[n] > 0 && costo[n] <= 6 && releida.join(" ") !== toks.join(" ")) {
+    for (const cand of haz[n]) {
+      if (cand.costo === 0 || cand.costo > 6 || cand.toks.join(" ") === toks.join(" ")) continue;
       reparandoOrtografia = true;
-      const r2 = preguntarCrudo(L, releida.join(" "), lang);
+      const r2 = preguntarCrudo(L, cand.toks.join(" "), lang);
       reparandoOrtografia = false;
       if (r2.familia !== "desconocido") return r2;
     }
