@@ -125,6 +125,13 @@ function ventanaDe2(L: Lectura, toks: string[]): Ventana | null {
  *  fragmento nombraba la semana sirviendo su cifra
  *  (cacería 3H, clase S). */
 function ventanaFragmento(toks: string[]): Ventana | null {
+  // La ventana pegada en una sola palabra («estemes»,
+  // «estasemana») manda entera, en cualquier largo de
+  // pregunta: «q an cobrado estemes» servía la semana
+  // por el mes pegado (anexo E1 de la cacería de 3
+  // horas, familia S).
+  if (toks.includes("estemes") || toks.includes("thismonth")) return "mes";
+  if (toks.includes("estasemana") || toks.includes("thisweek")) return "semana";
   if (toks.length > 3) return null;
   if (toks.includes("mes") || toks.includes("month")) return "mes";
   return null;
@@ -4399,6 +4406,10 @@ export function preguntar(L: Lectura, pregunta: string, lang: Lang): Respuesta {
  *  vuelvan a partir entre sí. */
 let profundidadDivision = 0;
 
+/** La guarda de la reparación ortográfica del final: la
+ *  pregunta releída no se vuelve a reparar. */
+let reparandoOrtografia = false;
+
 function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   const es = lang === "es";
   // La coma de miles es parte de la cifra («$2,027»):
@@ -5682,6 +5693,29 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         (toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
         (toks.includes("debe") || toks.includes("deben") || toks.includes("owes") || toks.includes("owe"))) {
       return respDeuda(L, lang, toks);
+    }
+  }
+  // El pronombre suelto en pregunta simple: «¿cuánto me
+  // debe él?», «¿y ella cuánto me debe?» servían la lista
+  // entera de la deuda, resolviendo el pronombre en
+  // silencio a nadie y a todos. La clase T de la 1.6.79
+  // lo declaró en la pregunta doble; en la simple manda
+  // la misma regla: sin un nombre en la pregunta, el
+  // pronombre se declara (anexo E1 de la cacería de 3
+  // horas, clase T en su forma simple). El «el» solo
+  // cuenta como pronombre en su sitio de sujeto tras el
+  // verbo o al final; el artículo no se toca.
+  if (!nombrado) {
+    const pronFuerte = toks.find((t) => ["ella", "ellas", "ellos", "she", "he"].includes(t));
+    const elSujeto = toks.length > 0 && toks[toks.length - 1] === "el" ? "el" : undefined;
+    const pronSuelto = pronFuerte ?? elSujeto;
+    const verboPersona = toks.some((t) => ["debe", "deben", "deve", "cobra", "cobran", "paga", "pagan", "tarda", "tardan", "cuesta", "cuestan", "owes", "owe", "pays", "charges", "takes"].includes(t)) || anyGate(toks, GATES.deuda);
+    if (pronSuelto && verboPersona) {
+      const original = pregunta.split(/\s+/).map((w) => w.replace(/[¿?¡!.,;:()"']/g, "")).find((w) => norm(w) === pronSuelto);
+      const bonito = pronSuelto === "el" ? "él" : (original ?? pronSuelto);
+      return { familia: "desconocido", texto: es
+        ? `No la puedo responder tal como viene: su «${bonito}» no tiene un nombre en la pregunta. Si me das el nombre, te respondo.`
+        : `I cannot answer it as it stands: its "${bonito}" has no name in the question. Give me the name and I will answer.`, ejemplos: EJEMPLOS.slice(0, 4) };
     }
   }
   // Dos nombres con mayúscula que no están en el libro, en una
@@ -8138,6 +8172,73 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         if (falsa[fam]) return falsa[fam];
         return respFrontera(L, fam as FronteraKind, lang);
       }
+    }
+  }
+  // La reparación de la palabra partida (anexo E1 de
+  // la cacería de 3 horas): el dictado parte palabras
+  // («kua nto me de ben en to tal», «kuantos clientes
+  // me de ven») y a veces deja el esqueleto de
+  // consonantes («cuanto me dbn»). Solo se intenta
+  // aquí, donde la pregunta ya cayó en desconocido:
+  // se busca una relectura entera con el vocabulario
+  // cerrado de la casa (las palabras de las puertas,
+  // las de función, los meses y los nombres del
+  // libro), juntando piezas contiguas o leyendo un
+  // esqueleto sin vocales, y la pregunta releída se
+  // responde solo si resuelve. Sin relectura entera
+  // no se toca nada: el desconocido honesto manda.
+  if (!reparandoOrtografia) {
+    const VOCAB = new Set<string>();
+    for (const g of Object.values(GATES)) for (const lista of [g.es, g.en]) for (const f of lista) for (const w of f.split(" ")) VOCAB.add(w);
+    for (const g of Object.values(WINDOWS)) for (const lista of [g.es, g.en]) for (const f of lista) for (const w of f.split(" ")) VOCAB.add(w);
+    for (const w of ["me", "te", "se", "el", "la", "los", "las", "un", "una", "de", "del", "en", "con", "por", "para", "que", "es", "son", "hay", "sin", "sobre", "entre", "desde", "hasta", "ya", "si", "no", "y", "o", "a", "al", "lo", "como", "cuando", "donde", "quien", "quienes", "este", "esta", "esto", "ese", "esa", "clientes", "cliente", "dolares", "pesos", "total", "cuanto", "cuanta", "cuantos", "cuantas", "the", "a", "an", "of", "to", "in", "on", "is", "are", "was", "do", "does", "did", "have", "has", "my", "your", "and", "or", "if", "so", "me", "him", "them", "us", "we", "you", "he", "she", "they", "at", "by", "for", "with", "from", "not", "this", "that", "it", "its"]) VOCAB.add(w);
+    for (const m of [...MESES_ES, ...MESES_EN]) VOCAB.add(norm(m));
+    for (const c of L.clientes) for (const w of tokens(c.name)) VOCAB.add(w);
+    const buena = (t: string): boolean => {
+      if (VOCAB.has(t) || /^\d+$/.test(t)) return true;
+      if (t.length < 4) return false;
+      for (const w of VOCAB) if (w.length >= 4 && Math.abs(w.length - t.length) <= 1 && distancia1(t, w)) return true;
+      return false;
+    };
+    const esqueleto = (t: string) => t.replace(/[aeiou]/g, "");
+    const porEsqueleto = (t: string): string | null => {
+      if (/[aeiou]/.test(t) || t.length < 3 || t.length > 5) return null;
+      const halladas = [...VOCAB].filter((w) => w.length >= 4 && esqueleto(w) === t);
+      return halladas.length === 1 ? halladas[0] : null;
+    };
+    // Programación dinámica sobre las posiciones: en
+    // cada paso se conserva la pieza, se juntan dos o
+    // tres, o se lee el esqueleto. El costo prefiere la
+    // palabra exacta del vocabulario sobre la que solo
+    // queda a distancia 1: sin ese peso, «de benen» (una
+    // junta borrosa) le ganaba a «deben» (la junta
+    // exacta) por costar menos cambios.
+    const exacta = (t: string): boolean => VOCAB.has(t) || /^\d+$/.test(t);
+    const n = toks.length;
+    const dp: (string[] | null)[] = new Array(n + 1).fill(null);
+    const costo: number[] = new Array(n + 1).fill(Infinity);
+    dp[0] = []; costo[0] = 0;
+    for (let i = 0; i < n; i++) {
+      if (dp[i] === null) continue;
+      const base = dp[i]!;
+      if (buena(toks[i]) && costo[i] + (exacta(toks[i]) ? 0 : 2) < costo[i + 1]) { dp[i + 1] = [...base, toks[i]]; costo[i + 1] = costo[i] + (exacta(toks[i]) ? 0 : 2); }
+      const sk = porEsqueleto(toks[i]);
+      if (sk && costo[i] + 1 < costo[i + 1]) { dp[i + 1] = [...base, sk]; costo[i + 1] = costo[i] + 1; }
+      if (i + 1 < n) {
+        const j2 = toks[i] + toks[i + 1];
+        if (buena(j2) && costo[i] + (exacta(j2) ? 1 : 3) < costo[i + 2]) { dp[i + 2] = [...base, j2]; costo[i + 2] = costo[i] + (exacta(j2) ? 1 : 3); }
+        if (i + 2 < n) {
+          const j3 = j2 + toks[i + 2];
+          if (buena(j3) && costo[i] + (exacta(j3) ? 1 : 3) < costo[i + 3]) { dp[i + 3] = [...base, j3]; costo[i + 3] = costo[i] + (exacta(j3) ? 1 : 3); }
+        }
+      }
+    }
+    const releida = dp[n];
+    if (releida && costo[n] > 0 && costo[n] <= 6 && releida.join(" ") !== toks.join(" ")) {
+      reparandoOrtografia = true;
+      const r2 = preguntarCrudo(L, releida.join(" "), lang);
+      reparandoOrtografia = false;
+      if (r2.familia !== "desconocido") return r2;
     }
   }
   return {
