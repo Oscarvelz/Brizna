@@ -4542,6 +4542,31 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
     }
     return { familia: "cliente", texto: (es ? `Sí: ${n} no tiene trabajos sin pagar anotados.` : `Yes: ${n} has no unpaid jobs on record.`) + ultimoTxt };
   }
+  // Lo dado no es lo hecho (cacería 2, clase 12):
+  // «¿cuánto me ha dado en el año?» se suma del libro
+  // de pagos, no del trabajo hecho, y las dos cuentas
+  // se nombran para que no se confundan. El mes tiene
+  // su brazo asentado y no se toca.
+  if ((toks.includes("cuanto") || toks.includes("cuanta") || hasPhrase(toks, "how much")) &&
+      (toks.includes("dado") || toks.includes("dio") || hasPhrase(toks, "ha dado") || toks.includes("given") || toks.includes("gave") || toks.includes("pagado") || toks.includes("paid")) &&
+      !toks.includes("trabajo") && !toks.includes("work") &&
+      ventanaDe2(L, toks) !== "mes") {
+    const vD = ventanaDe2(L, toks);
+    let suyos = L.pagos.filter((x) => x.clienteId === c.id && (x.clase === "paid" || x.clase === "prepaid"));
+    if (vD === "semana") {
+      const lunes = lunesDeISO(L.hoy);
+      const domingo = menosDiasISO(lunes, -6);
+      suyos = suyos.filter((x) => x.fecha >= lunes && x.fecha <= domingo);
+    }
+    const sumaD = suyos.reduce((t, x) => t + x.monto, 0);
+    const hechoTxt = p && p.valor12 > 0 ? (es ? ` El trabajo hecho para ${n} suma ${usd(p.valor12)} en 12 meses: lo dado y lo hecho son cuentas distintas.` : ` The work done for ${n} adds up to ${usd(p.valor12)} over 12 months: what was given and what was done are different accounts.`) : "";
+    const vTxtD = vD === "semana" ? (es ? "esta semana" : "this week") : (es ? "en el año" : "this year");
+    if (!suyos.length) return { familia: "cliente", texto: (es ? `${n} no te ha dado nada ${vTxtD}: no hay pagos suyos en el libro.` : `${n} has given you nothing ${vTxtD}: there are no payments of theirs in the book.`) + hechoTxt };
+    const reciente = [...suyos].sort((a, b) => (a.fecha < b.fecha ? 1 : -1))[0];
+    return { familia: "cliente", texto: (es
+      ? `${n} te ha dado ${usd(sumaD)} ${vTxtD}, en ${suyos.length} ${suyos.length === 1 ? "pago" : "pagos"}; el más reciente, ${usd(reciente.monto)} el ${fecha(reciente.fecha, lang)}.`
+      : `${n} has given you ${usd(sumaD)} ${vTxtD}, across ${suyos.length} ${suyos.length === 1 ? "payment" : "payments"}; the most recent, ${usd(reciente.monto)} on ${fecha(reciente.fecha, lang)}.`) + hechoTxt };
+  }
   // El primer pago es el otro extremo de la lista: el más antiguo
   // anotado, no el más reciente.
   if (hasPhrase(toks, "primer pago") || hasPhrase(toks, "first payment") || hasPhrase(toks, "primera vez que pago") || hasPhrase(toks, "first time they paid")) {
@@ -6115,6 +6140,21 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     return { familia: "desconocido", texto: es
       ? "Eso no lo sé desde el libro: las consecuencias de lo que no ha pasado no están escritas. El libro trae lo anotado y lo hecho, no lo que pasaría."
       : "That I cannot know from the book: the consequences of what has not happened are not written. The book holds what is noted and done, not what would happen.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
+  // La comparación de lo dado entre dos clientes
+  // (cacería 2, clase 12): se suman los pagos de cada
+  // uno, no su trabajo hecho.
+  {
+    const dadosCmp = L.clientes.filter((c) => hasPhrase(toks, tokens(c.name).join(" ")));
+    if (dadosCmp.length === 2 && (toks.includes("dado") || hasPhrase(toks, "ha dado") || toks.includes("given") || toks.includes("gave")) && (toks.includes("mas") || toks.includes("more"))) {
+      const sumaDado = (c: ClientRow) => L.pagos.filter((p) => p.clienteId === c.id && (p.clase === "paid" || p.clase === "prepaid")).reduce((t, p) => t + p.monto, 0);
+      const [aC, bC] = dadosCmp;
+      const sA = sumaDado(aC), sB = sumaDado(bC);
+      const gana = sA === sB ? null : sA > sB ? aC : bC;
+      return { familia: "cobrado", texto: es
+        ? (gana ? `${gana.name} te ha dado más en el año: ${usd(Math.max(sA, sB))} contra ${usd(Math.min(sA, sB))} de ${gana === aC ? bC.name : aC.name}. Lo dado sale del libro de pagos; el trabajo hecho es otra cuenta.` : `${aC.name} y ${bC.name} te han dado lo mismo en el año: ${usd(sA)} cada uno. Lo dado sale del libro de pagos; el trabajo hecho es otra cuenta.`)
+        : (gana ? `${gana.name} has given you more this year: ${usd(Math.max(sA, sB))} against ${usd(Math.min(sA, sB))} from ${gana === aC ? bC.name : aC.name}. What was given comes from the payments book; the work done is a different account.` : `${aC.name} and ${bC.name} have given you the same this year: ${usd(sA)} each. What was given comes from the payments book; the work done is a different account.`) };
+    }
   }
   // La suma compuesta (cacería extrema, clase E): dos
   // ventanas, dos cuentas o dos clientes juntos se
