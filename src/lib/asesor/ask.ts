@@ -4931,6 +4931,95 @@ function nombreSinEscudo(toks: string[], pregunta: string): string | null {
   return null;
 }
 
+/** El nombre completo que no está en el libro (cacería 2,
+ *  clase 7): un tramo de palabras con mayúscula que no casa
+ *  con la ficha de ningún cliente, o un tratamiento seguido
+ *  de una palabra con mayúscula ajena al libro. La frontera
+ *  manda antes que el despacho de familias: un nombre
+ *  completo solo casa con el nombre completo, y el nombre
+ *  de pila de otro cliente no lo acomoda. */
+function nombreCompletoFuera(L: Lectura, toks: string[], pregunta: string): string | null {
+  const crudas = pregunta.split(/\s+/);
+  const originales = crudas.map((w) => w.replace(/[¿?¡!.,;:()"']/g, ""));
+  // Title Case entero o todo en mayúsculas: la capitalización
+  // no trae señal de nombre (la cerca del escudo asentado).
+  if (originales.length > 1 && originales.every((w) => w === "" || /^[A-ZÁÉÍÓÚÑÜ]/.test(w))) return null;
+  const conocidos = new Set(L.clientes.flatMap((c) => tokens(c.name)));
+  const meses = new Set([...MESES_ES.map((m) => norm(m)), ...MESES_EN.map((m) => m.toLowerCase())]);
+  const HONOR = new Set(["senor", "senora", "mr", "mrs", "dr", "sr", "sra"]);
+  const SALUDOS = new Set(["buenos", "buenas", "good", "feliz", "happy", "hola"]);
+  // La palabra de superficie se lee por su primer token
+  // normalizado sobre la palabra cruda: el posesivo y la
+  // contracción ingleses («López's», «What's», «Didn't»)
+  // nombran a su raíz.
+  // Tratamiento + palabra ajena: «el señor Herrera».
+  for (let i = 0; i + 1 < toks.length; i++) {
+    if (HONOR.has(toks[i])) {
+      const sig = toks[i + 1];
+      const orig = originales.find((w) => norm(w) === sig);
+      if (orig && /^[A-ZÁÉÍÓÚÑÜ]/.test(orig) && !conocidos.has(sig) && !meses.has(sig)) return orig;
+    }
+  }
+  // Tramos de palabras con mayúscula. La primera palabra de
+  // la pregunta nunca forma tramo (la cerca del escudo
+  // asentado): en inglés la pregunta abre con el auxiliar
+  // en mayúscula y «Do I», «Will Carmen» o «Entre Carmen»
+  // se leían como nombres ajenos. Las palabras de parada
+  // y las conjunciones rompen el tramo.
+  const ROMPE = new Set([...PARADA, "y", "e", "o", "u", "and", "or",
+    "cuanto", "cuanta", "cuantos", "cuando", "quien", "quienes", "como", "donde", "cual", "cuales",
+    "which", "what", "when", "who", "how", "why", "desde", "since"]);
+  // Las palabras que abren pregunta (el auxiliar inglés,
+  // la preposición, el interrogativo) no abren tramo
+  // aunque vayan en mayúscula; un nombre que abre la
+  // pregunta sí («Elena Paz es de temporada?»).
+  const ABRE = new Set(["will", "do", "does", "did", "didn", "has", "have", "am", "is", "are", "was", "were", "can", "could", "should", "would", "entre", "between", "si", "if", "cuando", "when", "cuanto", "cuanta", "cuantos", "how", "que", "what", "quien", "quienes", "who", "dame", "give", "tell", "dime", "hay", "tengo", "esta", "estan", "es", "son", "tiene", "tienen", "count"]);
+  // Los tramos se guardan como índices: la lectura
+  // normalizada sale de la palabra cruda, donde el
+  // apóstrofo inglés separa («López's» → lopez, «Didn't»
+  // → didn); la palabra ya limpia de signos los funde
+  // («Lópezs», «Didnt») y falsea la comparación.
+  const pnC = (idx: number) => norm(crudas[idx]).split(" ")[0];
+  const tramos: number[][] = [];
+  let actual: number[] = [];
+  originales.forEach((w, idx) => {
+    const cap = /^[A-ZÁÉÍÓÚÑÜ]/.test(w) && !ROMPE.has(pnC(idx)) && !(idx === 0 && ABRE.has(pnC(idx)));
+    if (cap) actual.push(idx);
+    else { if (actual.length) tramos.push(actual); actual = []; }
+  });
+  if (actual.length) tramos.push(actual);
+  for (const tramo of tramos) {
+    let idxs = [...tramo];
+    while (idxs.length && HONOR.has(pnC(idxs[0]))) idxs.shift();
+    if (idxs.length < 2) continue;
+    if (SALUDOS.has(pnC(idxs[0]))) continue;
+    if (idxs.some((i) => meses.has(pnC(i)))) continue;
+    const junto = idxs.map((i) => pnC(i)).join(" ");
+    if (L.clientes.some((c) => norm(c.name) === junto)) continue;
+    return idxs.map((i) => originales[i]).join(" ");
+  }
+  return null;
+}
+
+/** El nombre de pila suelto con dos o más dueños en el
+ *  libro (cacería 2, clase 7): no se resuelve en silencio
+ *  al primero de la lista. Un nombre completo en la
+ *  pregunta apaga la ambigüedad. */
+function pilaAmbigua(L: Lectura, toks: string[]): ClientRow[] | null {
+  if (L.clientes.some((c) => hasPhrase(toks, norm(c.name)))) return null;
+  const porPila = new Map<string, ClientRow[]>();
+  for (const c of L.clientes) {
+    const p = tokens(c.name)[0];
+    if (p && p.length >= 3 && toks.includes(p)) {
+      const arr = porPila.get(p) ?? [];
+      arr.push(c);
+      porPila.set(p, arr);
+    }
+  }
+  for (const arr of porPila.values()) if (arr.length >= 2) return arr;
+  return null;
+}
+
 /** Personas descritas, no nombradas: «el vecino», «la señora» — en el libro
  *  no hay nadie con esa descripción, y se declara en vez de acomodar. */
 const DESCRIPTORES = ["vecino", "vecina", "senor", "senora", "hombre", "mujer", "neighbor", "neighbour", "guy", "lady", "gentleman", "man", "woman"];
@@ -5576,6 +5665,25 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     return { familia: "desconocido", texto: lang === "es" ? "El libro no compara direcciones entre clientes: cada ficha trae la suya tal como está escrita, sin cruzarlas." : "The book does not compare addresses across clients: each file carries its own as written, with no cross-check.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
   const nombrado = clienteNombrado(L, toks);
+  // La frontera del nombre completo manda antes que el
+  // despacho (cacería 2, clase 7): un nombre completo que
+  // no está en el libro se declara, en cualquier familia,
+  // y el nombre de pila de otro cliente no lo acomoda
+  // («Elena Paz» recibía la ficha, el teléfono y la
+  // temporada de Elena Cruz). Sin contexto de pregunta de
+  // personas no se dispara.
+  {
+    const fueraN = nombreCompletoFuera(L, toks, pregunta);
+    if (fueraN && (Object.values(GATES).some((g) => anyGate(toks, g)) ||
+        hasPhrase(toks, "al dia") || hasPhrase(toks, "up to date") ||
+        toks.includes("toca") || toks.includes("telefono") || toks.includes("phone") ||
+        toks.includes("direccion") || toks.includes("address") || toks.includes("corte") || toks.includes("cut") ||
+        toks.includes("dado") || toks.includes("given") || toks.includes("gave"))) {
+      return { familia: "desconocido", texto: es
+        ? `En el libro no hay ningún cliente llamado ${fueraN}: solo puedo hablar de tus clientes anotados.`
+        : `There is no client named ${fueraN} in the book: I can only speak about your noted clients.`, ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+  }
   // La exclusión nombrada (cacería extrema, clase A): si la
   // pregunta saca a un cliente de la cuenta, la respuesta es
   // el conjunto recortado, nunca la ficha del excluido. Solo
@@ -5602,6 +5710,36 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   {
     const rS = respSumaCompuesta(L, lang, toks);
     if (rS) return rS;
+  }
+  // El nombre de pila con dos dueños no se resuelve en
+  // silencio (cacería 2, clase 7): se declara la
+  // ambigüedad y se responde por cada dueño, releyendo la
+  // pregunta con su nombre completo. Con cuatro o más
+  // dueños se declara y se pide el nombre completo, como
+  // hace el apellido con dos dueños.
+  {
+    const duenosP = pilaAmbigua(L, toks);
+    if (duenosP) {
+      const pilaTok = tokens(duenosP[0].name)[0];
+      const pilaBonita = pregunta.split(/\s+/).map((w) => w.replace(/[¿?¡!.,;:()"']/g, "")).find((w) => norm(w) === pilaTok) ?? pilaTok;
+      const nombres = duenosP.map((c) => c.name).join(", ");
+      if (duenosP.length >= 4) {
+        return { familia: "cliente", texto: es
+          ? `En el libro hay ${duenosP.length} clientes que se llaman ${pilaBonita}: ${nombres}. Dime el nombre completo y te respondo por su ficha.`
+          : `The book holds ${duenosP.length} clients named ${pilaBonita}: ${nombres}. Give me the full name and I will answer from their file.` };
+      }
+      const partesR: string[] = [];
+      for (const c of duenosP) {
+        const palabras = pregunta.split(/\s+/);
+        const idxP = palabras.findIndex((w) => norm(w.replace(/[¿?¡!.,;:()"']/g, "")) === pilaTok);
+        if (idxP < 0) { partesR.push(respCliente(L, lang, toks, c).texto); continue; }
+        palabras[idxP] = c.name;
+        partesR.push(preguntarCrudo(L, palabras.join(" "), lang).texto);
+      }
+      return { familia: "cliente", texto: (es
+        ? `En el libro hay ${duenosP.length} clientes que se llaman ${pilaBonita}: ${nombres}. Te respondo por cada uno: `
+        : `The book holds ${duenosP.length} clients named ${pilaBonita}: ${nombres}. Here is each one: `) + partesR.join(" ") };
+    }
   }
   // La suma o el total de un conjunto apartado
   // (archivados, vetado) sin palabra de deuda en la
