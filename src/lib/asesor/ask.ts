@@ -1571,6 +1571,71 @@ function respExclusionGrupo(L: Lectura, lang: Lang, toks: string[]): Respuesta |
   return null;
 }
 
+// Los grupos por ritmo y por banda (cacería 2, clase
+// 10): el ritmo de cada ficha y el precio de cada
+// ficha se preguntan también como grupo, sobre los
+// clientes activos, y el conteo de activos sin próximo
+// corte puesto sale de la agenda, no del próximo corte.
+function respGrupos(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (p: string) => hasPhrase(toks, p);
+  const act = L.clientes.filter((c) => c.isActive && !c.blacklisted);
+  if (tiene("planes") || tiene("plan")) return null;
+  const pideConteo = tiene("cuantos") || tiene("cuantas") || frase("how many") || tiene("quienes");
+  // Banda de precio: cuántos cobran o pagan en un tramo.
+  if (pideConteo && (tiene("cobran") || tiene("pagan") || tiene("cobra") || tiene("paga") || tiene("charge") || tiene("pay"))) {
+    let n = -1;
+    for (let i = 0; i < toks.length; i++) { const v = Number(toks[i]); if (Number.isFinite(v) && v > 0) { n = v; break; } }
+    if (n > 0) {
+      const menos = tiene("menos") || tiene("less") || frase("menos de") || frase("less than");
+      const mas = frase("o mas") || frase("o más") || frase("or more") || frase("mas de") || frase("more than") || frase("at least");
+      if (menos || mas) {
+        const sel = act.filter((c) => (menos ? c.pricePerCut < n : c.pricePerCut >= n));
+        const lista = sel.map((c) => `${c.name} (${usd(c.pricePerCut)})`).join(", ");
+        return { familia: "precios", texto: es
+          ? `${sel.length} cliente${sel.length === 1 ? "" : "s"} ${menos ? "cobran" : "pagan"} ${menos ? "menos de" : `${usd(n)} o más`}${menos ? ` ${usd(n)}` : ""} entre tus activos${sel.length ? `: ${lista}` : ""}.`
+          : `${sel.length} client${sel.length === 1 ? "" : "s"} ${menos ? "charge" : "pay"} ${menos ? `less than ${usd(n)}` : `${usd(n)} or more`} among your active ones${sel.length ? `: ${lista}` : ""}.` };
+      }
+    }
+  }
+  // Grupo por ritmo: semanal, quincenal, mensual, o
+  // «cada N días» dicho como grupo.
+  {
+    let dias = -1;
+    let nombreRitmo = "";
+    if (tiene("semanal") || tiene("semanales") || tiene("weekly")) { dias = 7; nombreRitmo = es ? "de corte semanal" : "on a weekly cut"; }
+    else if (tiene("quincenal") || tiene("quincenales") || tiene("biweekly")) { dias = 14; nombreRitmo = es ? "de corte quincenal" : "on a biweekly cut"; }
+    else if (tiene("mensual") || tiene("mensuales") || tiene("monthly")) { dias = 30; nombreRitmo = es ? "mensuales" : "monthly"; }
+    else {
+      for (let i = 0; i + 2 < toks.length; i++) {
+        if (toks[i] === "cada" && (toks[i + 2] === "dias" || toks[i + 2] === "days")) {
+          const v = Number(toks[i + 1]);
+          if (Number.isFinite(v) && v > 0) { dias = v; nombreRitmo = es ? `de cada ${v} días` : `every ${v} days`; break; }
+        }
+      }
+      if (dias < 0 && frase("cada semana")) { dias = 7; nombreRitmo = es ? "de corte semanal" : "on a weekly cut"; }
+      if (dias < 0 && frase("cada mes")) { dias = 30; nombreRitmo = es ? "mensuales" : "monthly"; }
+    }
+    if (dias > 0 && (pideConteo || tiene("tengo") || frase("son los") || tiene("son"))) {
+      const sel = act.filter((c) => c.frequencyDays === dias);
+      const lista = sel.map((c) => c.name).join(", ");
+      return { familia: "cliente", texto: es
+        ? `Tienes ${sel.length} clientes ${nombreRitmo} entre tus activos${sel.length ? `: ${lista}` : ""}.`
+        : `You have ${sel.length} clients ${nombreRitmo} among your active ones${sel.length ? `: ${lista}` : ""}.` };
+    }
+  }
+  // Activos sin próximo corte puesto: el conteo, no el
+  // próximo corte.
+  if (pideConteo && (frase("proximo corte") || frase("next cut")) && (tiene("sin") || tiene("no") || tiene("without"))) {
+    const sel = act.filter((c) => !c.nextCutDate);
+    return { familia: "hoy", texto: es
+      ? `${sel.length} de tus ${act.length} clientes activos no tienen próximo corte puesto.`
+      : `${sel.length} of your ${act.length} active clients have no next cut set.` };
+  }
+  return null;
+}
+
 // La proyección con base (cacería 2, clase 8): el
 // supuesto cuya cifra sale de sumar lo que el libro ya
 // trae tiene puerta, y cada respuesta declara su base.
@@ -5993,6 +6058,12 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         ? `En el libro hay ${duenosP.length} clientes que se llaman ${pilaBonita}: ${nombres}. Te respondo por cada uno: `
         : `The book holds ${duenosP.length} clients named ${pilaBonita}: ${nombres}. Here is each one: `) + partesR.join(" ") };
     }
+  }
+  // Los grupos por ritmo y por banda, y el conteo sin
+  // próximo corte (cacería 2, clase 10).
+  if (!nombrado) {
+    const rG = respGrupos(L, lang, toks);
+    if (rG) return rG;
   }
   // La proyección con base (cacería 2, clase 8): el
   // supuesto con cifra en el libro se compone aquí,
