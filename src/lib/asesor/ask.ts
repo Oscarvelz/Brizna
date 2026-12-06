@@ -1488,6 +1488,89 @@ const puenteFicha = (c: ClientRow, lang: Lang, verbo?: string): Puente => ({
   etiqueta: lang === "es" ? `${verbo ?? "Ver la ficha de"} ${primerNombre(c)}` : `Open ${primerNombre(c)}'s file`,
 });
 
+// La exclusión por grupo compone (cacería 2, clase 9):
+// «sin contar a los pausados», «sin el trabajo de los
+// vetados», «sin contar a los adelantados» recortan el
+// grupo de la cuenta de su familia (deuda con su tramo,
+// hecho, cobrado, propinas) en vez de caer en la
+// exclusión nombrada o servirse sin el recorte.
+function respExclusionGrupo(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (p: string) => hasPhrase(toks, p);
+  const parciales0 = tiene("parciales") || tiene("parcial") || tiene("partial");
+  // Las propinas de los pagos parciales son un filtro,
+  // no una exclusión con «sin»: se leen antes de la
+  // puerta de la exclusión.
+  if (parciales0 && (tiene("propina") || tiene("propinas") || tiene("tip") || tiene("tips"))) {
+    const ventana0 = ventanaDe2(L, toks) ?? "mes";
+    const ini0 = ventana0 === "semana" ? lunesDeISO(L.hoy) : L.hoy.slice(0, 8) + "01";
+    const fin0 = ventana0 === "semana" ? menosDiasISO(lunesDeISO(L.hoy), -6) : L.hoy;
+    const enV0 = (f: string) => f >= ini0 && f <= fin0;
+    const precioDe = new Map(L.clientes.map((c) => [c.id, c.pricePerCut]));
+    const idsParciales = new Set(L.pagos.filter((p) => p.clase === "paid" && enV0(p.fecha) && (precioDe.get(p.clienteId) ?? 0) > p.monto).map((p) => p.clienteId));
+    const suma = L.pagos.filter((p) => idsParciales.has(p.clienteId) && enV0(p.fecha)).reduce((t, p) => t + (p.propina ?? 0), 0);
+    return { familia: "cobrado", texto: es
+      ? `De los pagos parciales, las propinas suman ${usd(suma)} ${ventana0 === "semana" ? "esta semana" : "este mes"}.`
+      : `From the partial payments, tips add up to ${usd(suma)} ${ventana0 === "semana" ? "this week" : "this month"}.` };
+  }
+  if (!tiene("sin") && !tiene("without") && !tiene("except")) return null;
+  type Grupo = "pausados" | "vetados" | "temporada" | "adelantados" | "archivados";
+  let grupo: Grupo | null = null;
+  if (tiene("pausados") || tiene("pausadas") || tiene("paused")) grupo = "pausados";
+  else if (tiene("vetados") || tiene("vetadas") || tiene("blacklisted") || frase("lista negra") || frase("black list")) grupo = "vetados";
+  else if (tiene("temporada") || tiene("seasonal")) grupo = "temporada";
+  else if (tiene("adelantados") || tiene("adelantadas") || tiene("prepaid") || frase("advance payments") || tiene("anticipo")) grupo = "adelantados";
+  else if (tiene("archivados") || tiene("archivadas") || tiene("archived")) grupo = "archivados";
+  const parciales = tiene("parciales") || tiene("parcial") || tiene("partial");
+  if (!grupo && !parciales) return null;
+  const enGrupo = (c: ClientRow): boolean =>
+    grupo === "pausados" ? !!c.servicePaused :
+    grupo === "vetados" ? !!c.blacklisted :
+    grupo === "temporada" ? c.seasonStart != null :
+    grupo === "archivados" ? !c.isActive : false;
+  const nombreGrupo = es
+    ? (grupo === "pausados" ? "los pausados" : grupo === "vetados" ? "los vetados" : grupo === "temporada" ? "los de temporada" : grupo === "adelantados" ? "los adelantados" : "los archivados")
+    : (grupo === "pausados" ? "the paused" : grupo === "vetados" ? "the blacklisted" : grupo === "temporada" ? "the seasonal" : grupo === "adelantados" ? "the advance payers" : "the archived");
+  const ventana = ventanaDe2(L, toks) ?? "mes";
+  const ini = ventana === "semana" ? lunesDeISO(L.hoy) : L.hoy.slice(0, 8) + "01";
+  const fin = ventana === "semana" ? menosDiasISO(lunesDeISO(L.hoy), -6) : L.hoy;
+  const enV = (f: string) => f >= ini && f <= fin;
+  const vTxt = ventana === "semana" ? (es ? "esta semana" : "this week") : (es ? "este mes" : "this month");
+  if (!grupo) return null;
+  // Cobrado sin el grupo: los adelantados salen por la
+  // clase del pago; los demás grupos, por su cliente.
+  if (tiene("cobre") || tiene("cobro") || tiene("cobrado") || tiene("cobraron") || tiene("collected") || tiene("collect")) {
+    const pagos = L.pagos.filter((p) => enV(p.fecha) && (grupo === "adelantados" ? p.clase !== "prepaid" : !enGrupo(L.clientes.find((c) => c.id === p.clienteId) ?? ({} as ClientRow))));
+    const suma = pagos.reduce((t, p) => t + p.monto, 0);
+    return { familia: "cobrado", texto: es
+      ? `Sin contar a ${nombreGrupo}, cobraste ${usd(suma)} ${vTxt}.`
+      : `Not counting ${nombreGrupo}, you collected ${usd(suma)} ${vTxt}.` };
+  }
+  // Hecho sin el grupo: los trabajos se recortan por el
+  // nombre del cliente, que es lo que la lista trae.
+  if (tiene("hice") || tiene("hizo") || tiene("hecho") || tiene("trabajo") || tiene("trabajos") || tiene("did") || tiene("done") || tiene("work")) {
+    const nombresG = new Set(L.clientes.filter(enGrupo).map((c) => c.name));
+    const hechos = L.hechos.filter((h) => enV(h.fecha) && !nombresG.has(h.nombre));
+    const suma = hechos.reduce((t, h) => t + h.monto, 0);
+    return { familia: "hecho", texto: es
+      ? `Sin contar el trabajo de ${nombreGrupo}, hiciste ${usd(suma)} ${vTxt} en ${hechos.length} trabajo${hechos.length === 1 ? "" : "s"}.`
+      : `Not counting the work of ${nombreGrupo}, you did ${usd(suma)} ${vTxt} across ${hechos.length} job${hechos.length === 1 ? "" : "s"}.` };
+  }
+  // Deuda sin el grupo, con su tramo si lo trae.
+  if (tiene("debe") || tiene("deben") || tiene("deuda") || tiene("debiendo") || tiene("owe") || tiene("owes") || tiene("debt")) {
+    let base = deudores(L).filter((c) => !enGrupo(c));
+    let tramoTxt = "";
+    if (frase("mas de un mes") || frase("more than a month")) { base = base.filter((c) => c.unpaidSince && diasEntre(c.unpaidSince, L.hoy) >= 31); tramoTxt = es ? " de más de un mes" : " over a month old"; }
+    else if (frase("mas de dos meses") || frase("more than two months")) { base = base.filter((c) => c.unpaidSince && diasEntre(c.unpaidSince, L.hoy) >= 61); tramoTxt = es ? " de más de dos meses" : " over two months old"; }
+    const suma = base.reduce((t, c) => t + (c.balance ?? 0), 0);
+    return { familia: "deuda", texto: es
+      ? `La deuda${tramoTxt}, sin contar a ${nombreGrupo}, es ${usd(suma)} entre ${base.length} cliente${base.length === 1 ? "" : "s"}.`
+      : `The debt${tramoTxt}, not counting ${nombreGrupo}, is ${usd(suma)} across ${base.length} client${base.length === 1 ? "" : "s"}.` };
+  }
+  return null;
+}
+
 // La proyección con base (cacería 2, clase 8): el
 // supuesto cuya cifra sale de sumar lo que el libro ya
 // trae tiene puerta, y cada respuesta declara su base.
@@ -1521,6 +1604,22 @@ function respSupuesto(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRo
         : `If ${nombreT} pay, you gather ${usd(total)} across ${sel.length} clients: that is their debt today.` };
     }
   }
+  // B2) Si pagan los N más tardados: la suma de los
+  // primeros por antigüedad, con sus nombres.
+  if (hipotesis && (tiene("pagan") || tiene("paguen") || tiene("pay")) && (tiene("tardados") || tiene("tardadas") || tiene("oldest") || frase("mas tarde") || tiene("viejos"))) {
+    const NUMS: Record<string, number> = { dos: 2, tres: 3, cuatro: 4, cinco: 5, two: 2, three: 3, four: 4, five: 5, "2": 2, "3": 3, "4": 4, "5": 5 };
+    let n = 0;
+    for (const t of toks) if (NUMS[t]) { n = NUMS[t]; break; }
+    if (n > 0) {
+      const top = deudores(L).filter((c) => c.unpaidSince)
+        .sort((a, b) => diasEntre(b.unpaidSince!, L.hoy) - diasEntre(a.unpaidSince!, L.hoy) || (b.balance ?? 0) - (a.balance ?? 0)).slice(0, n);
+      const total = top.reduce((t, c) => t + (c.balance ?? 0), 0);
+      const nombres = top.map((c) => c.name).join(", ");
+      return { familia: "deuda", texto: es
+        ? `Si pagan los ${n} más tardados (${nombres}), juntas ${usd(total)}: es su deuda de hoy.`
+        : `If the ${n} longest-owing pay (${nombres}), you gather ${usd(total)}: that is their debt today.` };
+    }
+  }
   // C) Si un cliente nombrado paga: el resto.
   if (hipotesis && nombrado && (tiene("paga") || tiene("pague") || tiene("pays") || tiene("pay")) &&
       (tiene("queda") || tiene("quedan") || tiene("resto") || tiene("rest") || tiene("left") || tiene("still"))) {
@@ -1545,16 +1644,17 @@ function respSupuesto(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRo
     const lunes = new Date(hoyD); lunes.setDate(hoyD.getDate() - dow + 7);
     const domingo = new Date(lunes); domingo.setDate(lunes.getDate() + 6);
     const iso = (d: Date) => d.toISOString().slice(0, 10);
-    const enSem = L.clientes.filter((c) => c.nextCutDate && c.nextCutDate >= iso(lunes) && c.nextCutDate <= iso(domingo));
-    const antes = L.clientes.filter((c) => c.nextCutDate && c.nextCutDate > L.hoy && c.nextCutDate < iso(lunes));
+    const sinTemp = (tiene("sin") || tiene("without")) && (tiene("temporada") || tiene("seasonal"));
+    const enSem = L.clientes.filter((c) => c.nextCutDate && c.nextCutDate >= iso(lunes) && c.nextCutDate <= iso(domingo) && (!sinTemp || c.seasonStart == null));
+    const antes = L.clientes.filter((c) => c.nextCutDate && c.nextCutDate > L.hoy && c.nextCutDate < iso(lunes) && (!sinTemp || c.seasonStart == null));
     if (!enSem.length && !antes.length) return { familia: "hoy", texto: es
       ? `El libro no trae la agenda puesta: ningún cliente tiene próximo corte anotado, así que no hay base para sumar la semana que viene.`
       : `The book has no schedule set: no client has a next cut noted, so there is no base to add up next week.` };
     const suma = enSem.reduce((t, c) => t + c.pricePerCut, 0);
     const sumaAntes = antes.reduce((t, c) => t + c.pricePerCut, 0);
     let texto = es
-      ? `Según la agenda puesta, la semana que viene (del ${fecha(iso(lunes), lang)} al ${fecha(iso(domingo), lang)}) te entran ${usd(suma)} en ${enSem.length} corte${enSem.length === 1 ? "" : "s"}.`
-      : `By the set schedule, next week (${fecha(iso(lunes), lang)} to ${fecha(iso(domingo), lang)}) brings in ${usd(suma)} across ${enSem.length} cut${enSem.length === 1 ? "" : "s"}.`;
+      ? `Según la agenda puesta${sinTemp ? ", sin contar a los de temporada" : ""}, la semana que viene (del ${fecha(iso(lunes), lang)} al ${fecha(iso(domingo), lang)}) te entran ${usd(suma)} en ${enSem.length} corte${enSem.length === 1 ? "" : "s"}.`
+      : `By the set schedule${sinTemp ? ", not counting the seasonal" : ""}, next week (${fecha(iso(lunes), lang)} to ${fecha(iso(domingo), lang)}) brings in ${usd(suma)} across ${enSem.length} cut${enSem.length === 1 ? "" : "s"}.`;
     if (antes.length) texto += es ? ` Antes de esa semana hay ${antes.length} corte${antes.length === 1 ? "" : "s"} por ${usd(sumaAntes)}.` : ` Before that week there ${antes.length === 1 ? "is 1 cut" : `are ${antes.length} cuts`} for ${usd(sumaAntes)}.`;
     return { familia: "hoy", texto };
   }
@@ -1589,6 +1689,30 @@ function respSupuesto(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRo
 
 function respPrioridad(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
+  // El filtro por monto compone (cacería 2, clase 9):
+  // «¿a quién llamo hoy de los que deben más de 100?»
+  // sirve la lista de ese conjunto, en orden de
+  // antigüedad, no la prioridad general del libro.
+  {
+    let umbral = -1;
+    for (let i = 0; i + 2 < toks.length; i++) {
+      if ((toks[i] === "mas" || toks[i] === "more") && toks[i + 1] === "de" || (toks[i] === "more" && toks[i + 1] === "than")) {
+        const n = Number(toks[i + 2]);
+        if (Number.isFinite(n) && n > 0) { umbral = n; break; }
+      }
+    }
+    if (umbral > 0 && (toks.includes("llamo") || toks.includes("llamar") || toks.includes("call") || toks.includes("cobro") || toks.includes("cobrar") || toks.includes("primero") || toks.includes("first"))) {
+      const sel = deudores(L).filter((c) => (c.balance ?? 0) > umbral)
+        .sort((a, b) => diasEntre(b.unpaidSince ?? L.hoy, L.hoy) - diasEntre(a.unpaidSince ?? L.hoy, L.hoy));
+      if (!sel.length) return { familia: "deuda", texto: es
+        ? `Nadie te debe más de ${usd(umbral)}: no hay a quién llamar por ese filtro.`
+        : `Nobody owes you more than ${usd(umbral)}: there is no one to call by that filter.` };
+      const lista = sel.map((c) => `${c.name} (${c.unpaidSince ? diasEntre(c.unpaidSince, L.hoy) : 0} ${es ? "días" : "days"}, ${usd(c.balance ?? 0)})`).join("; ");
+      return { familia: "deuda", texto: es
+        ? `De los que deben más de ${usd(umbral)}, llama en este orden, por antigüedad: ${lista}.`
+        : `Of those who owe more than ${usd(umbral)}, call in this order, by age: ${lista}.` };
+    }
+  }
   // La pregunta de acción (cacería 2, clase 3): a quién
   // cobrarle o llamarle primero. El orden se fija por
   // antigüedad de la deuda (la más vieja es la que más
@@ -4642,6 +4766,15 @@ function excluidosPorDescripcion(L: Lectura, toks: string[]): ClientRow[] {
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
     if (!["mas", "menos", "most", "least"].includes(t)) continue;
+    // El «más» del tramo no describe a nadie: «la deuda
+    // de más de un mes sin contar a los pausados» leía el
+    // tramo como «el que más debe» y excluía al mayor
+    // deudor, que nadie pidió excluir (cacería 2, clase
+    // 9, la exclusión fantasma). La descripción de una
+    // persona trae su «que» pegado y nunca sigue con
+    // «de» («la que más me debe», «al que menos»).
+    if (toks[i + 1] === "de") continue;
+    if (!toks.slice(Math.max(0, i - 3), i).includes("que")) continue;
     const ventana = toks.slice(Math.max(0, i - 4), Math.min(toks.length, i + 4));
     const hayDeuda = ventana.some((w) => ["debe", "deben", "deba", "debo", "deuda", "owe", "owes", "owed"].includes(w));
     // El «menos» pelado tras un «más» ya descrito («…y
@@ -5805,6 +5938,23 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         ? `Esa cuenta con ${excluidos.map((c) => nombreCorto(c)).join(", ")} fuera no la puedo recortar desde aquí: el libro no recorta esa familia por cliente. Sin ese recorte no te doy la cifra, porque saldría la del conjunto entero.`
         : `That count with ${excluidos.map((c) => nombreCorto(c)).join(", ")} left out I cannot cut from here: the book does not cut that family by client. Without the cut I will not give you the figure, because it would come out as the whole set's.`, ejemplos: EJEMPLOS.slice(0, 4) };
     }
+  }
+  // La exclusión por grupo compone con su familia
+  // (cacería 2, clase 9): el recorte de un grupo
+  // (pausados, vetados, de temporada, adelantados) se
+  // aplica dentro de la cuenta, no la sustituye.
+  {
+    const rEG = respExclusionGrupo(L, lang, toks);
+    if (rEG) return rEG;
+  }
+  // Subir el precio, con o sin cifra, es el supuesto sin
+  // base asentado: sus consecuencias no están escritas
+  // en el libro (ejes 9 y 14 de la cacería 2).
+  if ((toks.includes("si") || toks.includes("if")) && (toks.includes("subo") || toks.includes("subir") || toks.includes("suba") || toks.includes("raise") || toks.includes("raising")) &&
+      (toks.includes("precio") || toks.includes("precios") || toks.includes("price") || toks.includes("prices"))) {
+    return { familia: "desconocido", texto: es
+      ? "Eso no lo sé desde el libro: las consecuencias de lo que no ha pasado no están escritas. El libro trae lo anotado y lo hecho, no lo que pasaría."
+      : "That I cannot know from the book: the consequences of what has not happened are not written. The book holds what is noted and done, not what would happen.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
   // La suma compuesta (cacería extrema, clase E): dos
   // ventanas, dos cuentas o dos clientes juntos se
