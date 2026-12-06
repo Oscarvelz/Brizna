@@ -270,6 +270,19 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
   const ev = L.evidencia.deudaViva;
   const list = deudores(L);
+  // «¿Quién paga siempre tarde?» pide un historial que el
+  // libro no guarda: se declara, y se da lo que el libro
+  // sí trae, la deuda de hoy ordenada por antigüedad
+  // (cacería 2, clase 3).
+  if (hasPhrase(toks, "siempre tarde") || hasPhrase(toks, "always late") || hasPhrase(toks, "paga tarde") || hasPhrase(toks, "pays late")) {
+    const porEdad = list.filter((c) => c.unpaidSince)
+      .sort((a, b) => diasEntre(b.unpaidSince!, L.hoy) - diasEntre(a.unpaidSince!, L.hoy) || b.balance - a.balance).slice(0, 3);
+    return { familia: "deuda", texto: porEdad.length
+      ? (es
+        ? `El libro no guarda un historial de quién paga tarde; lo que trae es la deuda de hoy, y los que más llevan debiendo son ${porEdad.map((c) => `${nombreCorto(c)} (${diasEntre(c.unpaidSince!, L.hoy)} días, ${usd(c.balance)})`).join("; ")}.`
+        : `The book does not keep a history of who pays late; what it holds is today's debt, and those who have owed the longest are ${porEdad.map((c) => `${nombreCorto(c)} (${diasEntre(c.unpaidSince!, L.hoy)} days, ${usd(c.balance)})`).join("; ")}.`)
+      : (es ? "Nadie te debe: no hay pagos tarde que señalar." : "No one owes you: there are no late payments to point to.") };
+  }
   // La suma que cruza las cercas se compone con sus
   // partes nombradas (ronda 2, clase E): los saldos de
   // dos conjuntos juntos, o la deuda viva con un conjunto
@@ -544,6 +557,9 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     }
     if (hasPhrase(toks, "mas de dos meses") || hasPhrase(toks, "more than two months") || hasPhrase(toks, "over two months")) {
       aplicar((c) => { const d = diasDe(c); return d !== null && d >= 61; }, es ? "con más de dos meses debiendo" : "clients owing for more than two months");
+    }
+    if (hasPhrase(toks, "a punto de cumplir dos meses") || hasPhrase(toks, "casi dos meses") || hasPhrase(toks, "about to reach two months") || hasPhrase(toks, "almost two months") || hasPhrase(toks, "about to hit two months")) {
+      aplicar((c) => { const d = diasDe(c); return d !== null && d >= 45 && d <= 60; }, es ? "a punto de cumplir dos meses debiendo" : "clients about to reach two months owing");
     }
     if (hasPhrase(toks, "menos de dos semanas") || hasPhrase(toks, "less than two weeks") || hasPhrase(toks, "under two weeks")) {
       aplicar((c) => { const d = diasDe(c); return d !== null && d <= 14; }, es ? "con menos de dos semanas debiendo" : "clients owing for less than two weeks");
@@ -1472,9 +1488,69 @@ const puenteFicha = (c: ClientRow, lang: Lang, verbo?: string): Puente => ({
   etiqueta: lang === "es" ? `${verbo ?? "Ver la ficha de"} ${primerNombre(c)}` : `Open ${primerNombre(c)}'s file`,
 });
 
+function respPrioridad(L: Lectura, lang: Lang, toks: string[]): Respuesta {
+  const es = lang === "es";
+  // La pregunta de acción (cacería 2, clase 3): a quién
+  // cobrarle o llamarle primero. El orden se fija por
+  // antigüedad de la deuda (la más vieja es la que más
+  // riesgo corre de no cobrarse), el monto desempata, y
+  // la base se declara en la respuesta.
+  const conFecha = deudores(L).filter((c) => c.unpaidSince);
+  const dias = (c: ClientRow) => diasEntre(c.unpaidSince!, L.hoy);
+  const porEdad = [...conFecha].sort((a, b) => dias(b) - dias(a) || b.balance - a.balance);
+  const fmt = (c: ClientRow) => `${nombreCorto(c)} (${dias(c)} ${es ? "días" : "days"}, ${usd(c.balance)})`;
+  if (!porEdad.length) {
+    return { familia: "deuda", texto: es ? "Nadie te debe con fecha anotada: no hay un orden de cobro que dar." : "No one owes you with a noted date: there is no collection order to give." };
+  }
+  const NUMS: Record<string, number> = { dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, two: 2, three: 3, four: 4, five: 5, six: 6, "2": 2, "3": 3, "4": 4, "5": 5, "6": 6 };
+  const nTok = toks.find((t) => NUMS[t] !== undefined);
+  if (hasPhrase(toks, "orden de cobro") || hasPhrase(toks, "collection order")) {
+    const n = nTok ? NUMS[nTok] : 5;
+    const mayores = [...conFecha].sort((a, b) => b.balance - a.balance).slice(0, n);
+    const ordenados = mayores.sort((a, b) => dias(b) - dias(a) || b.balance - a.balance);
+    return { familia: "deuda", texto: es
+      ? `Los ${n} que más deben, en orden de cobro por antigüedad de la deuda: ${ordenados.map((c, i) => `${i + 1}. ${fmt(c)}`).join("; ")}.`
+      : `The ${n} who owe most, in collection order by age of the debt: ${ordenados.map((c, i) => `${i + 1}. ${fmt(c)}`).join("; ")}.` };
+  }
+  if (toks.includes("preocupa") || toks.includes("preocupan") || toks.includes("worried") || toks.includes("worries")) {
+    const top = porEdad[0];
+    const mayor = [...conFecha].sort((a, b) => b.balance - a.balance)[0];
+    return { familia: "deuda", texto: es
+      ? `El que más preocupa por antigüedad es ${nombreCorto(top)}: lleva ${dias(top)} días debiendo ${usd(top.balance)}. ${mayor.id !== top.id ? `El que más debe es ${nombreCorto(mayor)}: ${usd(mayor.balance)}, desde hace ${dias(mayor)} días.` : "También es el que más debe."}`
+      : `The most worrying by age is ${nombreCorto(top)}: ${dias(top)} days owing ${usd(top.balance)}. ${mayor.id !== top.id ? `The one who owes most is ${nombreCorto(mayor)}: ${usd(mayor.balance)}, for ${dias(mayor)} days now.` : "He is also the one who owes most."}` };
+  }
+  if (nTok && (toks.includes("llamo") || toks.includes("llamar") || toks.includes("llame") || toks.includes("call") || toks.includes("calling") || toks.includes("cobro") || toks.includes("cobre") || toks.includes("cobrar") || toks.includes("collect"))) {
+    const n = NUMS[nTok];
+    return { familia: "deuda", texto: es
+      ? `Si solo puedes llamar a ${n}, que sean estos, por antigüedad de la deuda: ${porEdad.slice(0, n).map(fmt).join("; ")}.`
+      : `If you can only call ${n}, make it these, by age of the debt: ${porEdad.slice(0, n).map(fmt).join("; ")}.` };
+  }
+  const top = porEdad[0];
+  const siguen = porEdad.slice(1, 3);
+  return { familia: "deuda", texto: es
+    ? `Cóbrale primero a ${fmt(top)}: es la deuda más vieja del libro.${siguen.length ? ` El orden sigue por antigüedad: ${siguen.map(fmt).join("; ")}.` : ""}`
+    : `Collect first from ${fmt(top)}: it is the oldest debt in the book.${siguen.length ? ` The order continues by age: ${siguen.map(fmt).join("; ")}.` : ""}` };
+}
+
 function respRiesgo(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
   const r = enRiesgo(L);
+  // Preguntado por el riesgo de perderlos SIN COBRAR, la
+  // señal es la deuda vieja, no la pausa ni el ritmo: los
+  // que más llevan debiendo son los que se pueden ir sin
+  // pagar (cacería 2, clase 3). Las formas asentadas del
+  // riesgo de agenda no traen estas marcas.
+  if (((toks.includes("riesgo") || toks.includes("risk") || toks.includes("peligro") || toks.includes("danger")) &&
+       (toks.includes("pierda") || toks.includes("pierde") || toks.includes("perder") || toks.includes("perderlo") || toks.includes("perderla") || toks.includes("lose"))) ||
+      (hasPhrase(toks, "sin pagar") && (toks.includes("ir") || toks.includes("irse") || toks.includes("vaya") || toks.includes("leave") || toks.includes("go")))) {
+    const porEdad = deudores(L).filter((c) => c.unpaidSince)
+      .sort((a, b) => diasEntre(b.unpaidSince!, L.hoy) - diasEntre(a.unpaidSince!, L.hoy) || b.balance - a.balance).slice(0, 5);
+    return { familia: "riesgo", texto: porEdad.length
+      ? (es
+        ? `Por la deuda, el riesgo de perderlos sin cobrar está en los que más llevan debiendo: ${porEdad.map((c) => `${nombreCorto(c)} (${diasEntre(c.unpaidSince!, L.hoy)} días, ${usd(c.balance)})`).join("; ")}.`
+        : `By the debt, the risk of losing them uncollected sits with those who have owed the longest: ${porEdad.map((c) => `${nombreCorto(c)} (${diasEntre(c.unpaidSince!, L.hoy)} days, ${usd(c.balance)})`).join("; ")}.`)
+      : (es ? "Nadie te debe con fecha anotada: no hay deuda vieja que se te pueda ir sin pagar." : "No one owes you with a noted date: there is no old debt that could leave unpaid.") };
+  }
   // El «cliente problema» de la calle se juzga por su
   // conducta de pago, que el libro sí trae (ronda 2,
   // clase I): primero el que nunca ha pagado, luego el
@@ -4283,6 +4359,10 @@ function apellidoUnico(L: Lectura, toks: string[]): ClientRow | null {
     if (partes.length < 2) continue;
     const ap = partes[partes.length - 1];
     if (ap.length < 3 || !toks.includes(ap)) continue;
+    // «Vale la pena» es un modismo, no el apellido Peña:
+    // su «pena» no cuenta como mención del apellido
+    // (cacería 2, clase 3).
+    if (ap === "pena" && hasPhrase(toks, "vale la pena")) continue;
     const arr = vistos.get(ap) ?? [];
     arr.push(c);
     vistos.set(ap, arr);
@@ -4769,6 +4849,10 @@ function apellidoMultiple(L: Lectura, toks: string[]): { apellido: string; dueno
     if (partes.length < 2) continue;
     const ap = partes[partes.length - 1];
     if (ap.length < 3 || !toks.includes(ap)) continue;
+    // «Vale la pena» es un modismo, no el apellido Peña:
+    // su «pena» no cuenta como mención del apellido
+    // (cacería 2, clase 3).
+    if (ap === "pena" && hasPhrase(toks, "vale la pena")) continue;
     const arr = vistos.get(ap) ?? [];
     arr.push(c);
     vistos.set(ap, arr);
@@ -8240,6 +8324,37 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         : "That balance is not from your book: I carry your clients' balances, not other people's or another house's.", ejemplos: EJEMPLOS.slice(0, 4) };
     }
     return respDeuda(L, lang, toks);
+  }
+  // La pregunta de acción (cacería 2, clase 3) se cerca
+  // antes de las familias de conteo: pedir un orden de
+  // cobro no es pedir el total de la deuda, y «cobro
+  // primero» no es lo cobrado de la semana.
+  if ((toks.includes("primero") || toks.includes("first")) &&
+      (toks.includes("cobro") || toks.includes("cobre") || toks.includes("cobrar") || toks.includes("collect") || toks.includes("llamo") || toks.includes("llamar") || toks.includes("call")) &&
+      !hasPhrase(toks, "call me")) return respPrioridad(L, lang, toks);
+  if ((toks.includes("llamo") || toks.includes("llamar") || toks.includes("llame") || toks.includes("call") || toks.includes("calling")) &&
+      (toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
+      !toks.includes("no") && !toks.includes("not") && !hasPhrase(toks, "no puedo") && !hasPhrase(toks, "can t") && !toks.includes("cannot") &&
+      !hasPhrase(toks, "call me") && !toks.includes("llamarme") && !(toks.includes("me") && (toks.includes("llama") || toks.includes("llaman")))) return respPrioridad(L, lang, toks);
+  if (hasPhrase(toks, "orden de cobro") || hasPhrase(toks, "collection order")) return respPrioridad(L, lang, toks);
+  if ((toks.includes("preocupa") || toks.includes("preocupan") || toks.includes("worried") || toks.includes("worries")) &&
+      (toks.includes("deudor") || toks.includes("debtor") || toks.includes("cliente") || toks.includes("client") || toks.includes("mas") || toks.includes("most"))) return respPrioridad(L, lang, toks);
+  if (((toks.includes("riesgo") || toks.includes("risk") || toks.includes("peligro") || toks.includes("danger")) &&
+       (toks.includes("pierda") || toks.includes("pierde") || toks.includes("perder") || toks.includes("perderlo") || toks.includes("perderla") || toks.includes("lose"))) ||
+      (hasPhrase(toks, "sin pagar") && (toks.includes("ir") || toks.includes("irse") || toks.includes("vaya") || toks.includes("leave") || toks.includes("go")))) return respRiesgo(L, lang, toks);
+  if (hasPhrase(toks, "siempre tarde") || hasPhrase(toks, "always late") || hasPhrase(toks, "paga tarde") || hasPhrase(toks, "pays late")) return respDeuda(L, lang, toks);
+  // «¿Al vetado vale la pena insistirle?» pide un juicio
+  // que no es del libro: se declara y se dan los hechos
+  // de la lista negra (su deuda sigue anotada aparte).
+  if ((hasPhrase(toks, "vale la pena") || toks.includes("worth")) &&
+      (toks.includes("vetado") || toks.includes("vetados") || toks.includes("vetada") || toks.includes("blacklisted") || hasPhrase(toks, "lista negra") || hasPhrase(toks, "black list"))) {
+    const vetDeuda = L.clientes.filter((c) => c.blacklisted && c.balance > 0).sort((a, b) => b.balance - a.balance);
+    const totalVet = vetDeuda.reduce((t, c) => t + c.balance, 0);
+    return { familia: "riesgo", texto: vetDeuda.length
+      ? (es
+        ? `Si vale la pena insistir lo decides tú; el libro dice esto: ${vetDeuda.length} ${vetDeuda.length === 1 ? "cliente en lista negra te debe" : "clientes en lista negra te deben"} ${usd(totalVet)} en total, y el que más debe de ellos es ${nombreCorto(vetDeuda[0])}: ${usd(vetDeuda[0].balance)}. La lista marca el servicio, no el cobro: esa deuda sigue anotada.`
+        : `Whether it is worth insisting is your call; the book says this: ${vetDeuda.length} blacklisted ${vetDeuda.length === 1 ? "client owes" : "clients owe"} you ${usd(totalVet)} in total, and the one who owes most among them is ${nombreCorto(vetDeuda[0])}: ${usd(vetDeuda[0].balance)}. The list marks the service, not the collection: that debt stays noted.`)
+      : (es ? "Ningún cliente en lista negra te debe: no hay deuda de vetados que cobrar." : "No blacklisted client owes you: there is no blacklisted debt to collect.") };
   }
   if (anyGate(toks, GATES.deuda)) return respDeuda(L, lang, toks);
   // «¿A quién le falta el precio?» no es de lo que falta: esta
