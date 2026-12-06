@@ -1636,6 +1636,101 @@ function respGrupos(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
   return null;
 }
 
+// El dato de contacto compone (cacería 2, clase 11):
+// el teléfono y la dirección salen también pegados al
+// conjunto que la pregunta trae (los de mañana, los
+// que deben más de un mes, el que más debe, los de
+// hoy, la ruta de un día), y la falta del dato se
+// pregunta por su nombre.
+function respContacto(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (p: string) => hasPhrase(toks, p);
+  const pideTel = tiene("telefono") || tiene("telefonos") || tiene("phone") || tiene("phones");
+  const pideDir = tiene("direccion") || tiene("direcciones") || tiene("address") || tiene("addresses") || tiene("vive") || tiene("viven") || tiene("lives") || tiene("live");
+  if (!pideTel && !pideDir) return null;
+  const dato = (c: ClientRow): string => {
+    const partes: string[] = [];
+    if (pideTel) partes.push(c.phone ?? (es ? "sin teléfono anotado" : "no phone on file"));
+    if (pideDir) partes.push(c.address ?? (es ? "sin dirección anotada" : "no address on file"));
+    return partes.join(", ");
+  };
+  const etiqueta = pideTel && pideDir ? (es ? "El teléfono y la dirección" : "The phone and address") : pideTel ? (es ? "El teléfono" : "The phone") : (es ? "La dirección" : "The address");
+  // El cambio de dato de un cliente nombrado: el libro
+  // guarda el actual, no los anteriores.
+  if (nombrado && (tiene("cambio") || tiene("changed") || tiene("change") || tiene("nuevo") || tiene("new"))) {
+    return { familia: "cliente", texto: es
+      ? `${nombrado.name}: ${pideTel ? `su teléfono es ${nombrado.phone ?? "—sin teléfono anotado—"}` : `su dirección es ${nombrado.address ?? "—sin dirección anotada—"}`}. El libro guarda el dato actual, no los anteriores: si cambió, aquí solo está el de ahora.`
+      : `${nombrado.name}: ${pideTel ? `their phone is ${nombrado.phone ?? "—no phone on file—"}` : `their address is ${nombrado.address ?? "—no address on file—"}`}. The book keeps the current detail, not earlier ones: if it changed, only today's is here.` };
+  }
+  if (nombrado) return null;
+  // La falta del dato: a quién no se le tiene.
+  if ((frase("no le tengo") || frase("no tengo") || frase("falta de") || frase("sin telefono") || frase("sin direccion") || frase("do not have") || frase("don't have") || frase("no phone") || frase("no address") || frase("no puedo visitar") || frase("cannot visit") || frase("can't visit")) && (tiene("quien") || tiene("quienes") || tiene("who"))) {
+    const act = L.clientes.filter((c) => c.isActive && !c.blacklisted);
+    const sinTel = act.filter((c) => !c.phone);
+    const sinDir = act.filter((c) => !c.address);
+    if (pideTel && pideDir) {
+      const sinAmbos = act.filter((c) => !c.phone || !c.address);
+      return { familia: "falta", texto: !sinAmbos.length ? (es ? "Todos los clientes activos tienen teléfono y dirección en el libro." : "All active clients have a phone and an address in the book.")
+        : (es ? `Sin dato completo: ${sinAmbos.map((c) => `${c.name} (${!c.phone ? "sin teléfono" : ""}${!c.phone && !c.address ? " y " : ""}${!c.address ? "sin dirección" : ""})`).join("; ")}.` : `With incomplete contact data: ${sinAmbos.map((c) => c.name).join("; ")}.`) };
+    }
+    const sel = pideTel ? sinTel : sinDir;
+    const que = pideTel ? (es ? "teléfono" : "phone") : (es ? "dirección" : "address");
+    return { familia: "falta", texto: !sel.length ? (es ? `Todos los clientes activos tienen ${que} en el libro.` : `All active clients have a ${que} in the book.`)
+      : (es ? `Sin ${que} anotado: ${sel.map((c) => c.name).join(", ")}.` : `With no ${que} on file: ${sel.map((c) => c.name).join(", ")}.`) };
+  }
+  const listaDe = (set: ClientRow[], intro: string): Respuesta => ({
+    familia: "cliente",
+    texto: `${intro}: ${set.map((c) => `${c.name}: ${dato(c)}`).join("; ")}.`,
+  });
+  // Los de mañana y los de hoy, por su próximo corte.
+  const isoMas = (n: number) => menosDiasISO(L.hoy, -n);
+  if (tiene("manana") || tiene("tomorrow")) {
+    const set = L.clientes.filter((c) => c.nextCutDate === isoMas(1));
+    if (set.length) return listaDe(set, es ? `${etiqueta} de los de mañana` : `${etiqueta} of tomorrow's`);
+  }
+  if ((tiene("hoy") || tiene("today")) && (tiene("toca") || tiene("toque") || tiene("due") || tiene("ruta") || tiene("route"))) {
+    const set = L.clientes.filter((c) => c.nextCutDate === L.hoy);
+    if (set.length) return listaDe(set, es ? `${etiqueta} de los de hoy` : `${etiqueta} of today's`);
+  }
+  // La ruta de un día de la semana: los cortes puestos
+  // en su próxima ocurrencia, hoy incluido.
+  {
+    const DIAS: Record<string, number> = { domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6, sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
+    const diaTok = toks.find((t) => DIAS[t] !== undefined);
+    if (diaTok && (tiene("ruta") || tiene("route"))) {
+      const objetivo = DIAS[diaTok];
+      for (let d = 0; d < 7; d++) {
+        const isoD = isoMas(d);
+        if (dowDe(isoD) !== objetivo) continue;
+        const set = L.clientes.filter((c) => c.nextCutDate === isoD);
+        if (set.length) return listaDe(set, es ? `${etiqueta} de la ruta del ${diaTok} (${fecha(isoD, lang)})` : `${etiqueta} of the ${diaTok} route (${fecha(isoD, lang)})`);
+        break;
+      }
+      return { familia: "cliente", texto: es ? `No hay cortes puestos para el ${diaTok} que viene: la ruta sale vacía.` : `There are no cuts set for the coming ${diaTok}: the route comes out empty.` };
+    }
+  }
+  // El que más debe, con su dato.
+  if ((frase("que mas debe") || frase("que me debe mas") || frase("owes the most") || frase("owes me the most") || frase("mas debe")) && !frase("mas de un mes")) {
+    const top = [...deudores(L)].sort((a, b) => (b.balance ?? 0) - (a.balance ?? 0))[0];
+    if (top) return { familia: "cliente", texto: es
+      ? `El que más te debe es ${top.name} (${usd(top.balance ?? 0)}): ${pideTel ? `su teléfono es ${top.phone ?? "—sin teléfono anotado—"}` : `su dirección es ${top.address ?? "—sin dirección anotada—"}`}.`
+      : `The one who owes you the most is ${top.name} (${usd(top.balance ?? 0)}): ${pideTel ? `their phone is ${top.phone ?? "—no phone on file—"}` : `their address is ${top.address ?? "—no address on file—"}`}.` };
+  }
+  // Los que deben más de un mes (o de dos), con su dato.
+  {
+    let minDias = -1;
+    if (frase("mas de un mes") || frase("more than a month")) minDias = 31;
+    else if (frase("mas de dos meses") || frase("more than two months")) minDias = 61;
+    if (minDias > 0 && (tiene("deben") || tiene("debe") || tiene("deuda") || tiene("owe") || tiene("owes"))) {
+      const set = deudores(L).filter((c) => c.unpaidSince && diasEntre(c.unpaidSince, L.hoy) >= minDias)
+        .sort((a, b) => (b.balance ?? 0) - (a.balance ?? 0));
+      if (set.length) return listaDe(set, es ? `${etiqueta} de los que deben más de ${minDias >= 61 ? "dos meses" : "un mes"}` : `${etiqueta} of those owing over ${minDias >= 61 ? "two months" : "a month"}`);
+    }
+  }
+  return null;
+}
+
 // La proyección con base (cacería 2, clase 8): el
 // supuesto cuya cifra sale de sumar lo que el libro ya
 // trae tiene puerta, y cada respuesta declara su base.
@@ -6064,6 +6159,12 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (!nombrado) {
     const rG = respGrupos(L, lang, toks);
     if (rG) return rG;
+  }
+  // El dato de contacto compone con el conjunto
+  // (cacería 2, clase 11).
+  {
+    const rC = respContacto(L, lang, toks, nombrado);
+    if (rC) return rC;
   }
   // La proyección con base (cacería 2, clase 8): el
   // supuesto con cifra en el libro se compone aquí,
