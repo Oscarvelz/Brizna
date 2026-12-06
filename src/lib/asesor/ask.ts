@@ -1488,6 +1488,105 @@ const puenteFicha = (c: ClientRow, lang: Lang, verbo?: string): Puente => ({
   etiqueta: lang === "es" ? `${verbo ?? "Ver la ficha de"} ${primerNombre(c)}` : `Open ${primerNombre(c)}'s file`,
 });
 
+// La proyección con base (cacería 2, clase 8): el
+// supuesto cuya cifra sale de sumar lo que el libro ya
+// trae tiene puerta, y cada respuesta declara su base.
+// El supuesto sin base sigue en su frontera asentada:
+// este brazo solo abre con las marcas del dinero que
+// entra, de la agenda puesta, del ritmo o de la meta.
+function respSupuesto(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (p: string) => hasPhrase(toks, p);
+  const hipotesis = tiene("si") || tiene("if");
+  // A) Si todos pagan: la cifra es la deuda viva.
+  if (hipotesis && (tiene("todos") || tiene("everyone") || tiene("all")) && (tiene("pagan") || tiene("paguen") || tiene("pay") || tiene("pays")) &&
+      (tiene("cuanto") || tiene("entra") || tiene("entran") || tiene("junto") || frase("how much"))) {
+    const list = deudores(L);
+    const total = list.reduce((t, c) => t + (c.balance ?? 0), 0);
+    return { familia: "deuda", texto: es
+      ? `Si todos pagan, te entran ${usd(total)}: es la deuda viva de hoy, entre ${list.length} clientes.`
+      : `If everyone pays, ${usd(total)} comes in: that is today's live debt, across ${list.length} clients.` };
+  }
+  // B) Si pagan los del tramo: la suma del tramo.
+  if (hipotesis && (tiene("pagan") || tiene("paguen") || tiene("pay")) && (tiene("cuanto") || tiene("junto") || tiene("entra") || tiene("entran") || frase("how much"))) {
+    let minD = -1; let nombreT = "";
+    if (frase("mas de un mes") || frase("more than a month")) { minD = 31; nombreT = es ? "los de más de un mes" : "those over a month"; }
+    else if (frase("mas de dos meses") || frase("more than two months")) { minD = 61; nombreT = es ? "los de más de dos meses" : "those over two months"; }
+    if (minD > 0) {
+      const sel = deudores(L).filter((c) => c.unpaidSince && diasEntre(c.unpaidSince, L.hoy) >= minD);
+      const total = sel.reduce((t, c) => t + (c.balance ?? 0), 0);
+      return { familia: "deuda", texto: es
+        ? `Si pagan ${nombreT}, juntas ${usd(total)} entre ${sel.length} clientes: es su deuda de hoy.`
+        : `If ${nombreT} pay, you gather ${usd(total)} across ${sel.length} clients: that is their debt today.` };
+    }
+  }
+  // C) Si un cliente nombrado paga: el resto.
+  if (hipotesis && nombrado && (tiene("paga") || tiene("pague") || tiene("pays") || tiene("pay")) &&
+      (tiene("queda") || tiene("quedan") || tiene("resto") || tiene("rest") || tiene("left") || tiene("still"))) {
+    const list = deudores(L);
+    const total = list.reduce((t, c) => t + (c.balance ?? 0), 0);
+    const bal = nombrado.balance ?? 0;
+    if (!(bal > 0)) return { familia: "deuda", texto: es
+      ? `${nombrado.name} no te debe nada: la deuda queda como está, ${usd(total)} entre ${list.length}.`
+      : `${nombrado.name} owes you nothing: the debt stands as it is, ${usd(total)} across ${list.length}.` };
+    const resto = total - bal;
+    const nResto = list.filter((c) => c.id !== nombrado.id).length;
+    return { familia: "deuda", texto: es
+      ? `Si ${nombrado.name} paga su deuda (${usd(bal)}), el resto te sigue debiendo ${usd(resto)} entre ${nResto}.`
+      : `If ${nombrado.name} pays their debt (${usd(bal)}), the rest still owe you ${usd(resto)} across ${nResto}.` };
+  }
+  // D) La semana que viene según la agenda puesta: la
+  // semana lunes a domingo siguiente, con su ventana
+  // declarada, y los cortes de antes nombrados aparte.
+  if ((frase("semana que viene") || frase("proxima semana") || frase("next week")) && (tiene("agenda") || tiene("segun") || tiene("entra") || tiene("entran") || frase("comes in") || frase("come in") || tiene("scheduled"))) {
+    const hoyD = new Date(L.hoy + "T12:00:00");
+    const dow = (hoyD.getDay() + 6) % 7;
+    const lunes = new Date(hoyD); lunes.setDate(hoyD.getDate() - dow + 7);
+    const domingo = new Date(lunes); domingo.setDate(lunes.getDate() + 6);
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    const enSem = L.clientes.filter((c) => c.nextCutDate && c.nextCutDate >= iso(lunes) && c.nextCutDate <= iso(domingo));
+    const antes = L.clientes.filter((c) => c.nextCutDate && c.nextCutDate > L.hoy && c.nextCutDate < iso(lunes));
+    if (!enSem.length && !antes.length) return { familia: "hoy", texto: es
+      ? `El libro no trae la agenda puesta: ningún cliente tiene próximo corte anotado, así que no hay base para sumar la semana que viene.`
+      : `The book has no schedule set: no client has a next cut noted, so there is no base to add up next week.` };
+    const suma = enSem.reduce((t, c) => t + c.pricePerCut, 0);
+    const sumaAntes = antes.reduce((t, c) => t + c.pricePerCut, 0);
+    let texto = es
+      ? `Según la agenda puesta, la semana que viene (del ${fecha(iso(lunes), lang)} al ${fecha(iso(domingo), lang)}) te entran ${usd(suma)} en ${enSem.length} corte${enSem.length === 1 ? "" : "s"}.`
+      : `By the set schedule, next week (${fecha(iso(lunes), lang)} to ${fecha(iso(domingo), lang)}) brings in ${usd(suma)} across ${enSem.length} cut${enSem.length === 1 ? "" : "s"}.`;
+    if (antes.length) texto += es ? ` Antes de esa semana hay ${antes.length} corte${antes.length === 1 ? "" : "s"} por ${usd(sumaAntes)}.` : ` Before that week there ${antes.length === 1 ? "is 1 cut" : `are ${antes.length} cuts`} for ${usd(sumaAntes)}.`;
+    return { familia: "hoy", texto };
+  }
+  // E) El mes que viene al ritmo de este.
+  if ((frase("mes que viene") || frase("next month")) && tiene("ritmo")) {
+    const c = cobradoDe(L, "mes");
+    return { familia: "cobrado", texto: es
+      ? `Al ritmo de este mes, en el que cobraste ${usd(c)}, el mes que viene cobrarías unos ${usd(c)}: es la proyección de lo cobrado este mes, no una cifra anotada.`
+      : `At this month's rate, in which you collected ${usd(c)}, next month you would collect about ${usd(c)}: it is a projection of this month's collected, not a noted figure.` };
+  }
+  // F) Para llegar a una meta este mes.
+  if ((frase("para llegar a") || frase("to reach") || frase("to get to")) && (tiene("mes") || tiene("month"))) {
+    let meta = 0;
+    for (let i = 0; i < toks.length; i++) {
+      const n = Number(toks[i]);
+      if (Number.isFinite(n) && n > 0) {
+        const m = toks[i + 1] === "mil" || toks[i + 1] === "thousand" ? n * 1000 : n;
+        if (m >= 100) { meta = m; break; }
+      }
+    }
+    if (!meta && (tiene("mil") || tiene("thousand"))) meta = 1000;
+    if (meta > 0) {
+      const c = cobradoDe(L, "mes");
+      const falta = meta - c;
+      return { familia: "cobrado", texto: falta > 0
+        ? (es ? `Para llegar a ${usd(meta)} este mes te faltan ${usd(falta)}: llevas ${usd(c)} cobrados.` : `To reach ${usd(meta)} this month you are ${usd(falta)} short: you have collected ${usd(c)} so far.`)
+        : (es ? `Ya pasaste la meta: llevas ${usd(c)} cobrados este mes, por encima de ${usd(meta)}.` : `You are already past the goal: you have collected ${usd(c)} this month, above ${usd(meta)}.`) };
+    }
+  }
+  return null;
+}
+
 function respPrioridad(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
   // La pregunta de acción (cacería 2, clase 3): a quién
@@ -5621,6 +5720,10 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   }
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
+    // «¿Si Iván Gil paga, cuánto me queda debiendo el
+    // resto?» es el supuesto con base de la clase 8, no
+    // el neto: esta frontera no lo oye (cacería 2).
+    if ((kind === "gastos" || kind === "futuro") && toks.includes("si") && (toks.includes("paga") || toks.includes("pague") || toks.includes("pagan") || toks.includes("paguen")) && (toks.includes("queda") || toks.includes("quedan") || toks.includes("resto")) && clienteNombrado(L, toks)) continue;
     if (kind === "futuro" && formaAgendaFutura) continue;
     // «When will I be paid…» es promesa de pago, no proyección:
     // la frontera de promesas, más abajo, la responde.
@@ -5740,6 +5843,13 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         ? `En el libro hay ${duenosP.length} clientes que se llaman ${pilaBonita}: ${nombres}. Te respondo por cada uno: `
         : `The book holds ${duenosP.length} clients named ${pilaBonita}: ${nombres}. Here is each one: `) + partesR.join(" ") };
     }
+  }
+  // La proyección con base (cacería 2, clase 8): el
+  // supuesto con cifra en el libro se compone aquí,
+  // antes de que las familias vecinas lo secuestren.
+  {
+    const rSup = respSupuesto(L, lang, toks, nombrado);
+    if (rSup) return rSup;
   }
   // La suma o el total de un conjunto apartado
   // (archivados, vetado) sin palabra de deuda en la
