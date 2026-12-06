@@ -4125,6 +4125,40 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
     const aviso = !c.isActive ? (es ? " Su ficha está archivada: esta deuda se declara aparte, fuera de la deuda viva." : " Their file is archived: this debt is declared apart, outside the live debt.") : c.blacklisted ? (es ? " Está en lista negra: su saldo vive solo en su ficha, fuera de los totales." : " They are blacklisted: their balance lives only on their file, outside the totals.") : "";
     return { familia: "cliente", texto: (es ? `${n} te debe ${usd(c.balance)}${desde}.` : `${n} owes you ${usd(c.balance)}${desde}.`) + trabajos + aviso };
   }
+  // Las preguntas de veredicto sobre el cliente reciben el
+  // veredicto, no la tarjeta de cuatro datos (cacería 2,
+  // clase 6, la ficha volcada): si está al día, cuántas
+  // veces se le cortó en lo anotado, si dejó propina, y si
+  // ha pagado siempre.
+  if (hasPhrase(toks, "al dia") || hasPhrase(toks, "al corriente") || hasPhrase(toks, "up to date")) {
+    if ((c.balance ?? 0) > 0) {
+      const avisoV = c.blacklisted ? (es ? " Está en lista negra: su saldo vive solo en su ficha." : " They are blacklisted: their balance lives only on their file.") : !c.isActive ? (es ? " Su ficha está archivada: esta deuda se declara aparte." : " Their file is archived: this debt is declared apart.") : "";
+      return { familia: "cliente", texto: (es ? `No: ${n} no está al día. Debe ${usd(c.balance)}${c.unpaidSince ? ` desde el ${fecha(c.unpaidSince, lang)}` : ""}${c.unpaidJobs ? `, con ${c.unpaidJobs} ${c.unpaidJobs === 1 ? "trabajo" : "trabajos"} sin pagar` : ""}.` : `No: ${n} is not up to date. They owe ${usd(c.balance)}${c.unpaidSince ? ` since ${fecha(c.unpaidSince, lang)}` : ""}${c.unpaidJobs ? `, with ${c.unpaidJobs} unpaid ${c.unpaidJobs === 1 ? "job" : "jobs"}` : ""}.`) + avisoV };
+    }
+    return { familia: "cliente", texto: es ? `Sí: ${n} está al día: no debe nada${c.credit > 0 ? ` y tiene ${usd(c.credit)} de crédito a su favor` : ""}.` : `Yes: ${n} is up to date: they owe nothing${c.credit > 0 ? ` and hold ${usd(c.credit)} of credit` : ""}.` };
+  }
+  if ((hasPhrase(toks, "cuantas veces") || hasPhrase(toks, "how many times")) &&
+      (toks.includes("corte") || toks.includes("cortaste") || toks.includes("cortado") || toks.includes("cut"))) {
+    const suyosH = L.hechos.filter((h) => h.nombre === c.name);
+    return { familia: "cliente", texto: suyosH.length
+      ? (es ? `A ${n} le cortaste ${suyosH.length} ${suyosH.length === 1 ? "vez" : "veces"} en los trabajos anotados, que llegan hasta el ${fecha(L.hechosDesde, lang)}.` : `You cut ${n} ${suyosH.length} ${suyosH.length === 1 ? "time" : "times"} in the jobs on record, which reach back to ${fecha(L.hechosDesde, lang)}.`)
+      : (es ? `En los trabajos anotados, que llegan hasta el ${fecha(L.hechosDesde, lang)}, no hay cortes de ${n}.` : `In the jobs on record, which reach back to ${fecha(L.hechosDesde, lang)}, there are no cuts of ${n}.`) };
+  }
+  if (toks.includes("propina") || toks.includes("propinas") || toks.includes("tip") || toks.includes("tips") || toks.includes("tipped")) {
+    const conProp = L.pagos.filter((x) => x.clienteId === c.id && (x.propina ?? 0) > 0);
+    if (!conProp.length) return { familia: "cliente", texto: es ? `En los pagos anotados, ${n} no te ha dejado propina.` : `In the payments on record, ${n} has not left you a tip.` };
+    const totalP = conProp.reduce((t, x) => t + (x.propina ?? 0), 0);
+    const mayorP = [...conProp].sort((a, b) => (b.propina ?? 0) - (a.propina ?? 0))[0];
+    return { familia: "cliente", texto: es ? `Sí: ${n} te ha dejado propina: ${usd(totalP)} en total en ${conProp.length} ${conProp.length === 1 ? "pago" : "pagos"}; la mayor, ${usd(mayorP.propina ?? 0)} el ${fecha(mayorP.fecha, lang)}.` : `Yes: ${n} has left you tips: ${usd(totalP)} in total across ${conProp.length} ${conProp.length === 1 ? "payment" : "payments"}; the largest, ${usd(mayorP.propina ?? 0)} on ${fecha(mayorP.fecha, lang)}.` };
+  }
+  if (hasPhrase(toks, "pagado siempre") || hasPhrase(toks, "always paid") || (toks.includes("siempre") && (toks.includes("pagado") || toks.includes("paga"))) || (toks.includes("always") && toks.includes("paid"))) {
+    const suyosP = L.pagos.filter((x) => x.clienteId === c.id && (x.clase === "paid" || x.clase === "prepaid")).sort((a, b) => (a.fecha < b.fecha ? 1 : -1));
+    const ultimoTxt = suyosP.length ? (es ? ` Su pago más reciente es de ${usd(suyosP[0].monto)} el ${fecha(suyosP[0].fecha, lang)}.` : ` Their most recent payment is ${usd(suyosP[0].monto)} on ${fecha(suyosP[0].fecha, lang)}.`) : (es ? " No hay pagos suyos anotados." : " There are no payments of theirs on record.");
+    if ((c.balance ?? 0) > 0 || (c.unpaidJobs ?? 0) > 0) {
+      return { familia: "cliente", texto: (es ? `No siempre: ${n} tiene ${c.unpaidJobs ?? 0} ${(c.unpaidJobs ?? 0) === 1 ? "trabajo" : "trabajos"} sin pagar y debe ${usd(c.balance ?? 0)}${c.unpaidSince ? ` desde el ${fecha(c.unpaidSince, lang)}` : ""}.` : `Not always: ${n} has ${c.unpaidJobs ?? 0} unpaid ${(c.unpaidJobs ?? 0) === 1 ? "job" : "jobs"} and owes ${usd(c.balance ?? 0)}${c.unpaidSince ? ` since ${fecha(c.unpaidSince, lang)}` : ""}.`) + ultimoTxt };
+    }
+    return { familia: "cliente", texto: (es ? `Sí: ${n} no tiene trabajos sin pagar anotados.` : `Yes: ${n} has no unpaid jobs on record.`) + ultimoTxt };
+  }
   // El primer pago es el otro extremo de la lista: el más antiguo
   // anotado, no el más reciente.
   if (hasPhrase(toks, "primer pago") || hasPhrase(toks, "first payment") || hasPhrase(toks, "primera vez que pago") || hasPhrase(toks, "first time they paid")) {
@@ -4168,7 +4202,7 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
   // nombra con su fecha; si ya vino, el libro trae su
   // primer trabajo anotado. Sin este brazo, la pregunta
   // caía en el resumen de la ficha, que no trae la fecha.
-  const pidePrimero = ((toks.includes("primer") || toks.includes("primero") || toks.includes("primera") || toks.includes("first")) && (toks.includes("corte") || toks.includes("cut"))) || toks.includes("empieza") || toks.includes("empiece") || toks.includes("start") || toks.includes("starts");
+  const pidePrimero = ((toks.includes("primer") || toks.includes("primero") || toks.includes("primera") || toks.includes("first")) && (toks.includes("corte") || toks.includes("cut") || toks.includes("trabajo") || toks.includes("job"))) || toks.includes("empieza") || toks.includes("empiece") || toks.includes("start") || toks.includes("starts");
   if (pidePrimero && !toks.includes("temporada") && !toks.includes("season") &&
       !hasPhrase(toks, "with me") && !toks.includes("conmigo") && !hasPhrase(toks, "as a client") && !hasPhrase(toks, "como cliente")) {
     if (!c.lastCutDate) {
@@ -4328,7 +4362,15 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
     : (c.seasonStart || c.seasonEnd || c.seasonEvery)
       ? (es ? " Es cliente de temporada." : " They are a seasonal client.")
       : "";
-  return { familia: "cliente", texto: partes.join("; ") + "." + clase };
+  // La ficha ENTERA pedida trae también el contacto: la
+  // tarjeta de cuatro datos sin teléfono ni dirección no
+  // es la ficha entera (cacería 2, clase 6).
+  const fichaEntera = (toks.includes("ficha") || toks.includes("record") || toks.includes("file")) &&
+    (toks.includes("entera") || toks.includes("entero") || toks.includes("completa") || toks.includes("completo") || toks.includes("full") || toks.includes("complete") || toks.includes("whole"));
+  const contacto = fichaEntera
+    ? (es ? ` Teléfono: ${c.phone ?? "sin teléfono anotado"}. Dirección: ${c.address ?? "sin dirección anotada"}.` : ` Phone: ${c.phone ?? "no phone on file"}. Address: ${c.address ?? "no address on file"}.`)
+    : "";
+  return { familia: "cliente", texto: partes.join("; ") + "." + clase + contacto };
 }
 
 /** Busca un cliente por su nombre (palabras completas) dentro de la pregunta. */
@@ -6813,6 +6855,27 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         texto: es
           ? `${nombrado.name} no paga por adelantado ni tiene crédito a su favor: paga su trabajo como los demás.`
           : `${nombrado.name} does not pay in advance and holds no credit: they pay for their work like everyone else.`,
+      };
+    }
+    // Preguntado si el cliente tiene crédito O deuda, el
+    // veredicto trae las dos cuentas de su ficha: responder
+    // solo por el crédito esconde su deuda (cacería 2,
+    // clase 6: el vetado Diego Luna debe $240 detrás de un
+    // «su crédito es $0»).
+    if ((hasPhrase(toks, "credito o deuda") || hasPhrase(toks, "credit or debt") ||
+         (toks.includes("o") && (toks.includes("credito") || toks.includes("credit")) && (toks.includes("deuda") || toks.includes("debt")) && (toks.includes("tiene") || toks.includes("has") || toks.includes("have")))) &&
+        (toks.includes("credito") || toks.includes("credit")) && (toks.includes("deuda") || toks.includes("debt"))) {
+      const tieneCred = nombrado.credit > 0, tieneDeu = (nombrado.balance ?? 0) > 0;
+      const notaVet = nombrado.blacklisted ? (es ? " Está en lista negra: su saldo vive solo en su ficha." : " They are blacklisted: their balance lives only on their file.") : "";
+      return {
+        familia: "planes", ...puenteFicha(nombrado, lang),
+        texto: tieneCred && tieneDeu
+          ? (es ? `${nombrado.name} tiene las dos: debe ${usd(nombrado.balance)}${nombrado.unpaidSince ? ` desde el ${fecha(nombrado.unpaidSince, lang)}` : ""} y guarda ${usd(nombrado.credit)} de crédito a su favor.${notaVet}` : `${nombrado.name} has both: they owe ${usd(nombrado.balance)}${nombrado.unpaidSince ? ` since ${fecha(nombrado.unpaidSince, lang)}` : ""} and hold ${usd(nombrado.credit)} of credit.${notaVet}`)
+          : tieneDeu
+            ? (es ? `${nombrado.name} tiene deuda, no crédito: debe ${usd(nombrado.balance)}${nombrado.unpaidSince ? ` desde el ${fecha(nombrado.unpaidSince, lang)}` : ""} y su crédito a favor es $0.${notaVet}` : `${nombrado.name} has debt, not credit: they owe ${usd(nombrado.balance)}${nombrado.unpaidSince ? ` since ${fecha(nombrado.unpaidSince, lang)}` : ""} and their credit is $0.${notaVet}`)
+            : tieneCred
+              ? (es ? `${nombrado.name} tiene crédito, no deuda: guarda ${usd(nombrado.credit)} a su favor y no debe nada.` : `${nombrado.name} has credit, not debt: they hold ${usd(nombrado.credit)} in their favor and owe nothing.`)
+              : (es ? `${nombrado.name} no tiene ni crédito ni deuda: está en cero en las dos cuentas.` : `${nombrado.name} has neither credit nor debt: they are at zero on both counts.`),
       };
     }
     // Preguntado si el crédito es deuda de Oscar, la respuesta
