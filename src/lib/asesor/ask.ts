@@ -1244,7 +1244,9 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   }
   // Preguntado el conteo, se dice: la ventana trae sus pagos contados.
   const pideConteo = hasPhrase(toks, "cuantos pagos") || hasPhrase(toks, "numero de pagos") ||
-    hasPhrase(toks, "how many payments") || hasPhrase(toks, "number of payments");
+    hasPhrase(toks, "how many payments") || hasPhrase(toks, "number of payments") ||
+    ((toks.includes("conteo") || toks.includes("cuenta")) && (toks.includes("pagos") || toks.includes("pago") || toks.includes("payments") || toks.includes("payment"))) ||
+    ((toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) && (toks.includes("pagos") || toks.includes("pago") || toks.includes("payments") || toks.includes("payment")));
   // El conteo por monto («¿cuántos pagos fueron de $40?»)
   // corre sobre la lista entera de pagos anotados, como el
   // conteo de veces: la ventana por defecto lo dejaba en
@@ -7463,6 +7465,23 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     return { familia: "hecho", texto: hs.length
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
+  }
+  // Los conteos sueltos de la semana (cacería
+  // 3AW): la forma del conteo pelado («¿el
+  // conteo de pagos de esta semana es
+  // cuántos?», «¿la cuenta de trabajos de la
+  // semana pasada es cuántos?») y la invertida
+  // no abrían ninguna puerta; su lectura vive
+  // dentro del cobrado y del hecho, y su
+  // despacho va a ellos.
+  if (!nombrado && (toks.includes("semana") || toks.includes("week")) &&
+      !toks.includes("mes") && !toks.includes("month") && !toks.includes("ano") && !toks.includes("year") && !toks.includes("propina") && !toks.includes("tip")) {
+    if ((toks.includes("pagos") || toks.includes("pago") || toks.includes("payments") || toks.includes("payment")) &&
+        (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many"))) return respCobrado(L, lang, toks);
+    if ((toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("jobs") || toks.includes("job")) &&
+        (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many") || toks.includes("salieron")) &&
+        !toks.includes("tengo") && !toks.includes("have") && !toks.includes("puesto") && !toks.includes("puestos") &&
+        !toks.includes("unico") && !toks.includes("unicos") && !toks.includes("extra") && !toks.includes("extras") && !hasPhrase(toks, "one time") && !hasPhrase(toks, "one-time")) return respHecho(L, lang, toks);
   }
   // El más lento por su nombre (cacería 3AV): su
   // palabra no abre la puerta de la hora; su
