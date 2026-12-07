@@ -8,6 +8,7 @@ import {
   ChevronDown,
   ChevronUp,
   CircleDollarSign,
+  Compass,
   Home,
   LayoutGrid,
   LogOut,
@@ -496,6 +497,7 @@ export function AppShell({
                 <EditableBrand name={businessName} quiet nowrap sub />
               </div>
               <div className="ml-auto -mr-1.5 flex shrink-0 items-center">
+                <AsesorDoor />
                 <NotesDoor iconOnly />
                 <button
                   type="button"
@@ -532,6 +534,7 @@ export function AppShell({
               {action}
               {embedded ? (
                 <div className="bz-pane-doors ml-auto flex shrink-0 items-center">
+                  <AsesorDoor />
                   <NotesDoor iconOnly />
                   <Link
                     to="/ajustes"
@@ -590,6 +593,7 @@ export function AppShell({
               ))}
             </nav>
             <div className="bz-rail-tools mt-auto flex w-full flex-col items-center gap-1 px-2">
+              <AsesorDoor rail />
               <NotesDoor rail />
               <button
                 type="button"
@@ -1069,6 +1073,39 @@ function EditableBrand({ name, quiet, nowrap, sub, kicker }: { name: string; qui
       className="block w-full min-w-0 text-left font-display text-lg font-semibold leading-tight tracking-tight sm:text-xl"
     >
       <span className="line-clamp-2 break-words">{name}</span>
+    </button>
+  );
+}
+
+/**
+ * El acceso directo al Asesor (orden de Oscar, 2026-12-07):
+ * la brújula pequeña, la misma marca que Faro le dio a su
+ * Asesor en su barra de arriba. Escribe la vista en su llave
+ * antes de navegar, para que Estudio abra ya en el Asesor;
+ * si la pantalla ya es Estudio, el aviso cambia la vista sin
+ * recargar. Sin texto: la marca es la brújula y su nombre va
+ * en la etiqueta, como en Faro.
+ */
+function AsesorDoor({ rail }: { rail?: boolean }) {
+  const tx = useTx();
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const active = pathname === "/estadisticas";
+  function press() {
+    try { localStorage.setItem("bz-estudio-view", "asesor"); } catch { /* private mode */ }
+    if (pathname === "/estadisticas") window.dispatchEvent(new CustomEvent("bz-study-goto-asesor"));
+    else void navigate({ to: "/estadisticas" });
+  }
+  return (
+    <button
+      type="button"
+      onClick={press}
+      data-present="asesor-puerta"
+      title={tx("Pregúntale a tu Asesor", "Ask your Advisor")}
+      aria-label={tx("Pregúntale a tu Asesor", "Ask your Advisor")}
+      className={rail ? cn("bz-rail-tool", active && "is-on") : "grid size-10 place-items-center rounded-sm text-muted hover:bg-surface-2 hover:text-fg"}
+    >
+      <Compass className="size-5" strokeWidth={1.9} />
     </button>
   );
 }

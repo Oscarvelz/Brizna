@@ -237,6 +237,7 @@ export const ANCHORS: readonly AnchorRec[] = [
   // Estudio y Asesor: piezas sueltas (estadisticas / cifras-insights / asesor).
   { id: "estudio-buscar", by: "present", value: "estudio-buscar", file: "routes/estadisticas.tsx", serves: "AD9 ad9-dos-vistas (la lupa de Estudio; emisión en app-shell TitleSearch)", presence: "siempre" },
   { id: "estudio-ir-asesor", by: "present", value: "estudio-ir-asesor", file: "routes/estadisticas.tsx", serves: "AD9 ad9-ir-asesor (la posición Asesor de la píldora)", presence: "siempre" },
+  { id: "asesor-puerta", by: "present", value: "asesor-puerta", file: "components/app-shell.tsx", serves: "AD9 ad9-ir-asesor (la brújula de la barra de arriba: el acceso directo al Asesor desde cualquier pantalla, 1.7.17)", presence: "siempre" },
   { id: "estudio-vista-asesor", by: "present", value: "estudio-vista-asesor", file: "routes/estadisticas.tsx", serves: "AD1 ad1-en-asesor (la píldora Estudio|Asesor entera)", presence: "siempre" },
   { id: "estudio-te-deben", by: "present", value: "estudio-te-deben", file: "components/cifras-insights.tsx", serves: "AD1 ad1-en-estudio (la baldosa «Te deben» de Este mes)", presence: "estado: el bloque Este mes de Estudio está desplegado" },
   { id: "estudio-antiguedad", by: "present", value: "estudio-antiguedad", file: "components/cifras-insights.tsx", serves: "AD7 ad7-cubos (la leyenda de antigüedad de la deuda)", fold: "cif-fiabilidad", presence: "estado: hay deuda (la leyenda vive en el pliegue de fiabilidad)" },

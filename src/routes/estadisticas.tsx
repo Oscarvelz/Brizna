@@ -98,8 +98,13 @@ function EstadisticasPage() {
   };
   useEffect(() => {
     const flip = () => setView(readView() === "asesor" ? "estudio" : "asesor");
+    const gotoAsesor = () => setView("asesor");
     window.addEventListener("bz-study-swipe", flip);
-    return () => window.removeEventListener("bz-study-swipe", flip);
+    window.addEventListener("bz-study-goto-asesor", gotoAsesor);
+    return () => {
+      window.removeEventListener("bz-study-swipe", flip);
+      window.removeEventListener("bz-study-goto-asesor", gotoAsesor);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [findOn, setFindOn] = useState(false);

@@ -1244,8 +1244,8 @@ export const MANUAL_CHAPTERS: Chapter[] = [
           "Stats is your figures over time. Advisor tells you in plain words how the business is doing.",
         ],
         how: [
-          "Arriba eliges Estudio o Asesor; la pantalla recuerda tu elección.\nCada bloque empieza con su cifra grande y una frase; el detalle va debajo.\nCada bloque se pliega; el pin lo deja abierto. Desplegar abre todo.\nLa lupa deja solo los bloques que tienen esa palabra.\nEl botón de orden, junto al título, sube o baja cada bloque; Guardar pregunta antes y Orden de siempre lo devuelve.",
-          "On top you pick Stats or Advisor; the screen remembers your choice.\nEach block starts with its big figure and one sentence; detail goes below.\nEach block folds; the pin keeps it open. Expand opens everything.\nThe magnifying glass leaves only the blocks with that word.\nThe order button, next to the title, moves each block up or down; Save asks first and Usual order puts it back.",
+          "Arriba eliges Estudio o Asesor; la pantalla recuerda tu elección.\nLa brújula de la barra de arriba te lleva directo al Asesor desde cualquier pantalla.\nCada bloque empieza con su cifra grande y una frase; el detalle va debajo.\nCada bloque se pliega; el pin lo deja abierto. Desplegar abre todo.\nLa lupa deja solo los bloques que tienen esa palabra.\nEl botón de orden, junto al título, sube o baja cada bloque; Guardar pregunta antes y Orden de siempre lo devuelve.",
+          "On top you pick Stats or Advisor; the screen remembers your choice.\nThe compass in the top bar takes you straight to the Advisor from any screen.\nEach block starts with its big figure and one sentence; detail goes below.\nEach block folds; the pin keeps it open. Expand opens everything.\nThe magnifying glass leaves only the blocks with that word.\nThe order button, next to the title, moves each block up or down; Save asks first and Usual order puts it back.",
         ],
         calc: [
           "Todo sale de lo que marcas en la app: patios hechos (por su fecha), pagos (por el día en que entran), horas confirmadas y metas. Nada se adivina: si algo no se anotó, no cuenta.",
