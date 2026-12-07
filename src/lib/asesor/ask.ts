@@ -4718,12 +4718,26 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
   }
   // Preguntado su estado, la respuesta lo nombra primero: activa,
   // archivada, vetada o pausada, con su fecha cuando la trae.
-  if (toks.includes("estado") || toks.includes("status")) {
+  // La pregunta por el adjetivo («¿está pausada?», «¿es de
+  // temporada?») es la misma puerta (cacería 3Q, hallazgo 1).
+  if (toks.includes("estado") || toks.includes("status") ||
+      ((toks.includes("esta") || toks.includes("es") || toks.includes("is")) &&
+       (toks.includes("pausada") || toks.includes("pausado") || toks.includes("paused") || toks.includes("vetada") || toks.includes("vetado") || toks.includes("blacklisted") || toks.includes("archivada") || toks.includes("archived") || toks.includes("fija") || toks.includes("fijo") || hasPhrase(toks, "de una vez") || hasPhrase(toks, "one time"))) ||
+      ((toks.includes("esta") || toks.includes("es") || toks.includes("is")) && (hasPhrase(toks, "de temporada") || toks.includes("seasonal")) && c.seasonStart == null && !toks.includes("cual") && !toks.includes("verano") && !toks.includes("invierno") && !toks.includes("summer") && !toks.includes("winter"))) {
     if (c.blacklisted) return { familia: "cliente", texto: es ? `${n} está vetado: en lista negra. Su saldo de ${usd(c.balance)} vive solo en su ficha.` : `${n} is blacklisted. Their balance of ${usd(c.balance)} lives only on their file.` };
     if (!c.isActive) {
       const desde = c.deactivatedAt ? fecha(c.deactivatedAt.slice(0, 10), lang) : null;
       return { familia: "cliente", texto: es ? `${n} está archivada${desde ? ` desde el ${desde}` : ""}: ya no es tu clienta.` : `${n} is archived${desde ? ` since ${desde}` : ""}: they are no longer your client.` };
     }
+    if ((hasPhrase(toks, "de temporada") || toks.includes("seasonal")) && c.seasonStart == null) return { familia: "cliente", texto: es ? `No: ${n} no es de temporada; es una clienta fija, de todo el año.` : `No: ${n} is not seasonal; they are a year-round client.` };
+    if (hasPhrase(toks, "de una vez") || hasPhrase(toks, "one time")) return { familia: "cliente", texto: c.kind === "one_time"
+      ? (es ? `Sí: ${n} es de una vez: fue un trabajo único, sin ritmo.` : `Yes: ${n} is one-time: it was a single job, with no rhythm.`)
+      : (es ? `No: ${n} no es de una vez; es una clienta fija, con su ritmo.` : `No: ${n} is not one-time; they are a regular client, on a rhythm.`) };
+    if (toks.includes("fija") || toks.includes("fijo") || toks.includes("regular") || hasPhrase(toks, "year-round") || hasPhrase(toks, "year round")) return { familia: "cliente", texto: c.kind === "one_time"
+      ? (es ? `No: ${n} no es fija; fue un trabajo de una vez.` : `No: ${n} is not a regular; theirs was a one-time job.`)
+      : c.seasonStart != null
+        ? (es ? `No: ${n} no es fija de todo el año; es de temporada.` : `No: ${n} is not year-round; they are seasonal.`)
+        : (es ? `Sí: ${n} es una clienta fija, de todo el año${c.frequencyDays ? `, cada ${c.frequencyDays} días` : ""}.` : `Yes: ${n} is a year-round regular${c.frequencyDays ? `, every ${c.frequencyDays} days` : ""}.`) };
     if (c.servicePaused) return { familia: "cliente", texto: es ? `${n} está pausada: su servicio está en pausa.` : `${n} is paused: their service is on pause.` };
     return { familia: "cliente", texto: es ? `${n} está activa y con su ritmo: ${usd(c.pricePerCut)} por corte${c.balance > 0 ? ` y te debe ${usd(c.balance)}` : ", sin deuda"}.` : `${n} is active and on their rhythm: ${usd(c.pricePerCut)} per cut${c.balance > 0 ? ` and owes you ${usd(c.balance)}` : ", with no debt"}.` };
   }
@@ -4732,6 +4746,7 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
   // abre como si nada escondería lo principal.
   if ((toks.includes("sigue") || toks.includes("still") || toks.includes("todavia") || toks.includes("archivada") || toks.includes("archived") || toks.includes("activa") || toks.includes("active")) &&
       (toks.includes("clienta") || toks.includes("cliente") || toks.includes("client") || toks.includes("activa") || toks.includes("active") || toks.includes("archivada") || toks.includes("archived") || toks.includes("sigue") || toks.includes("still")) &&
+      !(anyGate(toks, GATES.temporada) && c.seasonStart != null) &&
       !hasPhrase(toks, "how long") && !hasPhrase(toks, "cuanto tiempo") && !hasPhrase(toks, "cuanto hace") && !hasPhrase(toks, "hace cuanto")) {
     if (!c.isActive) {
       const desde = c.deactivatedAt ? fecha(c.deactivatedAt.slice(0, 10), lang) : null;
@@ -4743,6 +4758,25 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
       return { familia: "cliente", texto: es
         ? `${n} sigue en el libro, pero está vetado: no entra en los totales ni en la agenda.`
         : `${n} is still in the book, but blacklisted: they enter neither the totals nor the schedule.` };
+    }
+    // El estado preguntado se responde, no el genérico:
+    // una pausada a la que se le dice que sigue activa es
+    // una contradicción dentro de una sola respuesta
+    // (cacería 3Q, hallazgo 1).
+    if (toks.includes("pausada") || toks.includes("pausado") || toks.includes("pausa") || toks.includes("paused") || toks.includes("pause")) {
+      return { familia: "cliente", texto: c.servicePaused
+        ? (es ? `Sí: ${n} sigue pausada: su servicio está en pausa.` : `Yes: ${n} is still paused: their service is on pause.`)
+        : (es ? `No: ${n} no está pausada; está activa y con su ritmo.` : `No: ${n} is not paused; they are active and on their rhythm.`) };
+    }
+    if (hasPhrase(toks, "de una vez") || hasPhrase(toks, "one time") || hasPhrase(toks, "one-time") || toks.includes("unico") || toks.includes("unica")) {
+      return { familia: "cliente", texto: c.kind === "one_time"
+        ? (es ? `Sí: ${n} es de una vez: fue un trabajo único, sin ritmo.` : `Yes: ${n} is one-time: it was a single job, with no rhythm.`)
+        : (es ? `No: ${n} no es de una vez; es una clienta fija, con su ritmo.` : `No: ${n} is not one-time; they are a regular client, on a rhythm.`) };
+    }
+    if (c.servicePaused) {
+      return { familia: "cliente", texto: es
+        ? `No del todo: ${n} sigue en el libro, pero su servicio está en pausa, así que no está activa en la agenda. Te debe ${usd(c.balance ?? 0)}.`
+        : `Not quite: ${n} is still in the book, but their service is paused, so they are not active in the schedule. They owe you ${usd(c.balance ?? 0)}.` };
     }
     return { familia: "cliente", texto: es
       ? `Sí: ${n} sigue activa${c.kind === "regular" ? " y con su ritmo" : ""}. Su precio es ${usd(c.pricePerCut)} por corte${c.balance > 0 ? ` y te debe ${usd(c.balance)}` : " y no te debe nada"}.`
