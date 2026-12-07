@@ -1742,6 +1742,32 @@ function respSupuesto(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRo
   const tiene = (t: string) => toks.includes(t);
   const frase = (p: string) => hasPhrase(toks, p);
   const hipotesis = tiene("si") || tiene("if");
+  // A0) Si todos pagan HOY o MAÑANA: la base es la
+  // agenda de ese día, no la deuda viva entera; la
+  // deuda se nombra aparte como la otra cuenta.
+  if (hipotesis && (tiene("todos") || tiene("everyone") || tiene("all")) && (tiene("pagan") || tiene("paguen") || tiene("pay") || tiene("pays")) &&
+      (tiene("cuanto") || tiene("entra") || tiene("entran") || tiene("junto") || tiene("juntas") || tiene("junta") || frase("how much"))) {
+    const deudaTotal = deudores(L).reduce((t, c) => t + (c.balance ?? 0), 0);
+    if (tiene("hoy") || tiene("today")) {
+      const pend = L.deHoy.pendientes;
+      const suma = pend.reduce((s, p) => s + p.monto, 0);
+      const nombres = pend.map((p) => `${p.nombre} (${usd(p.monto)})`).join(", ");
+      return { familia: "deuda", texto: es
+        ? `Si te pagan todos los de hoy, juntas ${usd(suma)}: son los ${pend.length} cortes pendientes de hoy${pend.length ? ` (${nombres})` : ""}. La deuda viva entera es otra cuenta: ${usd(deudaTotal)}.`
+        : `If everyone booked today pays you, you gather ${usd(suma)}: that is today's ${pend.length} pending cuts${pend.length ? ` (${nombres})` : ""}. The whole live debt is a different account: ${usd(deudaTotal)}.` };
+    }
+    if (tiene("manana") || tiene("tomorrow")) {
+      const d = new Date(L.hoy + "T12:00:00Z");
+      d.setUTCDate(d.getUTCDate() + 1);
+      const fM = d.toISOString().slice(0, 10);
+      const deM = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.nextCutDate === fM);
+      const suma = deM.reduce((s, c) => s + c.pricePerCut, 0);
+      const nombres = deM.map((c) => `${c.name} (${usd(c.pricePerCut)})`).join(", ");
+      return { familia: "deuda", texto: es
+        ? `Si te pagan todos los de mañana, juntas ${usd(suma)}: son los ${deM.length} cortes puestos de mañana${deM.length ? ` (${nombres})` : ""}. La deuda viva entera es otra cuenta: ${usd(deudaTotal)}.`
+        : `If everyone booked tomorrow pays you, you gather ${usd(suma)}: that is tomorrow's ${deM.length} booked cuts${deM.length ? ` (${nombres})` : ""}. The whole live debt is a different account: ${usd(deudaTotal)}.` };
+    }
+  }
   // A) Si todos pagan: la cifra es la deuda viva.
   if (hipotesis && (tiene("todos") || tiene("everyone") || tiene("all")) && (tiene("pagan") || tiene("paguen") || tiene("pay") || tiene("pays")) &&
       (tiene("cuanto") || tiene("entra") || tiene("entran") || tiene("junto") || frase("how much"))) {
