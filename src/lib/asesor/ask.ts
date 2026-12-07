@@ -246,8 +246,15 @@ function respFrontera(L: Lectura, kind: FronteraKind, lang: Lang, cliente?: Clie
       // El campo puede faltar en la lectura (la suma
       // hermana de respAgendados ya lo guarda con ?? 0):
       // sin la guarda, la frontera del futuro imprimía
-      // «NaN trabajos agendados» (cacería 3S).
-      const n = L.porCliente.reduce((t, p) => t + (p.agendados14 ?? 0), 0);
+      // «NaN trabajos agendados» (cacería 3S). Y si el
+      // campo falta en TODA la lectura, la cuenta se
+      // saca de la agenda que el libro sí trae (las
+      // fechas próximas en la ventana), no de un cero
+      // confiado contra ella (cacería 3T, ola C3-20).
+      const hayCampoAg = L.porCliente.some((p) => p.agendados14 !== undefined);
+      const n = hayCampoAg
+        ? L.porCliente.reduce((t, p) => t + (p.agendados14 ?? 0), 0)
+        : L.clientes.filter((c) => c.isActive && !c.blacklisted && c.nextCutDate && c.nextCutDate >= L.hoy && c.nextCutDate <= menosDiasISO(L.hoy, -14)).length;
       if (cliente) {
         const ultimoF = cliente.lastCutDate ? (es ? ` Su último corte fue el ${fecha(cliente.lastCutDate, lang)}.` : ` Their last cut was on ${fecha(cliente.lastCutDate, lang)}.`) : "";
         return {
@@ -3480,8 +3487,13 @@ function respPagosDetalle(L: Lectura, lang: Lang, toks: string[]): Respuesta | n
 
 function respAgendados(L: Lectura, lang: Lang): Respuesta {
   const es = lang === "es";
+  // La misma regla de la frontera (ola C3-20): si el
+  // campo de agendados falta en toda la lectura, cada
+  // cliente cuenta por su fecha próxima en la ventana.
+  const hayCampoAg = L.porCliente.some((p) => p.agendados14 !== undefined);
+  const fin14 = menosDiasISO(L.hoy, -14);
   const con = L.clientes
-    .map((c) => ({ c, n: porCliente(L, c.id)?.agendados14 ?? 0 }))
+    .map((c) => ({ c, n: hayCampoAg ? (porCliente(L, c.id)?.agendados14 ?? 0) : (c.isActive && !c.blacklisted && c.nextCutDate && c.nextCutDate >= L.hoy && c.nextCutDate <= fin14 ? 1 : 0) }))
     .filter((x) => x.n > 0)
     .sort((a, b) => b.n - a.n);
   const total = con.reduce((t, x) => t + x.n, 0);
