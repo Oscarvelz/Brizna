@@ -2029,6 +2029,53 @@ function respContraste(L: Lectura, lang: Lang, toks: string[]): Respuesta | null
 }
 function respPrioridad(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
+  // El orden por monto (cacería 3, 3R eje C y 3S eje A,
+  // cerrados como medida: catorce formas, una sola
+  // composición): la puerta ordenaba solo por
+  // antigüedad. Quien pide el orden POR MONTO lo
+  // recibe, con su base declarada; el orden asentado
+  // de cobro sigue siendo el de antigüedad.
+  {
+    const marcaMonto = toks.includes("monto") || hasPhrase(toks, "por lo que deben") || hasPhrase(toks, "by amount") ||
+      ((toks.includes("grande") || toks.includes("grandes") || toks.includes("biggest") || toks.includes("largest")) && (toks.includes("deuda") || toks.includes("deudas") || toks.includes("debt") || toks.includes("debts"))) ||
+      (toks.includes("mas") && toks.includes("debe") && (toks.includes("luego") || toks.includes("empiezo") || toks.includes("empieza")));
+    if (marcaMonto) {
+      const porMonto = [...deudores(L)].sort((a, b) => (b.balance ?? 0) - (a.balance ?? 0) || diasEntre(b.unpaidSince ?? L.hoy, L.hoy) - diasEntre(a.unpaidSince ?? L.hoy, L.hoy));
+      if (porMonto.length) {
+        const fmtM = (c: ClientRow) => `${nombreCorto(c)} (${usd(c.balance ?? 0)})`;
+        const nom = clienteNombrado(L, toks);
+        if (nom && (hasPhrase(toks, "despues de") || toks.includes("sigue") || toks.includes("siguen"))) {
+          const i = porMonto.findIndex((c) => c.id === nom.id);
+          if (i >= 0 && i + 1 < porMonto.length) return { familia: "deuda", texto: es
+            ? `Por monto, después de ${nombreCorto(nom)} sigue ${fmtM(porMonto[i + 1])}.`
+            : `By amount, after ${nombreCorto(nom)} comes ${fmtM(porMonto[i + 1])}.` };
+          if (i === porMonto.length - 1) return { familia: "deuda", texto: es
+            ? `Por monto, ${nombreCorto(nom)} es el último de los que te deben: después de él no sigue nadie.`
+            : `By amount, ${nombreCorto(nom)} is the last of those who owe you: no one comes after them.` };
+        }
+        const pos = toks.includes("segundo") || toks.includes("segunda") || toks.includes("second") ? 2
+          : toks.includes("tercero") || toks.includes("tercera") || toks.includes("third") ? 3 : 0;
+        if (pos > 0 && porMonto[pos - 1]) return { familia: "deuda", texto: es
+          ? `La ${pos === 2 ? "segunda" : "tercera"} deuda más grande es la de ${fmtM(porMonto[pos - 1])}.`
+          : `The ${pos === 2 ? "second" : "third"} largest debt is ${nombreCorto(porMonto[pos - 1])}'s: ${usd(porMonto[pos - 1].balance ?? 0)}.` };
+        const nTop = toks.find((t) => ["dos", "tres", "cuatro", "two", "three", "four", "2", "3", "4"].includes(t));
+        if (nTop && (toks.includes("grandes") || toks.includes("largest") || toks.includes("biggest"))) {
+          const n = Number.isNaN(Number(nTop)) ? ({ dos: 2, tres: 3, cuatro: 4, two: 2, three: 3, four: 4 } as Record<string, number>)[nTop] : Number(nTop);
+          const sel = porMonto.slice(0, n);
+          return { familia: "deuda", texto: es
+            ? `Las ${n} deudas más grandes son: ${sel.map((c, i) => `${i + 1}. ${fmtM(c)}`).join("; ")}.`
+            : `The ${n} largest debts are: ${sel.map((c, i) => `${i + 1}. ${fmtM(c)}`).join("; ")}.` };
+        }
+        if (toks.includes("luego") && (toks.includes("primero") || toks.includes("primera"))) return { familia: "deuda", texto: es
+          ? `Por monto va primero ${fmtM(porMonto[0])}, y luego ${porMonto[1] ? fmtM(porMonto[1]) : "nadie más"}.`
+          : `By amount, first goes ${fmtM(porMonto[0])}, and then ${porMonto[1] ? fmtM(porMonto[1]) : "no one else"}.` };
+        const top = porMonto.slice(0, 5);
+        return { familia: "deuda", texto: es
+          ? `En orden por monto: ${top.map((c, i) => `${i + 1}. ${fmtM(c)}`).join("; ")}.`
+          : `In order by amount: ${top.map((c, i) => `${i + 1}. ${fmtM(c)}`).join("; ")}.` };
+      }
+    }
+  }
   // El filtro por monto compone (cacería 2, clase 9):
   // «¿a quién llamo hoy de los que deben más de 100?»
   // sirve la lista de ese conjunto, en orden de
@@ -6545,6 +6592,19 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     return { familia: "desconocido", texto: lang === "es" ? "El libro no compara direcciones entre clientes: cada ficha trae la suya tal como está escrita, sin cruzarlas." : "The book does not compare addresses across clients: each file carries its own as written, with no cross-check.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
   const nombrado = clienteNombrado(L, toks);
+  // El orden por monto se despacha antes que la
+  // frontera del nombre y que la ruta del cliente
+  // nombrado (cacería 3, 3S eje A): sus formas caían
+  // en la ficha del nombrado, en el orden por
+  // antigüedad o en desconocido, y su forma inglesa
+  // era leída como dos nombres por el «I».
+  {
+    const marcaMontoD = toks.includes("monto") || hasPhrase(toks, "por lo que deben") || hasPhrase(toks, "by amount") ||
+      ((toks.includes("grande") || toks.includes("grandes") || toks.includes("biggest") || toks.includes("largest")) && (toks.includes("deuda") || toks.includes("deudas") || toks.includes("debt") || toks.includes("debts"))) ||
+      (toks.includes("mas") && toks.includes("debe") && (toks.includes("luego") || toks.includes("empiezo") || toks.includes("empieza")));
+    const accionD = toks.includes("orden") || toks.includes("primero") || toks.includes("primera") || toks.includes("segundo") || toks.includes("segunda") || toks.includes("tercero") || toks.includes("sigue") || toks.includes("luego") || toks.includes("empiezo") || toks.includes("empieza") || toks.includes("lista") || toks.includes("cobro") || toks.includes("cobrar") || toks.includes("first") || toks.includes("second") || toks.includes("third") || toks.includes("order") || toks.includes("list") || toks.includes("quien") || toks.includes("quienes") || toks.includes("who");
+    if (marcaMontoD && accionD) return respPrioridad(L, lang, toks);
+  }
   // La frontera del nombre completo manda antes que el
   // despacho (cacería 2, clase 7): un nombre completo que
   // no está en el libro se declara, en cualquier familia,
