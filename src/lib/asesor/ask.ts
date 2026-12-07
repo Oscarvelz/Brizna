@@ -2856,7 +2856,14 @@ function respHechosRango(L: Lectura, lang: Lang, toks: string[]): Respuesta | nu
 function respRangoFechas(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
   const es = lang === "es";
   const esCobrado = anyGate(toks, GATES.cobrado) || toks.includes("entro") || toks.includes("entraron") || toks.includes("ingreso") || toks.includes("pagos") || toks.includes("payments") || hasPhrase(toks, "came in");
-  const esHecho = anyGate(toks, GATES.hecho);
+  // Un rango de dos días con su materia nombrada
+  // («los trabajos del 8 al 14») entra aunque la
+  // puerta de la familia no lo nombre: su parseo de
+  // abajo es el que decide, con sus cercas.
+  const esHecho = anyGate(toks, GATES.hecho) ||
+    ((toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("jobs") || toks.includes("job")) &&
+     (toks.includes("del") || toks.includes("entre") || toks.includes("from") || toks.includes("between")) &&
+     toks.filter((t) => /^(\d{1,2})(st|nd|rd|th)?$/.test(t)).length >= 2);
   if (!esCobrado && !esHecho) return null;
   const hoyY = Number(L.hoy.slice(0, 4));
   const hoyM = Number(L.hoy.slice(5, 7));
@@ -2936,7 +2943,10 @@ function respRangoFechas(L: Lectura, lang: Lang, toks: string[]): Respuesta | nu
     }
   }
   // «La semana del 16»: la semana lunes-domingo de ese día.
-  if (!f1 && (toks.includes("semana") || toks.includes("week")) && (toks.includes("del") || toks.includes("of"))) {
+  // Con DOS días la forma es un rango («la semana del 8 al
+  // 14») y manda el rango de abajo, no esta semana.
+  if (!f1 && (toks.includes("semana") || toks.includes("week")) && (toks.includes("del") || toks.includes("of")) &&
+      toks.filter((t) => /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 31).length === 1) {
     const diaTok = toks.find((t) => /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 31);
     const mesTok = toks.find((t) => MES_ANY[t] !== undefined);
     if (diaTok) {
@@ -2956,9 +2966,10 @@ function respRangoFechas(L: Lectura, lang: Lang, toks: string[]): Respuesta | nu
     let ultimoMes: number | null = null;
     for (let i = 0; i < toks.length; i++) {
       const t = toks[i];
-      if (/^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 31) {
+      const mDia = /^(\d{1,2})(st|nd|rd|th)?$/.exec(t);
+      if (mDia && Number(mDia[1]) >= 1 && Number(mDia[1]) <= 31) {
         if (pendiente !== null) dias.push({ d: pendiente, m: ultimoMes });
-        pendiente = Number(t);
+        pendiente = Number(mDia[1]);
         continue;
       }
       if (MES_ANY[t] !== undefined) {
@@ -2970,11 +2981,28 @@ function respRangoFechas(L: Lectura, lang: Lang, toks: string[]): Respuesta | nu
     if (pendiente !== null) dias.push({ d: pendiente, m: ultimoMes });
     if (dias.length !== 2) return null;
     const [a, b] = dias;
-    const mA = a.m ?? b.m;
-    const mB = b.m ?? a.m;
-    if (mA === null || mB === null) return null;
-    f1 = isoDe(anoDe(mA), mA, a.d);
-    f2 = isoDe(anoDe(mB), mB, b.d);
+    let mA = a.m ?? b.m;
+    let mB = b.m ?? a.m;
+    // Sin mes nombrado, el rango cae en el mes en
+    // curso; si ese rango aún no llega, cae en el
+    // mes pasado (la ocurrencia más cercana).
+    if (mA === null || mB === null) {
+      const hoyY2 = Number(L.hoy.slice(0, 4));
+      const hoyM2 = Number(L.hoy.slice(5, 7)) - 1;
+      let f1c = isoDe(hoyY2, hoyM2, a.d);
+      let f2c = isoDe(hoyY2, hoyM2, b.d);
+      if (f1c && f1c > L.hoy) {
+        const pm = hoyM2 === 0 ? 11 : hoyM2 - 1;
+        const py = hoyM2 === 0 ? hoyY2 - 1 : hoyY2;
+        f1c = isoDe(py, pm, a.d);
+        f2c = isoDe(py, pm, b.d);
+      }
+      f1 = f1c; f2 = f2c;
+      mA = -1; mB = -1;
+    } else {
+      f1 = isoDe(anoDe(mA), mA, a.d);
+      f2 = isoDe(anoDe(mB), mB, b.d);
+    }
     if (!f1 || !f2) {
       return { familia: esHecho && !esCobrado ? "hecho" : "cobrado", texto: es ? "Esa fecha no existe: el mes nombrado no trae ese día." : "That date does not exist: the named month does not carry that day." };
     }
@@ -2994,6 +3022,15 @@ function respRangoFechas(L: Lectura, lang: Lang, toks: string[]): Respuesta | nu
     const suma = items.reduce((t, h) => t + h.monto, 0);
     if (items.length === 0) return { familia: "hecho", texto: `${rangoTxt} ${es ? "no hiciste ningún trabajo." : "you did no work."}` };
     const lineas = items.map((h) => `${h.nombre} (${usd(h.monto)}, ${es ? "el" : "on"} ${fecha(h.fecha, lang)})`).join("; ");
+    // El conteo del rango (cacería 3AC): preguntado
+    // cuántos trabajos, la respuesta abre con el
+    // conteo y su plata, con la misma lista.
+    if ((toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) &&
+        (toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("jobs") || toks.includes("job"))) {
+      return { familia: "hecho", texto: es
+        ? `${rangoTxt} hiciste ${items.length} ${items.length === 1 ? "trabajo" : "trabajos"}, por ${usd(suma)}: ${lineas}.`
+        : `${rangoTxt} you did ${items.length} ${items.length === 1 ? "job" : "jobs"}, for ${usd(suma)}: ${lineas}.` };
+    }
     return { familia: "hecho", texto: es ? `${rangoTxt} hiciste ${usd(suma)} de trabajo: ${lineas}.` : `${rangoTxt} you completed ${usd(suma)} of work: ${lineas}.` };
   }
   const items = L.pagos.filter((p) => p.fecha >= f1! && p.fecha <= f2!);
