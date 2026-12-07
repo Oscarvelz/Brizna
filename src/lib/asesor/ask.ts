@@ -4375,6 +4375,18 @@ function respConteo(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
   // con sus nombres, no el censo entero.
   {
     const nombresDe = (xs: ClientRow[]) => xs.map((c) => nombreCorto(c)).join(", ");
+    // El conteo pelado de activos y de fijos
+    // (cacería 3AT): preguntado por su palabra, el
+    // censo da esa cifra sola.
+    if (toks.includes("conteo") || toks.includes("cuenta")) {
+      if (toks.includes("activos") || toks.includes("active")) {
+        return { familia: "cliente", texto: es ? `Tienes ${activos.length} clientes activos.` : `You have ${activos.length} active clients.` };
+      }
+      if ((toks.includes("fijos") || toks.includes("fijo") || toks.includes("regulares") || toks.includes("regular")) && !toks.includes("no") && !toks.includes("not")) {
+        const fj = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.kind === "regular");
+        return { familia: "cliente", texto: es ? `Tienes ${fj.length} clientes fijos.` : `You have ${fj.length} regular clients.` };
+      }
+    }
     // Los de una vez, contados o nombrados solos: la
     // pregunta nombra la clase y el conteo es el de esa
     // clase, no el censo entero.
@@ -4811,6 +4823,33 @@ function respHoy(L: Lectura, lang: Lang): Respuesta {
 
 function respHoyPregunta(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
+  // Lo puesto de hoy por su suma y por su conteo
+  // (cacería 3AT): la lista del día no sumaba, y su
+  // conteo caía en el mes. La suma y el conteo
+  // salen de los pendientes del día, como los de
+  // mañana salen de su brazo.
+  {
+    const p = L.deHoy.pendientes;
+    const nombresP = p.map((j) => `${j.nombre} (${usd(j.monto)})`).join(", ");
+    const pideSumaH = toks.includes("cuanto") || toks.includes("cuanta") || toks.includes("total") || toks.includes("suma") || toks.includes("suman") || toks.includes("puesto") || toks.includes("puestos") || toks.includes("booked") || hasPhrase(toks, "how much");
+    const pideConteoH = (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
+      // La forma con «trabajos» es la lectura
+      // asentada del día (HY04 del sellado); el
+      // conteo nuevo es el de los cortes.
+      (toks.includes("cortes") || toks.includes("corte") || toks.includes("cuts") || toks.includes("cut")) &&
+      !toks.includes("hice") && !toks.includes("hiciste") && !toks.includes("hechos") && !toks.includes("hecho");
+    if (pideConteoH && !pideSumaH) {
+      return { familia: "hoy", texto: p.length
+        ? (es ? `Hoy tienes ${p.length} ${p.length === 1 ? "corte agendado" : "cortes agendados"}: ${p.map((j) => j.nombre).join(", ")}.` : `Today you have ${p.length} booked ${p.length === 1 ? "cut" : "cuts"}: ${p.map((j) => j.nombre).join(", ")}.`)
+        : (es ? "Hoy no tienes ningún corte agendado." : "Today you have no cut booked.") };
+    }
+    if (pideSumaH) {
+      const suma = p.reduce((s, j) => s + j.monto, 0);
+      return { familia: "hoy", texto: p.length
+        ? (es ? `Hoy tienes ${usd(suma)} puestos en ${p.length} ${p.length === 1 ? "corte agendado" : "cortes agendados"}: ${nombresP}.` : `Today you have ${usd(suma)} booked in ${p.length} ${p.length === 1 ? "cut" : "cuts"}: ${nombresP}.`)
+        : (es ? "Hoy no tienes ningún corte agendado: $0." : "Today you have no cut booked: $0.") };
+    }
+  }
   // «¿El corte de hoy ya está pagado?» pregunta por el pago del
   // trabajo de hoy: se responde con el crédito de su cliente, que
   // es de donde sale.
@@ -9452,7 +9491,10 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // conteo de los hechos del mes («se hicieron 16» no es
   // respuesta a cuántos vienen).
   if ((toks.includes("agendados") || toks.includes("agendado") || toks.includes("agendadas") || toks.includes("booked") || toks.includes("scheduled")) &&
-      (toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many"))) return respAgendados(L, lang);
+      (toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) &&
+      // Con «hoy», el conteo es el del día, no el de
+      // los 14 días (cacería 3AT).
+      !toks.includes("hoy") && !toks.includes("today")) return respAgendados(L, lang);
   // L11 · clases: el hecho partido por clase (cortes, único)
   // en su ventana sale de la lista de hechos.
   {
@@ -9464,7 +9506,15 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     const conteoUnicosCliente = (toks.includes("unico") || toks.includes("unicos")) &&
       (toks.includes("conteo") || toks.includes("cuenta")) &&
       !toks.includes("hice") && !toks.includes("trabajos") && !toks.includes("trabajo") && !toks.includes("mes") && !toks.includes("month") && !toks.includes("jobs");
-    const rC = conteoUnicosCliente ? null : respClaseHecho(L, lang, toks);
+    // El conteo puesto de hoy (cacería 3AT) tampoco
+    // es esta puerta: «¿cuántos cortes tengo hoy?»
+    // cuenta lo agendado del día, no lo hecho del
+    // mes; su lectura vive en la agenda de hoy.
+    const conteoPuestoHoy = (toks.includes("hoy") || toks.includes("today")) &&
+      (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
+      (toks.includes("tengo") || toks.includes("hay") || toks.includes("have") || ((toks.includes("conteo") || toks.includes("cuenta")) && toks.includes("cortes"))) &&
+      !toks.includes("hice") && !toks.includes("hiciste") && !toks.includes("hizo") && !toks.includes("done") && !toks.includes("made");
+    const rC = (conteoUnicosCliente || conteoPuestoHoy) ? null : respClaseHecho(L, lang, toks);
     if (rC) return rC;
   }
   // El libro lleva dólares: preguntado el dinero en otra
@@ -9695,8 +9745,11 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     };
   }
   // El tiempo ocupado de hoy en horas no se lleva: el día trae los
-  // trabajos, no su duración sumada.
-  if ((toks.includes("ocupado") || toks.includes("booked") || toks.includes("busy")) && (toks.includes("hoy") || toks.includes("today"))) {
+  // trabajos, no su duración sumada. Preguntado el dinero puesto
+  // («how much is booked for today?»), la lectura es la suma de
+  // la agenda, no esta frontera (cacería 3AT).
+  if ((toks.includes("ocupado") || toks.includes("booked") || toks.includes("busy")) && (toks.includes("hoy") || toks.includes("today")) &&
+      !(((toks.includes("cuanto") || hasPhrase(toks, "how much")) && !toks.includes("horas") && !toks.includes("hours") && !toks.includes("tiempo") && !toks.includes("time") && !toks.includes("ocupado") && !toks.includes("busy")))) {
     return {
       familia: "desconocido",
       texto: es
@@ -10406,6 +10459,10 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if ((toks.includes("hoy") || toks.includes("today")) &&
       !toks.includes("semana") && !toks.includes("mes") && !toks.includes("week") && !toks.includes("month") &&
       !anyGate(toks, GATES.deuda) && !anyGate(toks, GATES.metas) && !anyGate(toks, GATES.hecho) &&
+      // Los pagos del día por su lista son de lo
+      // cobrado, no del día (cacería 3AT).
+      !((toks.includes("pagos") || toks.includes("pago") || toks.includes("payments") || toks.includes("payment")) &&
+        (toks.includes("entraron") || toks.includes("entro") || toks.includes("recibi") || toks.includes("recibidos") || toks.includes("cuales") || toks.includes("vinieron") || toks.includes("came") || toks.includes("received"))) &&
       !((toks.includes("extra") || toks.includes("extras")) && !toks.includes("corte") && !toks.includes("cut"))) {
     return respHoyPregunta(L, lang, toks);
   }
@@ -10452,6 +10509,15 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ((toks.includes("vendra") || toks.includes("vendran") || hasPhrase(toks, "will come")) && !clienteNombrado(L, toks))) {
     return respFrontera(L, "futuro", lang);
   }
+  // Los pagos de hoy por su lista (cacería 3AT):
+  // «¿qué pagos entraron hoy?» caía en los
+  // trabajos pendientes del día, porque «entraron»
+  // no abre la puerta de lo cobrado; su despacho
+  // va a lo cobrado, como su forma inglesa, y va
+  // antes que la agenda.
+  if (!nombrado && (toks.includes("pagos") || toks.includes("pago") || toks.includes("payments") || toks.includes("payment")) &&
+      (toks.includes("hoy") || toks.includes("today")) &&
+      (toks.includes("entraron") || toks.includes("entro") || toks.includes("recibi") || toks.includes("recibidos") || toks.includes("cuales") || toks.includes("vinieron") || toks.includes("came") || toks.includes("received"))) return respCobrado(L, lang, toks);
   // La agenda que viene (mañana, el día nombrado, la semana, la
   // que viene, quién sigue, quién está atrasado) se lee de los
   // próximos cortes antes que las familias del dinero.
@@ -10587,6 +10653,12 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // mismo brazo del conteo: la pausa se declara, traiga o no traiga.
   if ((toks.includes("pausados") || toks.includes("pausado") || toks.includes("pausada") || toks.includes("paused")) &&
       (toks.includes("tengo") || toks.includes("hay") || toks.includes("have") || toks.includes("any") || toks.includes("algun") || toks.includes("alguna"))) return respConteo(L, lang, toks);
+  // El conteo del censo por su palabra (cacería
+  // 3AT): «¿el conteo de activos es cuántos?» y
+  // «¿el conteo de fijos es cuántos?» no tenían
+  // puerta; su despacho va al conteo por clase.
+  if (!nombrado && (toks.includes("conteo") || toks.includes("cuenta")) &&
+      (toks.includes("activos") || toks.includes("active") || toks.includes("fijos") || toks.includes("fijo") || toks.includes("regulares") || toks.includes("regular"))) return respConteo(L, lang, toks);
   // Los fijos por su lista y el conteo de únicos sin
   // la palabra «clientes» (cacería 3AQ): su despacho
   // al conteo por clase.
