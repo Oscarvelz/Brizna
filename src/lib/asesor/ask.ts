@@ -3671,11 +3671,27 @@ function respSemana(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
         ? "Los clientes por semana no los llevo: la serie de semanas trae el dinero cobrado y el trabajo hecho, no cuántos clientes hubo en cada una."
         : "Clients per week I do not carry: the week series holds the money collected and the work done, not how many clients each week had." };
     }
-    const n = serie.length;
-    const vacias = serie.filter((w) => w.collected === 0 && w.completed === 0).length;
-    const promC = serie.reduce((t, w) => t + w.collected, 0) / n;
-    const promH = serie.reduce((t, w) => t + w.completed, 0) / n;
-    const base = es ? `sobre las ${n} semanas de la serie, ${vacias} sin movimiento` : `over the ${n} weeks of the series, ${vacias} with no movement`;
+    // El tramo nombrado recorta la serie (cacerías 3X y
+    // 3Y): «las últimas cuatro semanas» promedia las
+    // últimas cuatro entradas, no la serie entera; sin
+    // tramo nombrado, la base es la serie completa.
+    const NUMSEMANAS: Record<string, number> = { dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6, siete: 7, ocho: 8, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+    let tramoN = 0;
+    for (let i = 0; i < toks.length; i++) {
+      if ((toks[i] === "ultimas" || toks[i] === "last") && i + 1 < toks.length) {
+        const nx = toks[i + 1];
+        if (NUMSEMANAS[nx]) tramoN = NUMSEMANAS[nx];
+        else if (/^\d+$/.test(nx)) tramoN = parseInt(nx, 10);
+      }
+    }
+    const ventana = tramoN > 0 ? serie.slice(-Math.min(tramoN, serie.length)) : serie;
+    const n = ventana.length;
+    const vacias = ventana.filter((w) => w.collected === 0 && w.completed === 0).length;
+    const promC = ventana.reduce((t, w) => t + w.collected, 0) / n;
+    const promH = ventana.reduce((t, w) => t + w.completed, 0) / n;
+    const base = tramoN > 0
+      ? (es ? `sobre las últimas ${n} semanas de la serie, ${vacias} sin movimiento` : `over the last ${n} weeks of the series, ${vacias} with no movement`)
+      : (es ? `sobre las ${n} semanas de la serie, ${vacias} sin movimiento` : `over the ${n} weeks of the series, ${vacias} with no movement`);
     const quiereC = tiene("cobro") || tiene("cobrado") || tiene("collect") || tiene("collected") || tiene("cobran");
     const quiereH = tiene("hago") || tiene("hice") || tiene("hecho") || tiene("trabajo") || tiene("work");
     if (quiereC && !quiereH) return { familia: "cobrado", texto: es ? `Cobras ${usd2(promC)} por semana en promedio, ${base}.` : `You collect ${usd2(promC)} per week on average, ${base}.` };
