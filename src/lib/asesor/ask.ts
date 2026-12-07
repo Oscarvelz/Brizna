@@ -3362,7 +3362,17 @@ function respTiempoRelativo(L: Lectura, lang: Lang, toks: string[]): Respuesta |
   const gateCobrado = anyGate(toks, GATES.cobrado);
   const gateHecho = anyGate(toks, GATES.hecho);
   const esCobrado = gateCobrado || tiene("pago") || tiene("pagos") || tiene("payment") || tiene("payments") || tiene("paid") || tiene("pay") || tiene("prepaid") || tiene("adelantado") || tiene("advance");
-  const esHecho = gateHecho || tiene("trabajos") || tiene("trabajo") || tiene("jobs") || tiene("job") || tiene("work");
+  // La pregunta por los que vinieron en un mes (cacería
+  // 3AO) entra como hecho: trae quién y el mes, sin
+  // palabra de pago, de propina ni de deuda que la
+  // lleve a otra cuenta.
+  const pideVinieron = (tiene("quien") || tiene("quienes") || tiene("who")) &&
+    !tiene("pago") && !tiene("pagaron") && !tiene("paid") && !tiene("propina") && !tiene("propinas") && !tiene("tip") && !tiene("tips") &&
+    !tiene("debe") && !tiene("deben") && !tiene("owe") && !tiene("owes") && !tiene("owed") && !tiene("owing") &&
+    !tiene("vendra") && !tiene("vendran") && !tiene("viene") && !tiene("vienen") && !tiene("comes") && !tiene("come") && !tiene("agendado") && !tiene("booked") && !tiene("tiene") && !tiene("tienen") &&
+    (tiene("vinieron") || tiene("pasaron") || tiene("atendi") || tiene("atendidos") || tiene("came") || tiene("vino") ||
+      toks.some((t) => MES_TOK[t] !== undefined) || frase("mes pasado") || frase("last month"));
+  const esHecho = gateHecho || tiene("trabajos") || tiene("trabajo") || tiene("jobs") || tiene("job") || tiene("work") || pideVinieron;
   if (!esCobrado && !esHecho && !anyGate(toks, GATES.tramos)) return null;
   const modo: "cobrado" | "hecho" = esHecho && !gateCobrado ? "hecho" : "cobrado";
   const minP = L.pagos.length ? L.pagos.reduce((m, p) => (p.fecha < m ? p.fecha : m), L.pagos[0].fecha) : null;
@@ -3468,6 +3478,27 @@ function respTiempoRelativo(L: Lectura, lang: Lang, toks: string[]): Respuesta |
       return { familia: "cobrado", texto: sumaP > 0
         ? (es ? `En ${mes.nombre} entraron ${usd(sumaP)} de propina.` : `In ${mes.nombre}, ${usd(sumaP)} came in as tips.`)
         : (es ? `En ${mes.nombre} no entró propina: $0.` : `In ${mes.nombre} no tip came in: $0.`) };
+    }
+    // Los que vinieron en el mes (cacería 3AO): la
+    // pregunta por quiénes no tenía puerta y caía en
+    // desconocido o en el cobrado. La lista sale de
+    // los hechos del mes, por cliente distinto, en
+    // el orden en que aparecen.
+    if ((tiene("quien") || tiene("quienes") || tiene("who")) &&
+        !tiene("pago") && !tiene("pagaron") && !tiene("paid") && !tiene("propina") && !tiene("propinas") && !tiene("tip") && !tiene("tips") &&
+        !tiene("debe") && !tiene("deben") && !tiene("owe") && !tiene("owes")) {
+      const vistosV = new Set<string>();
+      const nombresV: string[] = [];
+      for (const h of L.hechos) {
+        if (h.fecha.slice(0, 7) !== mes.ym || vistosV.has(h.nombre)) continue;
+        vistosV.add(h.nombre);
+        nombresV.push(h.nombre);
+      }
+      if (nombresV.length) {
+        return { familia: "hecho", texto: es
+          ? `En ${mes.nombre} vinieron ${nombresV.length} ${nombresV.length === 1 ? "cliente" : "clientes"}: ${nombresV.join(", ")}.`
+          : `In ${mes.nombre}, ${nombresV.length} ${nombresV.length === 1 ? "client" : "clients"} came: ${nombresV.join(", ")}.` };
+      }
     }
     // Los extras de un mes pasado se cuentan de la lista de
     // hechos por su clase, hasta donde la lista alcanza.
@@ -9376,7 +9407,16 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (anyGate(toks, GATES.cobrado) || anyGate(toks, GATES.hecho) || anyGate(toks, GATES.tramos) ||
       toks.includes("ayer") || toks.includes("yesterday") || toks.includes("antier") || toks.includes("anteayer") ||
       hasPhrase(toks, "mes pasado") || hasPhrase(toks, "last month") || toks.includes("antepasada") || toks.includes("antepasado") ||
-      toks.includes("prepaid") || toks.includes("adelantado")) {
+      toks.includes("prepaid") || toks.includes("adelantado") ||
+      // Los que vinieron en un mes (cacería 3AO): sin
+      // verbo de cuenta, la llamada también se abre
+      // para esa forma, cercada como en su función.
+      ((toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
+        !toks.includes("pago") && !toks.includes("pagaron") && !toks.includes("paid") && !toks.includes("propina") && !toks.includes("propinas") && !toks.includes("tip") && !toks.includes("tips") &&
+        !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("owes") && !toks.includes("owed") && !toks.includes("owing") &&
+        !toks.includes("vendra") && !toks.includes("vendran") && !toks.includes("viene") && !toks.includes("vienen") && !toks.includes("comes") && !toks.includes("come") && !toks.includes("agendado") && !toks.includes("booked") && !toks.includes("tiene") && !toks.includes("tienen") &&
+        (toks.includes("vinieron") || toks.includes("pasaron") || toks.includes("atendi") || toks.includes("atendidos") || toks.includes("came") || toks.includes("vino") ||
+          toks.some((t) => MES_TOK[t] !== undefined) || hasPhrase(toks, "mes pasado") || hasPhrase(toks, "last month")))) {
     const rT = respTiempoRelativo(L, lang, toks);
     if (rT) return rT;
   }
