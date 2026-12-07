@@ -4082,7 +4082,11 @@ function respAgenda(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
   // «¿Hay lugar el sábado?» (is there room) también es el día
   // rodante; «¿quién tiene hueco?» no lo es.
   const cuartoDia = (tiene("room") || tiene("opening")) && (tiene("hay") || tiene("is") || tiene("there") || tiene("tengo"));
-  if (diaQ !== undefined && (tiene("tengo") || tiene("toca") || tiene("algo") || tiene("hay") || tiene("have") || tiene("anything") || tiene("turn") || cuartoDia) &&
+  // La forma llana de quién («¿quiénes vienen el
+  // miércoles?») es esta misma agenda del día que
+  // viene, no el patrón (cacería 3AK).
+  const quienDia = (tiene("quien") || tiene("quienes") || tiene("who")) && (tiene("viene") || tiene("vienen") || tiene("come") || tiene("comes") || tiene("booked"));
+  if (diaQ !== undefined && (tiene("tengo") || tiene("toca") || tiene("algo") || tiene("hay") || tiene("have") || tiene("anything") || tiene("turn") || cuartoDia || quienDia) &&
       !((tiene("tengo") || tiene("have")) && (tiene("algo") || tiene("anything") || tiene("espacio") || tiene("room") || tiene("cortes") || tiene("cuts") || tiene("hueco") || tiene("opening")))) {
     const target = isoMas((DIA_TOK[diaQ] - dow + 7) % 7);
     const deEse = prox.filter((x) => x.fecha === target);
@@ -7517,10 +7521,18 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     const diaTokV = toks.find((t) => DIA_TOK[t] !== undefined);
     let lista: ClientRow[] = [];
     let cuandoTxt = "";
-    if (diaTokV !== undefined) {
+    // Con «el» y el día en singular, la pregunta es por
+    // la agenda de ese día que viene, no por el patrón:
+    // el patrón se arma de una sola fecha puesta, deja
+    // fuera a los de una vez anotados ese día y no
+    // vale para los ritmos que no son múltiplo de
+    // siete (cacería 3AK: el miércoles dejó fuera a
+    // Pablo Reyes, anotado ese día). El patrón queda
+    // para su forma genérica, «los miércoles».
+    if (diaTokV !== undefined && toks[toks.indexOf(diaTokV) - 1] !== "el") {
       lista = activos(L).filter((c) => c.kind === "regular" && c.nextCutDate && dowDe(c.nextCutDate) === DIA_TOK[diaTokV]);
       cuandoTxt = es ? `los ${diaTokV}` : `on ${diaTokV}`;
-    } else if (hasPhrase(toks, "cada semana") || hasPhrase(toks, "every week") || hasPhrase(toks, "cada 7 dias")) {
+    } else if (diaTokV === undefined && (hasPhrase(toks, "cada semana") || hasPhrase(toks, "every week") || hasPhrase(toks, "cada 7 dias"))) {
       lista = activos(L).filter((c) => c.kind === "regular" && c.frequencyDays === 7);
       cuandoTxt = es ? "cada semana" : "every week";
     } else if (hasPhrase(toks, "cada dos semanas") || hasPhrase(toks, "every two weeks") || hasPhrase(toks, "cada 14 dias")) {
