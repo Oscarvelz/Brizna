@@ -1905,10 +1905,10 @@ function respContraste(L: Lectura, lang: Lang, toks: string[]): Respuesta | null
   if (!marcaHecho && !marcaPago && !marcaParejo) return null;
   const cuentas = L.clientes.map((c) => {
     const hecho = L.hechos.filter((h) => h.nombre === c.name).reduce((t, h) => t + h.monto, 0);
-    const dado = L.pagos.filter((p) => p.clienteId === c.id && (p.clase === "paid" || p.clase === "prepaid") && p.fecha >= L.hechosDesde).reduce((t, p) => t + p.monto, 0);
+    const dado = L.pagos.filter((p) => p.clienteId === c.id && (p.clase === "paid" || p.clase === "prepaid")).reduce((t, p) => t + p.monto, 0);
     return { c, hecho, dado, dif: dado - hecho };
   });
-  const alcance = es ? `en el alcance de los trabajos anotados, que llegan hasta el ${fecha(L.hechosDesde, lang)}` : `within the reach of the jobs on record, which go back to ${fecha(L.hechosDesde, lang)}`;
+  const alcance = es ? `con el hecho en los trabajos anotados, que se remontan al ${fecha(L.hechosDesde, lang)}, y el pagado en el año` : `with work done in the jobs on record, which go back to ${fecha(L.hechosDesde, lang)}, and payments counted over the year`;
   // Quién pagó más de lo que se le hizo.
   if (marcaHecho && marcaPago && (tiene("mas") || tiene("more")) && !tiene("debe") && !tiene("owes")) {
     const sobre = cuentas.filter((x) => x.dif > 0).sort((a, b) => b.dif - a.dif);
@@ -1917,8 +1917,8 @@ function respContraste(L: Lectura, lang: Lang, toks: string[]): Respuesta | null
       : `No one has paid you more than the work you did for them ${alcance}: within that reach, no client's payments pass their work done.` };
     const t = sobre[0];
     return { familia: "cliente", texto: es
-      ? `Quien más te pagó por encima de lo hecho es ${t.c.name}: te pagó ${usd(t.dado)} contra ${usd(t.hecho)} de trabajo hecho ${alcance}; van ${usd(t.dif)} por encima.`
-      : `Who paid you most above the work done is ${t.c.name}: they paid ${usd(t.dado)} against ${usd(t.hecho)} of work done ${alcance}; they stand ${usd(t.dif)} above.` };
+      ? `Quien más te pagó por encima de lo hecho es ${t.c.name}: te pagó ${usd(t.dado)} en el año contra ${usd(t.hecho)} de trabajo hecho en los trabajos anotados; van ${usd(t.dif)} por encima.`
+      : `Who paid you most above the work done is ${t.c.name}: they paid ${usd(t.dado)} over the year against ${usd(t.hecho)} of work done in the jobs on record; they stand ${usd(t.dif)} above.` };
   }
   // Quién va parejo.
   if (tiene("parejo") || tiene("pareja") || tiene("parejos") || tiene("even") || frase("al dia con lo hecho")) {
@@ -1939,8 +1939,8 @@ function respContraste(L: Lectura, lang: Lang, toks: string[]): Respuesta | null
       : `Everyone you did work for ${alcance} paid you something: there is no client with work done and no payment in that reach.` };
     const t = sinPago[0];
     return { familia: "cliente", texto: es
-      ? `A quien más le hiciste sin que te pague nada es ${t.c.name}: ${usd(t.hecho)} de trabajo hecho ${alcance} y ningún pago suyo en ese alcance.`
-      : `Who you did the most work for without any payment is ${t.c.name}: ${usd(t.hecho)} of work done ${alcance} and no payment from them in that reach.` };
+      ? `A quien más le hiciste sin que te pague nada es ${t.c.name}: ${usd(t.hecho)} de trabajo hecho en los trabajos anotados y ningún pago suyo en el año.`
+      : `Who you did the most work for without any payment is ${t.c.name}: ${usd(t.hecho)} of work done in the jobs on record and no payment from them this year.` };
   }
   return null;
 }
@@ -4654,21 +4654,29 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
     hasPhrase(toks, "como va la cuenta") || hasPhrase(toks, "how is the account") ||
     hasPhrase(toks, "como va su cuenta") || hasPhrase(toks, "how is their account");
   if (pideContraste) {
+    // El hecho va en su alcance (los trabajos
+    // anotados) y el pagado en el suyo (los pagos del
+    // año, como lo cuenta el brazo de lo dado): la
+    // pregunta es por el cliente, no por una ventana,
+    // y ningún pago real queda fuera (disputa de la
+    // 3F, fallada por el canon el 2026-12-07). Los dos
+    // alcances se declaran por separado.
     const hechoC = L.hechos.filter((h) => h.nombre === c.name).reduce((t, h) => t + h.monto, 0);
-    const dadoC = L.pagos.filter((x) => x.clienteId === c.id && (x.clase === "paid" || x.clase === "prepaid") && x.fecha >= L.hechosDesde).reduce((t, x) => t + x.monto, 0);
-    const alcance = es ? `en el alcance de los trabajos anotados, que llegan hasta el ${fecha(L.hechosDesde, lang)}` : `within the reach of the jobs on record, which go back to ${fecha(L.hechosDesde, lang)}`;
+    const dadoC = L.pagos.filter((x) => x.clienteId === c.id && (x.clase === "paid" || x.clase === "prepaid")).reduce((t, x) => t + x.monto, 0);
+    const alcanceH = es ? `en los trabajos anotados, que se remontan al ${fecha(L.hechosDesde, lang)}` : `in the jobs on record, which go back to ${fecha(L.hechosDesde, lang)}`;
+    const alcanceP = es ? "en el año" : "this year";
     if (hechoC === 0 && dadoC === 0) return { familia: "cliente", texto: es
-      ? `Con ${n} la cuenta está vacía ${alcance}: no hay trabajos suyos hechos ni pagos suyos.`
-      : `With ${n} the account is empty ${alcance}: there is no work done for them and no payments from them.` };
+      ? `Con ${n} las dos cuentas están vacías: no hay trabajos suyos ${alcanceH} ni pagos suyos ${alcanceP}.`
+      : `With ${n} both accounts are empty: there is no work of theirs ${alcanceH} and no payments from them ${alcanceP}.` };
     const dif = hechoC - dadoC;
     const cola = dif > 0
-      ? (es ? ` De esa cuenta van ${usd(dif)} hechos por encima de lo pagado.` : ` On that account, ${usd(dif)} of work stands above what was paid.`)
+      ? (es ? ` De esas dos cuentas, lo hecho en su alcance pasa de lo pagado del año por ${usd(dif)}.` : ` Of those two accounts, the work done within its reach stands ${usd(dif)} above the year's payments.`)
       : dif < 0
-        ? (es ? ` De esa cuenta te pagó ${usd(-dif)} por encima de lo hecho en el alcance.` : ` On that account, they paid ${usd(-dif)} above the work done within the reach.`)
-        : (es ? " De esa cuenta van parejos: lo pagado cubre lo hecho." : " On that account they are even: what was paid covers what was done.");
+        ? (es ? ` De esas dos cuentas, lo pagado del año pasa de lo hecho en su alcance por ${usd(-dif)}.` : ` Of those two accounts, the year's payments stand ${usd(-dif)} above the work done within its reach.`)
+        : (es ? " De esas dos cuentas van parejos: lo pagado del año cubre lo hecho en su alcance." : " Of those two accounts they are even: the year's payments cover the work done within its reach.");
     return { familia: "cliente", texto: es
-      ? `A ${n} le hiciste ${usd(hechoC)} y te pagó ${usd(dadoC)} ${alcance}.${cola}`
-      : `For ${n} you did ${usd(hechoC)} of work and they paid you ${usd(dadoC)} ${alcance}.${cola}` };
+      ? `A ${n} le hiciste ${usd(hechoC)} ${alcanceH} y te pagó ${usd(dadoC)} ${alcanceP}.${cola}`
+      : `For ${n} you did ${usd(hechoC)} of work ${alcanceH} and they paid you ${usd(dadoC)} ${alcanceP}.${cola}` };
   }
   // Lo dado no es lo hecho (cacería 2, clase 12):
   // «¿cuánto me ha dado en el año?» se suma del libro
@@ -6119,6 +6127,39 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         (toks.includes("agrego") || toks.includes("agregar") || toks.includes("anado") || toks.includes("anadir") || toks.includes("add")) &&
         (toks.includes("cliente") || toks.includes("client"))) {
       return { familia: "desconocido", texto: es ? "Eso no lo hago desde aquí: un cliente nuevo se crea con el botón de cliente nuevo, en Clientes. Yo respondo de los que ya están en el libro." : "That is not mine to do from here: a new client is created with the new-client button, in Clients. I answer about those already in the book.", ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+  }
+  // Los comandos de escritura en imperativo y las
+  // asignaciones declaradas (cacería 3, clase 12):
+  // anotar, agregar, quitar, poner en pausa, subir o
+  // bajar un precio, cambiar un ritmo, archivar,
+  // recordar. La puerta no escribe, y cada comando
+  // recibe su falta con su pantalla en cualquier
+  // redacción del verbo; sin este bloque, la orden
+  // caía en la ficha del cliente nombrado y no
+  // declaraba nada.
+  {
+    const nomW = clienteNombrado(L, toks);
+    const idxPreguntaW = toks.findIndex((t) => ["quien", "cual", "cuando", "donde", "cuanto", "cuanta", "como", "que", "por", "who", "what", "when", "where", "which", "why", "how"].includes(t));
+    // El «que» tras un verbo («apunta que…») es
+    // complemento, no pregunta: solo veda al frente.
+    const hayPreguntaW = idxPreguntaW === 0 || (idxPreguntaW === 1 && toks[idxPreguntaW] !== "que");
+    if (!hayPreguntaW) {
+      const verboW = ["anota", "anotame", "apunta", "apuntame", "agrega", "agregale", "agregame", "anade", "saca", "sacalo", "sacala", "pon", "ponle", "ponla", "subele", "sube", "bajale", "baja", "cambiale", "archiva", "archivalo", "reactiva", "bloquea", "bloquealo", "recuerda", "recuerdame", "recordame", "corrige", "corrigelo", "deshaz", "escribe", "escribeme", "quita", "quitale", "marca", "marcalo", "pasa", "pasale"].some((w) => toks.includes(w)) ||
+        ["write", "note", "add", "remove", "set", "update", "archive", "remind", "block", "raise", "lower"].includes(toks[0]) || hasPhrase(toks, "write down");
+      const asignaW = ((toks.includes("precio") || toks.includes("ritmo") || toks.includes("price")) && (hasPhrase(toks, "ahora es") || hasPhrase(toks, "now is"))) ||
+        ((toks.includes("queda") || toks.includes("va") || toks.includes("pasa")) && (toks.includes("pausa") || toks.includes("pause") || (toks.includes("cada") && toks.some((t) => /^\d+$/.test(t))))) ||
+        (toks.includes("cobra") && toks.some((t) => /^\d+$/.test(t)) && (toks.includes("desde") || toks.includes("hoy")));
+      const objetoW = !!nomW || ["pago", "pagos", "pagado", "precio", "precios", "ritmo", "extra", "extras", "cliente", "clientes", "nota", "notas", "corte", "cortes", "pausa", "vetados", "archivo", "direccion", "telefono", "payment", "payments", "paid", "price", "rhythm", "note", "cut", "pause", "address", "phone", "client", "clients"].some((w) => toks.includes(w));
+      if ((verboW || asignaW) && objetoW) {
+        const esPagoW = (toks.includes("pago") || toks.includes("pagos") || toks.includes("pagado") || toks.includes("payment") || toks.includes("paid")) && (toks.includes("anota") || toks.includes("apunta") || toks.includes("marca") || toks.includes("apuntame") || toks.includes("anotame") || hasPhrase(toks, "write down") || toks.includes("note"));
+        const esRecuerdoW = toks.includes("recuerda") || toks.includes("recuerdame") || toks.includes("recordame") || toks.includes("remind");
+        return { familia: "desconocido", texto: esRecuerdoW
+          ? (es ? "Eso no lo hago desde aquí: esta puerta responde preguntas, no pone recordatorios. Lo que hay que cobrar se ve en Cobros y en la agenda del día." : "That is not mine to do from here: this gate answers questions, it does not set reminders. What needs collecting is seen in Payments and on the day's agenda.")
+          : esPagoW
+            ? (es ? "Eso no lo hago desde aquí: esta puerta responde preguntas, no anota pagos. Anotar un pago se hace en Cobros, donde queda escrito." : "That is not mine to do from here: this gate answers questions, it does not note payments. Noting a payment is done in Payments, where it stays written down.")
+            : (es ? "Eso no lo hago desde aquí: esta puerta responde preguntas, no cambia tu libro. Eso se hace en la ficha del cliente, donde queda escrito." : "That is not mine to do from here: this gate answers questions, it does not change your book. That is done on the client's file, where it stays written down."), ejemplos: EJEMPLOS.slice(0, 4) };
+      }
     }
   }
   // Los ánimos de un cliente no están en el libro: ni enojos,
