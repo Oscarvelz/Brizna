@@ -3455,6 +3455,20 @@ function respTiempoRelativo(L: Lectura, lang: Lang, toks: string[]): Respuesta |
         ? (es ? `La propina más grande de ${mes.nombre} fue de ${mayorPM.nombre}: ${usd(mayorPM.propina)}, el ${fecha(mayorPM.fecha, lang)}.` : `The biggest tip in ${mes.nombre} was from ${mayorPM.nombre}: ${usd(mayorPM.propina)}, on ${fecha(mayorPM.fecha, lang)}.`)
         : (es ? `En ${mes.nombre} no hay ninguna propina anotada.` : `In ${mes.nombre} there is no noted tip.`) };
     }
+    // El total de propina de un mes nombrado (cacería
+    // 3AM): sin este brazo, la forma caía en la cola del
+    // cobrado y servía el total del mes por la propina.
+    // El extremo ya salió arriba; este es el total, con
+    // su cero declarado.
+    if ((tiene("propina") || tiene("propinas") || tiene("tip") || tiene("tips")) &&
+        !tiene("quien") && !tiene("who") &&
+        (tiene("cuanto") || tiene("cuanta") || tiene("suma") || tiene("suman") || tiene("total") || tiene("dejaron") || tiene("hay") || frase("how much"))) {
+      const delMesP = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.fecha.slice(0, 7) === mes.ym);
+      const sumaP = delMesP.reduce((t, p) => t + (p.propina ?? 0), 0);
+      return { familia: "cobrado", texto: sumaP > 0
+        ? (es ? `En ${mes.nombre} entraron ${usd(sumaP)} de propina.` : `In ${mes.nombre}, ${usd(sumaP)} came in as tips.`)
+        : (es ? `En ${mes.nombre} no entró propina: $0.` : `In ${mes.nombre} no tip came in: $0.`) };
+    }
     // Los extras de un mes pasado se cuentan de la lista de
     // hechos por su clase, hasta donde la lista alcanza.
     if (tiene("extra") || tiene("extras")) {
