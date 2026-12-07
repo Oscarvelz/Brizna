@@ -908,7 +908,13 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   // Preguntado el último pago, se nombra: la lista de pagos trae sus
   // fechas y el más reciente es una búsqueda, no una ventana.
   if ((toks.includes("ultimo") || toks.includes("last") || toks.includes("latest") || toks.includes("most")) &&
-      (toks.includes("pago") || toks.includes("pagos") || toks.includes("payment") || toks.includes("payments") || toks.includes("paid"))) {
+      (toks.includes("pago") || toks.includes("pagos") || toks.includes("payment") || toks.includes("payments") || toks.includes("paid")) &&
+      // Preguntado quién pagó en una semana nombrada, la
+      // forma pide la lista de la ventana, no su último
+      // pago (cacería 3AA: «who paid me last week» servía
+      // el último pago de la semana pasada).
+      !((toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
+        (ventanaDe2(L, toks) === "semana" || ventanaDe2(L, toks) === "pasada"))) {
     // Sin ningún pago en el libro no hay último pago que
     // nombrar: se declara, no se sirve la ventana de la
     // semana como si fuera la respuesta.
@@ -1055,6 +1061,30 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   for (const p of enVentana) {
     const g = porPersona.get(p.nombre) ?? { total: 0, pagos: [] };
     g.total += p.monto; g.pagos.push(p); porPersona.set(p.nombre, g);
+  }
+  // Preguntado quién pagó en la semana, los nombres se
+  // componen (cacerías 3Z y 3AA): el total solo dejaba
+  // los nombres detrás; la lista sale de la misma
+  // ventana, agrupada por persona como la evidencia de
+  // abajo, sin su tope de tres.
+  if ((toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
+      (toks.includes("pago") || toks.includes("pagaron") || toks.includes("pagado") || toks.includes("paid") || toks.includes("pay") || toks.includes("pagos") || toks.includes("payments")) &&
+      (v === "semana" || v === "pasada" || v === "hoy")) {
+    if (porPersona.size === 0) {
+      return { familia: "cobrado", texto: es
+        ? `Nadie te pagó ${ventanaTxt(v, lang)}: no hay pagos anotados en esa ventana.`
+        : `No one paid you ${ventanaTxt(v, lang)}: there are no payments noted in that window.` };
+    }
+    const partesQ = [...porPersona.entries()].map(([nombre, g]) => {
+      const unico = g.pagos.length === 1 ? g.pagos[0] : null;
+      const clase = unico?.clase === "prepaid" ? (es ? "adelantado de " : "advance from ") : "";
+      const fechaTxt = unico ? (es ? `, el ${fecha(unico.fecha, lang)}` : `, on ${fecha(unico.fecha, lang)}`) : "";
+      return `${clase}${nombre} (${usd(g.total)}${fechaTxt})`;
+    });
+    const totalQ = enVentana.reduce((s, p) => s + p.monto, 0);
+    return { familia: "cobrado", texto: es
+      ? `Te pagaron ${porPersona.size} ${porPersona.size === 1 ? "persona" : "personas"} ${ventanaTxt(v, lang)}: ${partesQ.join("; ")}. En total, ${usd(totalQ)}.`
+      : `${porPersona.size} ${porPersona.size === 1 ? "person" : "people"} paid you ${ventanaTxt(v, lang)}: ${partesQ.join("; ")}. In total, ${usd(totalQ)}.` };
   }
   let deQuien = "";
   if (porPersona.size >= 1 && porPersona.size <= 3) {
