@@ -745,6 +745,21 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
           : `The largest tip of ${ventanaTxt(v, lang)} was from ${mayorP.nombre}: ${usd(mayorP.propina)}, on ${fecha(mayorP.fecha, lang)}.` };
       }
     }
+    // La cuenta combinada: si la forma pide lo cobrado
+    // CON las propinas (verbo de cobrado con con, with
+    // o including), la respuesta es la suma con sus dos
+    // partes nombradas; la propina sola se declara
+    // aparte solo cuando la pregunta es por ella.
+    const pideCombinada = (toks.includes("cobre") || toks.includes("cobro") || toks.includes("cobrado") || toks.includes("cobraste") ||
+        toks.includes("collect") || toks.includes("collected") || toks.includes("collecting") || hasPhrase(toks, "how much")) &&
+      (toks.includes("con") || toks.includes("with") || toks.includes("including") || toks.includes("incluyendo") || toks.includes("incluidas")) &&
+      !hasPhrase(toks, "de propina") && !hasPhrase(toks, "de propinas");
+    if (pideCombinada) {
+      const cobrado = cobradoDe(L, v);
+      return { familia: "cobrado", texto: es
+        ? `Con todo y propinas, cobraste ${usd(cobrado + monto)} ${ventanaTxt(v, lang)}: ${usd(cobrado)} de trabajo y ${usd(monto)} de propinas.`
+        : `Including tips, you collected ${usd(cobrado + monto)} ${ventanaTxt(v, lang)}: ${usd(cobrado)} for work and ${usd(monto)} in tips.` };
+    }
     return {
       familia: "cobrado",
       texto: monto > 0
