@@ -459,7 +459,7 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       : `The oldest balance is ${nombreCorto(c)}'s: ${usd(c.balance)} since ${fecha(c.unpaidSince!, lang)} (${diasEntre(c.unpaidSince!, L.hoy)} days).` };
   }
   const cifraTok = toks.find((t) => /^\d+$/.test(t) && Number(t) >= 20);
-  if (cifraTok && (toks.includes("mas") || toks.includes("more")) && (toks.includes("debe") || toks.includes("deben") || toks.includes("owe") || toks.includes("owes") || toks.includes("deuda"))) {
+  if (cifraTok && (toks.includes("mas") || toks.includes("more") || toks.includes("pasan") || toks.includes("over")) && (toks.includes("debe") || toks.includes("deben") || toks.includes("deudores") || toks.includes("deudor") || toks.includes("owe") || toks.includes("owes") || toks.includes("deuda") || toks.includes("debtors"))) {
     const n = Number(cifraTok);
     // El umbral declara su dominio (cacería extrema, clase
     // F): «entre todos», «en total» pregunta por el total, y
@@ -695,7 +695,8 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       // cifra libre de la lectura por saldo (pegada al
       // verbo de deuda, la cifra es saldo, no precio).
       if (!toks.includes("menos") && !toks.includes("less") && !toks.includes("mas") && !toks.includes("more") &&
-          !toks.includes("entre") && !toks.includes("between") && !toks.includes("cada") && !toks.includes("every")) {
+          !toks.includes("entre") && !toks.includes("between") && !toks.includes("cada") && !toks.includes("every") &&
+          !toks.includes("pasan") && !toks.includes("pasa") && !toks.includes("superan") && !toks.includes("over")) {
         const iNum = toks.findIndex((t) => /^\d+$/.test(t) && Number(t) >= 10);
         if (iNum >= 0) {
           const prevN = toks[iNum - 1];
@@ -7466,6 +7467,48 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
   }
+  // El día extremo de la semana y la suma de
+  // hoy y mañana (cacería 3AX): el día con más
+  // o menos puesto no salía de la lista, y dos
+  // días no se sumaban juntos; sus despachos
+  // van a la agenda y a la suma de los dos
+  // días. Y el conteo de temporada con deuda
+  // va a la deuda, no al censo entero.
+  if (!nombrado && (toks.includes("dia") || toks.includes("day")) && (toks.includes("mas") || toks.includes("menos") || toks.includes("most") || toks.includes("least")) &&
+      (toks.includes("puesto") || toks.includes("puestos") || toks.includes("booked") || toks.includes("agenda") || toks.includes("suma") || toks.includes("pesa"))) {
+    const lunesX = isoDesde(L.hoy, -((dowDe(L.hoy) + 6) % 7));
+    const finX = isoDesde(lunesX, 6);
+    const porDiaX = new Map<string, { n: number; suma: number }>();
+    for (const c of L.clientes) {
+      if (!c.nextCutDate || c.nextCutDate < L.hoy || c.nextCutDate > finX) continue;
+      const g = porDiaX.get(c.nextCutDate) ?? { n: 0, suma: 0 };
+      g.n += 1; g.suma += c.pricePerCut;
+      porDiaX.set(c.nextCutDate, g);
+    }
+    const diasX = [...porDiaX.entries()].sort((a, b) => a[1].suma - b[1].suma);
+    if (diasX.length) {
+      const pideMasX = toks.includes("mas") || toks.includes("most");
+      const [fX, gX] = pideMasX ? diasX[diasX.length - 1] : diasX[0];
+      return { familia: "hoy", texto: es
+        ? `El día con ${pideMasX ? "más" : "menos"} puesto de esta semana es el ${DIAS_ES[dowDe(fX)]} ${fecha(fX, lang)}: ${usd(gX.suma)} en ${gX.n} ${gX.n === 1 ? "corte" : "cortes"}.`
+        : `The day with the ${pideMasX ? "most" : "least"} booked this week is ${DIAS_EN[dowDe(fX)]} ${fecha(fX, lang)}: ${usd(gX.suma)} in ${gX.n} ${gX.n === 1 ? "cut" : "cuts"}.` };
+    }
+  }
+  if (!nombrado && (toks.includes("hoy") || toks.includes("today")) && (toks.includes("manana") || toks.includes("tomorrow")) &&
+      !hasPhrase(toks, "por la manana") && !hasPhrase(toks, "in the morning") && !toks.includes("morning") &&
+      (toks.includes("puesto") || toks.includes("puestos") || toks.includes("booked") || toks.includes("suma") || toks.includes("suman") || toks.includes("cuanto") || toks.includes("cuanta") || hasPhrase(toks, "how much") || toks.includes("entre") || toks.includes("between"))) {
+    const pendH = L.deHoy.pendientes;
+    const sumaH = pendH.reduce((s, j) => s + j.monto, 0);
+    const manF = isoDesde(L.hoy, 1);
+    const manL = activos(L).filter((c) => c.nextCutDate === manF);
+    const sumaM = manL.reduce((s, c) => s + c.pricePerCut, 0);
+    return { familia: "hoy", texto: es
+      ? `Entre hoy y mañana tienes ${usd(sumaH + sumaM)} puestos: ${usd(sumaH)} hoy en ${pendH.length} ${pendH.length === 1 ? "corte" : "cortes"} y ${usd(sumaM)} mañana en ${manL.length} ${manL.length === 1 ? "corte" : "cortes"}.`
+      : `Between today and tomorrow you have ${usd(sumaH + sumaM)} booked: ${usd(sumaH)} today in ${pendH.length} ${pendH.length === 1 ? "cut" : "cuts"} and ${usd(sumaM)} tomorrow in ${manL.length} ${manL.length === 1 ? "cut" : "cuts"}.` };
+  }
+  if (!nombrado && (toks.includes("temporada") || toks.includes("season") || toks.includes("seasonal")) &&
+      (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
+      (toks.includes("deben") || toks.includes("debe") || toks.includes("deuda") || toks.includes("deudas") || toks.includes("deudores") || toks.includes("owe") || toks.includes("owes") || toks.includes("debt") || toks.includes("debtors"))) return respDeuda(L, lang, toks);
   // Los conteos sueltos de la semana (cacería
   // 3AW): la forma del conteo pelado («¿el
   // conteo de pagos de esta semana es
