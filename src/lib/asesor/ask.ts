@@ -3955,6 +3955,7 @@ function respAltas(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
   const es = lang === "es";
   const conAlta = L.clientes.filter((c) => !!c.createdAt);
   const esSuperlativo = toks.includes("viejo") || toks.includes("vieja") || toks.includes("antiguo") || toks.includes("antigua") || toks.includes("oldest");
+  const esNuevoSup = toks.includes("newest") || ((toks.includes("nuevo") || toks.includes("nueva")) && (toks.includes("mas") || toks.includes("most")));
   if (conAlta.length === 0) {
     // Sin el dato en el libro, el superlativo conserva la
     // abstención asentada (bancos de fieles, rankings y el
@@ -3962,7 +3963,7 @@ function respAltas(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
     // donde la fecha existe. Las altas de un periodo, que
     // no tenían conducta asentada (caían secuestradas a lo
     // cobrado), sí declaran su falta con su razón.
-    if (esSuperlativo) return null;
+    if (esSuperlativo || esNuevoSup) return null;
     return { familia: "cliente", texto: es
       ? "El libro no guarda la fecha en que entró cada cliente: sin esa fecha no puedo decirte quién entró en un periodo."
       : "The book does not keep the date each client came in: without that date I cannot tell you who came in during a period." };
@@ -3975,6 +3976,41 @@ function respAltas(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
     return { familia: "cliente", texto: es
       ? `Tu cliente más viejo es ${nombreCorto(c)}: entró el ${fecha(c.createdAt!.slice(0, 10), lang)}${conAnio}.`
       : `Your oldest client is ${nombreCorto(c)}: they came in on ${fecha(c.createdAt!.slice(0, 10), lang)}${conAnio}.` };
+  }
+  // El más nuevo y las cohortes por año (cacería 3,
+  // clase 8): el dato existe en el libro y estas
+  // formas no tenían brazo ni ruta; «¿quién entró
+  // último?» caía secuestrada a lo cobrado.
+  const esNuevo = toks.includes("newest") || ((toks.includes("nuevo") || toks.includes("nueva")) && (toks.includes("mas") || toks.includes("most"))) ||
+    ((toks.includes("ultimo") || toks.includes("ultima") || toks.includes("last")) && (toks.includes("entro") || toks.includes("entraron") || toks.includes("came")));
+  if (esNuevo) {
+    const c = orden[orden.length - 1];
+    return { familia: "cliente", texto: es
+      ? `Tu cliente más nuevo es ${nombreCorto(c)}: entró el ${fecha(c.createdAt!.slice(0, 10), lang)}.`
+      : `Your newest client is ${nombreCorto(c)}: they came in on ${fecha(c.createdAt!.slice(0, 10), lang)}.` };
+  }
+  const anioTok = toks.find((t) => /^(19|20)\d\d$/.test(t));
+  const pideCohorte = toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many") || toks.includes("son");
+  if (anioTok && (toks.includes("entraron") || toks.includes("entro") || toks.includes("clientes") || toks.includes("clients") || toks.includes("tengo") || toks.includes("antes") || toks.includes("before"))) {
+    const antes = toks.includes("antes") || toks.includes("before");
+    const sel = orden.filter((c) => antes ? c.createdAt!.slice(0, 4) < anioTok : c.createdAt!.slice(0, 4) === anioTok);
+    const cuando = antes ? (es ? `de antes de ${anioTok}` : `from before ${anioTok}`) : (es ? `en ${anioTok}` : `in ${anioTok}`);
+    return { familia: "cliente", texto: sel.length
+      ? (es ? `Tienes ${sel.length} ${sel.length === 1 ? "cliente" : "clientes"} ${cuando}${sel.length <= 6 ? `: ${sel.map((c) => nombreCorto(c)).join(", ")}` : ""}.` : `You have ${sel.length} ${sel.length === 1 ? "client" : "clients"} ${cuando}${sel.length <= 6 ? `: ${sel.map((c) => nombreCorto(c)).join(", ")}` : ""}.`)
+      : (es ? `No tienes clientes ${cuando} según las fechas de alta del libro.` : `You have no clients ${cuando} per the book's start dates.`) };
+  }
+  if ((hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year")) && (toks.includes("entraron") || toks.includes("entro") || pideCohorte)) {
+    const y = String(Number(L.hoy.slice(0, 4)) - 1);
+    const sel = orden.filter((c) => c.createdAt!.startsWith(y));
+    return { familia: "cliente", texto: sel.length
+      ? (es ? `Entraron ${sel.length} ${sel.length === 1 ? "cliente" : "clientes"} el año pasado (${y})${sel.length <= 6 ? `: ${sel.map((c) => nombreCorto(c)).join(", ")}` : ""}.` : `${sel.length} ${sel.length === 1 ? "client" : "clients"} came in last year (${y})${sel.length <= 6 ? `: ${sel.map((c) => nombreCorto(c)).join(", ")}` : ""}.`)
+      : (es ? `No entró ningún cliente el año pasado (${y}) según las fechas de alta del libro.` : `No client came in last year (${y}) per the book's start dates.`) };
+  }
+  if (pideCohorte && (hasPhrase(toks, "este ano") || hasPhrase(toks, "this year")) && !toks.includes("entraron") && !toks.includes("entro") && (toks.includes("son") || toks.includes("clientes") || toks.includes("clients"))) {
+    const sel = orden.filter((c) => c.createdAt!.startsWith(L.hoy.slice(0, 4)));
+    return { familia: "cliente", texto: sel.length
+      ? (es ? `Son ${sel.length} los clientes de este año${sel.length <= 6 ? `: ${sel.map((c) => nombreCorto(c)).join(", ")}` : ""}.` : `${sel.length} ${sel.length === 1 ? "client is" : "clients are"} from this year${sel.length <= 6 ? `: ${sel.map((c) => nombreCorto(c)).join(", ")}` : ""}.`)
+      : (es ? "No tienes clientes de este año según las fechas de alta del libro." : "You have no clients from this year per the book's start dates.") };
   }
   const ym = L.hoy.slice(0, 7);
   const anio = L.hoy.slice(0, 4);
@@ -4604,6 +4640,21 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
     const trabajos = c.unpaidJobs ? (es ? ` Son ${c.unpaidJobs} ${c.unpaidJobs === 1 ? "trabajo" : "trabajos"} sin pagar.` : ` That is ${c.unpaidJobs} unpaid ${c.unpaidJobs === 1 ? "job" : "jobs"}.`) : "";
     const aviso = !c.isActive ? (es ? " Su ficha está archivada: esta deuda se declara aparte, fuera de la deuda viva." : " Their file is archived: this debt is declared apart, outside the live debt.") : c.blacklisted ? (es ? " Está en lista negra: su saldo vive solo en su ficha, fuera de los totales." : " They are blacklisted: their balance lives only on their file, outside the totals.") : "";
     return { familia: "cliente", texto: (es ? `${n} te debe ${usd(c.balance)}${desde}.` : `${n} owes you ${usd(c.balance)}${desde}.`) + trabajos + aviso };
+  }
+  // La antigüedad del cliente nombrado (cacería 3,
+  // clase 8): cuándo entró y cuánto lleva, desde su
+  // fecha de alta; sin la fecha en el libro, la falta
+  // se declara en vez de volcar la ficha.
+  if ((toks.includes("cuando") && toks.includes("entro")) || hasPhrase(toks, "desde cuando") || hasPhrase(toks, "cuanto tiempo lleva") || hasPhrase(toks, "how long has") || hasPhrase(toks, "how long have") || (toks.includes("cuando") && toks.includes("empezo"))) {
+    if (!c.createdAt) return { familia: "desconocido", texto: es
+      ? `De ${n} el libro no guarda la fecha en que entró: sin esa fecha no puedo decirte su antigüedad.`
+      : `For ${n} the book does not keep the date they came in: without that date I cannot tell you their tenure.`, ejemplos: EJEMPLOS.slice(0, 4) };
+    const alta = c.createdAt.slice(0, 10);
+    const meses = Math.max(0, (Number(L.hoy.slice(0, 4)) - Number(alta.slice(0, 4))) * 12 + (Number(L.hoy.slice(5, 7)) - Number(alta.slice(5, 7))));
+    const lleva = meses >= 24 ? (es ? `${Math.floor(meses / 12)} años` : `${Math.floor(meses / 12)} years`) : meses >= 1 ? (es ? `${meses} ${meses === 1 ? "mes" : "meses"}` : `${meses} ${meses === 1 ? "month" : "months"}`) : (es ? "menos de un mes" : "under a month");
+    return { familia: "cliente", texto: es
+      ? `${n} entró el ${fecha(alta, lang)}: lleva ${lleva} como cliente.`
+      : `${n} came in on ${fecha(alta, lang)}: they have been a client for ${lleva}.` };
   }
   // Las preguntas de veredicto sobre el cliente reciben el
   // veredicto, no la tarjeta de cuatro datos (cacería 2,
@@ -9350,6 +9401,15 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   }
   if ((toks.includes("viejo") || toks.includes("vieja") || toks.includes("antiguo") || toks.includes("antigua") || toks.includes("oldest")) &&
       (toks.includes("cliente") || toks.includes("client"))) { const ra = respAltas(L, lang, toks); if (ra) return ra; }
+  // Las rutas de altas que faltaban (cacería 3, clase
+  // 8): el más nuevo, el que entró último y los
+  // conteos por cohorte van a respAltas antes de que
+  // el «entró» ancho o el censo los capturen.
+  if (((toks.includes("nuevo") || toks.includes("nueva")) && (toks.includes("mas") || toks.includes("most"))) || toks.includes("newest")) { const ra = respAltas(L, lang, toks); if (ra) return ra; }
+  if ((toks.includes("entro") || toks.includes("entraron")) && (toks.includes("ultimo") || toks.includes("ultima") || toks.includes("last")) && !toks.includes("pago") && !toks.includes("pagos") && !toks.includes("payment") && !toks.includes("payments")) { const ra = respAltas(L, lang, toks); if (ra) return ra; }
+  if ((toks.includes("entraron") || toks.includes("entro") || toks.includes("clientes") || toks.includes("clients") || toks.includes("son")) &&
+      !toks.includes("cortes") && !toks.includes("corte") && !toks.includes("trabajos") && !toks.includes("pagos") && !toks.includes("extras") &&
+      (toks.some((t) => /^(19|20)\d\d$/.test(t)) || hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year") || hasPhrase(toks, "este ano") || hasPhrase(toks, "this year"))) { const ra = respAltas(L, lang, toks); if (ra) return ra; }
   if ((toks.includes("tramo") || toks.includes("tardanza") || toks.includes("bracket")) && (toks.includes("mas") || toks.includes("most"))) return respDeuda(L, lang, toks);
   if (anyGate(toks, GATES.cobrado)) return respCobrado(L, lang, toks);
   // La pregunta por el día manda sobre las familias del dinero
