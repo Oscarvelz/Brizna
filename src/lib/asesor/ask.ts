@@ -7043,6 +7043,37 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       !toks.includes("will") && !hasPhrase(toks, "next month")) {
     return respCobrado(L, lang, toks);
   }
+  // La propina de un día (cacería 3AJ): preguntada
+  // por un día solo, la propina caía en el cobrado
+  // del día y contestaba con su cuenta, con su cero
+  // o con su lista. La propina del día se suma de
+  // los pagos de esa fecha y se declara en su
+  // cuenta, con su cero propio.
+  if (!nombrado && (toks.includes("propina") || toks.includes("propinas") || toks.includes("tip") || toks.includes("tips")) &&
+      !toks.includes("semana") && !toks.includes("week") && !toks.includes("mes") && !toks.includes("month") && !toks.includes("ano") && !toks.includes("year") &&
+      !toks.includes("grande") && !toks.includes("mayor") && !toks.includes("biggest") && !toks.includes("largest")) {
+    let fechaDia: string | null = null;
+    let etiqueta = "";
+    if (toks.includes("hoy") || toks.includes("today")) { fechaDia = L.hoy; etiqueta = es ? "Hoy" : "Today"; }
+    else if (toks.includes("ayer") || toks.includes("yesterday")) { fechaDia = isoDesde(L.hoy, -1); etiqueta = es ? "Ayer" : "Yesterday"; }
+    else if (toks.includes("anteayer") || toks.includes("antier")) { fechaDia = isoDesde(L.hoy, -2); etiqueta = es ? "Anteayer" : "The day before yesterday"; }
+    else {
+      const diaTokD = toks.find((t) => DIA_TOK[t] !== undefined);
+      if (diaTokD !== undefined) {
+        const deltaD = (dowDe(L.hoy) - DIA_TOK[diaTokD] + 7) % 7;
+        fechaDia = isoDesde(L.hoy, -deltaD);
+        etiqueta = es ? `El ${diaTokD} ${fecha(fechaDia, lang)}` : `On ${DIAS_EN[DIA_TOK[diaTokD]]}, ${fecha(fechaDia, lang)}`;
+      }
+    }
+    if (fechaDia) {
+      const conProp = L.pagos.filter((p) => p.fecha === fechaDia && p.propina > 0);
+      const sumaProp = conProp.reduce((s, p) => s + p.propina, 0);
+      const listaProp = conProp.map((p) => `${p.nombre} (${usd(p.propina)})`).join("; ");
+      return { familia: "cobrado", texto: conProp.length
+        ? (es ? `${etiqueta} entraron ${usd(sumaProp)} de propina: ${listaProp}.` : `${etiqueta} ${usd(sumaProp)} came in as tips: ${listaProp}.`)
+        : (es ? `${etiqueta} no entró ninguna propina.` : `${etiqueta} no tip came in.`) };
+    }
+  }
   // La frontera del nombre completo manda antes que el
   // despacho (cacería 2, clase 7): un nombre completo que
   // no está en el libro se declara, en cualquier familia,
