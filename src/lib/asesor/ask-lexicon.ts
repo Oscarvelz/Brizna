@@ -75,7 +75,7 @@ export const GATES: Record<Exclude<Familia, "frontera" | "desconocido" | "client
     en: ["price", "prices", "raise", "usual price", "normal price", "charge per", "charge for a cut", "charges", "charge less than", "charge more than", "expensive", "cheap", "cheapest", "lowest", "highest", "worth", "pay the same", "pay equally"],
   },
   hora: {
-    es: ["por hora", "la hora", "mi hora", "gano por hora", "cobro por hora", "hora me deja", "mejor la hora", "paga mejor la hora", "mejor por hora", "tardo", "tarda", "toma mas tiempo", "tarda mas", "mas tiempo", "cuanto tardo", "cuanto tarda", "rapido", "rapida", "minutos", "medido", "cuanto tiempo", "cuanto me toma", "tiempo medido", "mismo tiempo", "tarden lo mismo", "tarda lo mismo", "tardan lo mismo", "lo mismo por corte"],
+    es: ["por hora", "la hora", "mi hora", "gano por hora", "cobro por hora", "hora me deja", "mejor la hora", "paga mejor la hora", "mejor por hora", "tardo", "tarda", "dura", "duran", "duracion", "toma mas tiempo", "tarda mas", "mas tiempo", "cuanto tardo", "cuanto tarda", "rapido", "rapida", "minutos", "medido", "cuanto tiempo", "cuanto me toma", "tiempo medido", "mismo tiempo", "tarden lo mismo", "tarda lo mismo", "tardan lo mismo", "lo mismo por corte"],
     en: ["per hour", "hourly", "an hour", "make per hour", "best per hour", "pays best per hour", "how long", "takes", "longest", "takes the longest", "fastest", "quickest", "minutes", "measured", "my hour", "hour worth", "best hour", "lowest hour", "s hour", "how much time", "hour", "measured time", "same time"],
   },
   riesgo: {

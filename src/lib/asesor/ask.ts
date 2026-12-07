@@ -6671,6 +6671,16 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     const accionD = toks.includes("orden") || toks.includes("primero") || toks.includes("primera") || toks.includes("segundo") || toks.includes("segunda") || toks.includes("tercero") || toks.includes("sigue") || toks.includes("luego") || toks.includes("empiezo") || toks.includes("empieza") || toks.includes("lista") || toks.includes("cobro") || toks.includes("cobrar") || toks.includes("first") || toks.includes("second") || toks.includes("third") || toks.includes("order") || toks.includes("list") || toks.includes("quien") || toks.includes("quienes") || toks.includes("who");
     if (marcaMontoD && accionD) return respPrioridad(L, lang, toks);
   }
+  // Los minutos que toma un corte, sin cliente
+  // nombrado (cacería 3V, eje D): el conteo de cortes
+  // se llevaba la forma («¿cuántos minutos me toma un
+  // corte?» recibía el conteo del mes). Con nombre, la
+  // forma es del cliente (su brazo de la hora, EF01).
+  if ((toks.includes("minutos") || toks.includes("minutes")) &&
+      (toks.includes("toma") || toks.includes("takes") || toks.includes("tardo")) &&
+      (toks.includes("corte") || toks.includes("cut")) && !nombrado) {
+    return respHora(L, lang, toks);
+  }
   // La frontera del nombre completo manda antes que el
   // despacho (cacería 2, clase 7): un nombre completo que
   // no está en el libro se declara, en cualquier familia,
@@ -7568,7 +7578,14 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     }
   }
   if (anyGate(toks, GATES.hora)) {
-    if (nombrados.length >= 2) {
+    // Con UN nombre completo en la pregunta, la forma es
+    // de ese cliente y sigue su ruta (su brazo de la hora
+    // dentro de la ficha, EF01): la comparación de aquí es
+    // para nombres de pila o para dos nombres completos
+    // (cacería 3V, eje D: «el corte de Rosa Luna» listaba
+    // a las dos Rosas).
+    const completosH = L.clientes.filter((c) => hasPhrase(toks, norm(c.name)));
+    if (nombrados.length >= 2 && completosH.length !== 1) {
       const conHora = nombrados.map((c) => ({ c, h: horaDe(L, c) })).filter((x) => x.h != null);
       if (conHora.length >= 2) {
         const lineas = conHora.map((x) => es
