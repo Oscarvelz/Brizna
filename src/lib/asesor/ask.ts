@@ -4239,7 +4239,14 @@ function respAgenda(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
     const anio = Number(L.hoy.slice(0, 4)) + (m0 < esteM ? 1 : 0);
     return `${anio}-${String(m0 + 1).padStart(2, "0")}`;
   })();
-  if (mesFut && (tiene("tengo") || tiene("hay") || tiene("have") || frase("what do i have") || tiene("toca") || tiene("cortes") || tiene("cuts"))) {
+  // Las formas de lo hecho (la lista, los que
+  // salieron, los que hice) no son esta puerta: sin
+  // la cerca, un mes pasado nombrado se resolvía al
+  // año siguiente y la puerta negaba sus cortes
+  // hechos (cacería 3AN: noviembre negado contra
+  // sus 32 cortes).
+  if (mesFut && (tiene("tengo") || tiene("hay") || tiene("have") || frase("what do i have") || tiene("toca") || tiene("cortes") || tiene("cuts")) &&
+      !tiene("cuales") && !tiene("salieron") && !tiene("hice") && !tiene("hiciste") && !tiene("quedaron") && !tiene("lista") && !tiene("list") && !tiene("did")) {
     const delMes = prox.filter((x) => x.fecha.startsWith(mesFut));
     const nombreMes = es ? MESES_ES[Number(mesFut.slice(5, 7)) - 1] : MESES_EN[Number(mesFut.slice(5, 7)) - 1];
     return { familia: "hoy", texto: delMes.length
