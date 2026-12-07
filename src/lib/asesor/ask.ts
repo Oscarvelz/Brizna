@@ -820,6 +820,28 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       : [`${L.hoy.slice(0, 8)}01`, L.hoy];
     const conPropina = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.propina > 0 && p.fecha >= rangoT[0] && p.fecha <= rangoT[1]);
     const monto = conPropina.reduce((s, p) => s + p.propina, 0);
+    // El ranking habitual (cacería 3V): «¿quién deja
+    // más propina?» pregunta por lo acumulado del
+    // libro, no por la propina suelta del mes; el
+    // brazo de la mayor de abajo guarda su forma
+    // propia («la propina más grande»).
+    if ((toks.includes("quien") || toks.includes("who")) && (toks.includes("deja") || toks.includes("dejan") || toks.includes("generoso") || toks.includes("generosa") || toks.includes("generous") || toks.includes("leave") || toks.includes("leaves"))) {
+      const porClienteP = new Map<string, { total: number; veces: number }>();
+      for (const p of L.pagos) {
+        if (!((p.clase === "paid" || p.clase === "prepaid") && p.propina > 0)) continue;
+        const e = porClienteP.get(p.nombre) ?? { total: 0, veces: 0 };
+        e.total += p.propina; e.veces += 1;
+        porClienteP.set(p.nombre, e);
+      }
+      const rankingP = [...porClienteP.entries()].sort((a, b) => b[1].total - a[1].total);
+      if (rankingP.length > 0) {
+        const [nomTop, top] = rankingP[0];
+        const resto = rankingP.slice(1, 3).map(([n, e]) => `${n}: ${usd(e.total)}`).join("; ");
+        return { familia: "cobrado", texto: es
+          ? `Quien más propina deja en el año es ${nomTop}: ${usd(top.total)} en ${top.veces} ${top.veces === 1 ? "pago" : "pagos"} con propina.${resto ? ` Le siguen ${resto}.` : ""}`
+          : `The one who tips the most over the year is ${nomTop}: ${usd(top.total)} across ${top.veces} ${top.veces === 1 ? "payment" : "payments"} with a tip.${resto ? ` Next come ${resto}.` : ""}` };
+      }
+    }
     if (toks.includes("quien") || toks.includes("who") || toks.includes("grande") || toks.includes("largest") || toks.includes("biggest") || toks.includes("mayor")) {
       const mayorP = [...conPropina].sort((a, b) => b.propina - a.propina)[0];
       if (mayorP) {
