@@ -1143,6 +1143,26 @@ function respHecho(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       ? `Lo que falta por cobrar de lo hecho no sale de una resta limpia: los pagos del libro no vienen atados a un trabajo, y lo cobrado de un periodo puede cubrir deuda de antes. Lo que el libro sí trae es la deuda viva de hoy: ${usd(deudaViva)} entre ${deudores.length} ${deudores.length === 1 ? "cliente" : "clientes"}.`
       : `What is left to collect on the work done does not come out of a clean subtraction: the book's payments are not tied to a job, and what a period collected can cover older debt. What the book does carry is today's live debt: ${usd(deudaViva)} across ${deudores.length} ${deudores.length === 1 ? "client" : "clients"}.` };
   }
+  // El último trabajo del libro (cacería 3AA): la
+  // pregunta por lo último trabajado se lee de la
+  // lista de hechos, en su día más reciente, con sus
+  // trabajos nombrados; la semana en curso contestaba
+  // por ella con su total.
+  if (hasPhrase(toks, "ultimo trabajo") || hasPhrase(toks, "ultimos trabajos") || hasPhrase(toks, "ultimo trabajos") ||
+      hasPhrase(toks, "last job") || hasPhrase(toks, "last jobs") ||
+      ((toks.includes("ultimo") || toks.includes("ultima")) && toks.includes("trabaje"))) {
+    if (L.hechos.length > 0) {
+      const maxF = L.hechos.map((x) => x.fecha).sort().pop()!;
+      const deEse = L.hechos.filter((x) => x.fecha === maxF);
+      const claseTxt = (cl: string) => cl === "cut" ? (es ? "corte" : "cut") : cl === "extra" ? "extra" : (es ? "trabajo único" : "one-time job");
+      const lista = deEse.map((x) => `${x.nombre}: ${claseTxt(x.clase)} ${es ? "de" : "of"} ${usd(x.monto)}`).join("; ");
+      const totalU = deEse.reduce((s, x) => s + x.monto, 0);
+      return { familia: "hecho", texto: es
+        ? `El último trabajo anotado es del ${fecha(maxF, lang)}: ${lista}. Ese día suma ${usd(totalU)} de trabajo.`
+        : `The last noted job is from ${fecha(maxF, lang)}: ${lista}. That day totals ${usd(totalU)} of work.` };
+    }
+    return { familia: "hecho", texto: es ? "El libro no trae trabajos anotados todavía." : "The book holds no noted jobs yet." };
+  }
   const vRaw = ventanaDe2(L, toks);
   const v = vRaw ?? ventanaFragmento(toks) ?? "semana";
   const h = hechoDe(L, v);
@@ -5276,6 +5296,39 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
     const dia = c.weekday >= 0 && c.weekday <= 6 ? (es ? `, normalmente los ${DIAS_ES[c.weekday]}` : `, usually on ${DIAS_EN[c.weekday]}s`) : "";
     return { familia: "cliente", texto: es ? `${n} viene ${ritmo}${dia}. Su precio es ${usd(c.pricePerCut)} por corte.` : `${n} comes ${ritmo}${dia}. Their price is ${usd(c.pricePerCut)} per cut.` };
   }
+  // El trabajo de un día nombrado (cacería 3AA): con
+  // día y mes en la pregunta, la respuesta sale de la
+  // lista de hechos de ese cliente en esa fecha, no
+  // de su ficha.
+  {
+    const MESDIA: Record<string, number> = { enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5, julio: 6, agosto: 7, septiembre: 8, setiembre: 8, octubre: 9, noviembre: 10, diciembre: 11, january: 0, february: 1, march: 2, april: 3, may: 4, june: 5, july: 6, august: 7, september: 8, october: 9, november: 10, december: 11 };
+    const mesTok = toks.find((t) => MESDIA[t] !== undefined);
+    const diaTok = toks.find((t) => /^\d{1,2}$/.test(t) && Number(t) >= 1 && Number(t) <= 31);
+    const diaPrimero = toks.includes("primero") || toks.includes("first");
+    if ((mesTok || diaTok || diaPrimero) && (toks.includes("trabajo") || toks.includes("trabajos") || toks.includes("hice") || toks.includes("hizo") || toks.includes("tuvo") || toks.includes("job") || toks.includes("jobs") || toks.includes("did") || toks.includes("work"))) {
+      const anoHoy = Number(L.hoy.slice(0, 4));
+      const mesHoy = Number(L.hoy.slice(5, 7)) - 1;
+      const diaHoy = Number(L.hoy.slice(8, 10));
+      // Sin mes nombrado, el día cae en el mes en curso,
+      // o en el pasado si el día aún no llega (la
+      // ocurrencia más cercana, como el mes nombrado).
+      const mesN = mesTok ? MESDIA[mesTok] : (diaTok && Number(diaTok) > diaHoy ? (mesHoy + 11) % 12 : mesHoy);
+      const diaN = diaTok ? Number(diaTok) : 1;
+      const ano = mesN > mesHoy ? anoHoy - 1 : anoHoy;
+      const fISO = `${ano}-${String(mesN + 1).padStart(2, "0")}-${String(diaN).padStart(2, "0")}`;
+      const deEse = L.hechos.filter((x) => x.nombre === n && x.fecha === fISO);
+      const claseTxtD = (cl: string) => cl === "cut" ? (es ? "corte" : "cut") : cl === "extra" ? "extra" : (es ? "trabajo único" : "one-time job");
+      if (deEse.length === 0) {
+        return { familia: "cliente", texto: es
+          ? `A ${n} no le hiciste ningún trabajo el ${fecha(fISO, lang)}: ese día no trae hechos suyos en el libro.`
+          : `You did no job for ${n} on ${fecha(fISO, lang)}: that day holds no jobs of theirs in the book.` };
+      }
+      const listaD = deEse.map((x) => `${claseTxtD(x.clase)} ${es ? "de" : "of"} ${usd(x.monto)}`).join("; ");
+      return { familia: "cliente", texto: es
+        ? `El ${fecha(fISO, lang)} le hiciste a ${n}: ${listaD}.`
+        : `On ${fecha(fISO, lang)} you did for ${n}: ${listaD}.` };
+    }
+  }
   if (anyGate(toks, GATES.hora) && !(anyGate(toks, GATES.temporada) && (c.seasonStart || c.seasonEnd || c.nextCutDate))) {
     const h = horaDe(L, c);
     if (h == null) return { familia: "cliente", texto: es ? `De ${n} no hay hora que nombrar: no tiene 3 o más visitas con el tiempo medido.` : `There is no hour to name for ${n}: they do not have 3 or more time-measured visits.` };
@@ -6767,6 +6820,15 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       (toks.includes("sigue") || toks.includes("siguen") || toks.includes("despues") || toks.includes("after") || toks.includes("next") ||
        toks.includes("segundo") || toks.includes("segunda") || toks.includes("second") || toks.includes("ranking"))) {
     return respCobrado(L, lang, toks);
+  }
+  // El último trabajo del libro (cacería 3AA): sin
+  // cliente nombrado, la forma es del hecho y su
+  // brazo la lee de la lista; la puerta inglesa del
+  // hecho no la alcanzaba.
+  if ((hasPhrase(toks, "ultimo trabajo") || hasPhrase(toks, "ultimos trabajos") || hasPhrase(toks, "ultimo trabajos") ||
+       hasPhrase(toks, "last job") || hasPhrase(toks, "last jobs") ||
+       ((toks.includes("ultimo") || toks.includes("ultima")) && toks.includes("trabaje"))) && !nombrado) {
+    return respHecho(L, lang, toks);
   }
   // La frontera del nombre completo manda antes que el
   // despacho (cacería 2, clase 7): un nombre completo que
