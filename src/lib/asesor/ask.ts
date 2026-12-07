@@ -3229,7 +3229,7 @@ function respClaseHecho(L: Lectura, lang: Lang, toks: string[]): Respuesta | nul
   if ((tiene("tengo") || frase("do i have")) && toks.some((t) => MES_TOK[t] !== undefined) && !tiene("hice") && !tiene("hicieron") && !tiene("did")) return null;
   if ((tiene("cobre") || tiene("cobrado") || tiene("collected") || tiene("collect")) && !tiene("hice") && !tiene("hicieron") && !tiene("hizo")) return null;
   const esCortes = tiene("cortes") || tiene("corte") || tiene("cuts") || tiene("cut");
-  const esUnico = tiene("unico") || tiene("unicos") || frase("one time") || frase("one-time") || frase("sola vez");
+  const esUnico = tiene("unico") || tiene("unicos") || frase("one time") || frase("one-time") || frase("sola vez") || frase("de una vez");
   const pideClases = tiene("clases") || tiene("classes");
   const pideParte = tiene("parte") || tiene("part");
   if (!esCortes && !esUnico && !pideClases && !pideParte) return null;
@@ -4517,6 +4517,16 @@ function respExtras(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
   const d = L.hechosDetalle.mes;
   if (con.length === 0 && d.extras === 0) {
     return { familia: "extras", texto: es ? "Este mes no hay extras en el libro: ninguno hecho ni anotado, y nadie pidió uno. En dinero suman $0." : "No extras this month in the book. None done or noted. No one asked for one. In money they add up to $0." };
+  }
+  // La suma de los extras (cacería 3, clase 9): la
+  // pregunta por el dinero de los extras sirve su
+  // suma con su conteo, no el conteo solo.
+  const pideSumaEx = (toks.includes("cuanto") || toks.includes("suman") || toks.includes("suma") || hasPhrase(toks, "how much") || hasPhrase(toks, "add up")) && !toks.includes("cuantos") && !hasPhrase(toks, "how many");
+  if (pideSumaEx) {
+    const sumaMesEx = L.hechos.filter((h) => h.clase === "extra" && h.fecha.slice(0, 7) === L.hoy.slice(0, 7)).reduce((t, h) => t + h.monto, 0);
+    return { familia: "extras", texto: es
+      ? `Este mes los extras suman ${usd(sumaMesEx)}: van ${d.extras} trabajos extra hechos.`
+      : `This month the extras add up to ${usd(sumaMesEx)}: ${d.extras} extra jobs completed.` };
   }
   return {
     familia: "extras",
@@ -6609,7 +6619,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         // cuenta cortes, «trabajos únicos» cuenta solo
         // los únicos, «extras» solo los extras.
         const soloCortes = toks.includes("cortes") || toks.includes("cuts");
-        const soloUnicos = toks.includes("unicos") || toks.includes("unico") || hasPhrase(toks, "one time");
+        const soloUnicos = toks.includes("unicos") || toks.includes("unico") || hasPhrase(toks, "one time") || hasPhrase(toks, "de una vez") || hasPhrase(toks, "una sola vez");
         const soloExtras = toks.includes("extras") || toks.includes("extra");
         const contados = soloUnicos ? delMes.filter((h) => h.clase === "one_time")
           : soloExtras ? delMes.filter((h) => h.clase === "extra")
