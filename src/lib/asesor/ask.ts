@@ -4990,6 +4990,36 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
       ? (es ? `La duración de ese corte en concreto no se guarda: lo que se mide de ${n} es su mediana, unos ${p.minutos} minutos por visita.` : `The length of that specific cut is not kept: what is measured for ${n} is their median, about ${p.minutos} minutes per visit.`)
       : (es ? `La duración de ese corte en concreto no se guarda, y de ${n} no hay visitas con el tiempo medido.` : `The length of that specific cut is not kept, and ${n} has no time-measured visits.`) };
   }
+  // El corte de un mes nombrado o de una fecha: su precio
+  // se lee del trabajo anotado de ese mes, no de la ficha
+  // (cacería 3Q hallazgo 2, caído otra vez en la 3R: el
+  // corte de Rosa Luna del 3 de noviembre costó $50 en su
+  // hecho y la ficha servía $100).
+  {
+    const mesTokQ = toks.find((t) => MES_TOK[t] !== undefined);
+    const pideCorteFecha = mesTokQ !== undefined && (toks.includes("corte") || toks.includes("cut")) &&
+      (toks.includes("cuanto") || toks.includes("cuanta") || toks.includes("costo") || toks.includes("cost") || toks.includes("salio") || hasPhrase(toks, "how much")) &&
+      !hasPhrase(toks, "ultimo corte") && !hasPhrase(toks, "last cut");
+    if (pideCorteFecha) {
+      const mesQ = MES_TOK[mesTokQ as string];
+      const hoyY = parseInt(L.hoy.slice(0, 4), 10);
+      let mejorY = hoyY - 1, mejorD = Infinity;
+      for (const y of [hoyY - 1, hoyY, hoyY + 1]) {
+        const ini = new Date(Date.UTC(y, mesQ, 1)).getTime();
+        const fin = new Date(Date.UTC(y, mesQ + 1, 1)).getTime();
+        const hoyT = new Date(L.hoy + "T12:00:00Z").getTime();
+        const d = hoyT >= ini && hoyT < fin ? 0 : hoyT < ini ? ini - hoyT : hoyT - fin;
+        if (d < mejorD) { mejorD = d; mejorY = y; }
+      }
+      const diaTok = toks.map((t) => parseInt(t, 10)).find((v) => Number.isInteger(v) && v >= 1 && v <= 31 && String(v).length <= 2);
+      const cortesMes = L.hechos.filter((h) => h.nombre === c.name && h.clase === "cut" && parseInt(h.fecha.slice(0, 4), 10) === mejorY && parseInt(h.fecha.slice(5, 7), 10) - 1 === mesQ && (diaTok === undefined || parseInt(h.fecha.slice(8, 10), 10) === diaTok)).sort((a, b) => a.fecha.localeCompare(b.fecha));
+      const nomMesQ = es ? MESES_ES[mesQ] : MESES_EN[mesQ];
+      if (cortesMes.length === 0) return { familia: "cliente", texto: es ? `En ${nomMesQ} de ${mejorY} no hay un corte anotado de ${n} en el alcance de los trabajos, que se remontan al ${fecha(L.hechosDesde, lang)}.` : `In ${nomMesQ} ${mejorY} there is no noted cut for ${n} in the reach of the jobs, which go back to ${fecha(L.hechosDesde, lang)}.` };
+      if (cortesMes.length === 1) return { familia: "cliente", texto: es ? `El corte de ${n} del ${fecha(cortesMes[0].fecha, lang)} costó ${usd(cortesMes[0].monto)}.` : `${n}'s cut on ${fecha(cortesMes[0].fecha, lang)} cost ${usd(cortesMes[0].monto)}.` };
+      const sumaCortes = cortesMes.reduce((s, h) => s + h.monto, 0);
+      return { familia: "cliente", texto: es ? `En ${nomMesQ} de ${mejorY}, ${n} tiene ${cortesMes.length} cortes anotados: ${cortesMes.map((h) => `${usd(h.monto)} el ${fecha(h.fecha, lang)}`).join(", ")}; en total ${usd(sumaCortes)}.` : `In ${nomMesQ} ${mejorY}, ${n} has ${cortesMes.length} noted cuts: ${cortesMes.map((h) => `${usd(h.monto)} on ${fecha(h.fecha, lang)}`).join(", ")}; ${usd(sumaCortes)} in total.` };
+    }
+  }
   if (hasPhrase(toks, "ultimo corte") || hasPhrase(toks, "last cut")) {
     // Si la pregunta es por la DURACIÓN de ese corte, se declara: la
     // duración de un trabajo concreto no se guarda; lo medido es la
@@ -4999,10 +5029,19 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
         ? (es ? `La duración de ese corte en concreto no se guarda: lo que se mide de ${n} es su mediana, unos ${p.minutos} minutos por visita.` : `The length of that specific cut is not kept: what is measured for ${n} is their median, about ${p.minutos} minutes per visit.`)
         : (es ? `La duración de ese corte en concreto no se guarda, y de ${n} no hay visitas con el tiempo medido.` : `The length of that specific cut is not kept, and ${n} has no time-measured visits.`) };
     }
-    if (!c.lastCutDate) return { familia: "cliente", texto: es ? `En el libro no hay un corte registrado de ${n}.` : `The book holds no recorded cut for ${n}.` };
+    // El último corte se lee de los trabajos anotados
+    // cuando los hay: su fecha y su monto son los del
+    // hecho (la ficha sola negaba el corte registrado
+    // de Mario Soto, que sí está en el libro).
+    const cortesH2 = L.hechos.filter((h) => h.nombre === c.name && h.clase === "cut").sort((a, b) => a.fecha.localeCompare(b.fecha));
     const pagado = c.balance <= 0
       ? (es ? " Está pagado." : " It is paid.")
       : (es ? ` De su cuenta quedan ${usd(c.balance)} sin pagar.` : ` ${usd(c.balance)} of their account remains unpaid.`);
+    if (cortesH2.length > 0) {
+      const ultH = cortesH2[cortesH2.length - 1];
+      return { familia: "cliente", texto: (es ? `El último corte de ${n} fue el ${fecha(ultH.fecha, lang)}, por ${usd(ultH.monto)}.` : `${n}'s last cut was on ${fecha(ultH.fecha, lang)}, for ${usd(ultH.monto)}.`) + pagado };
+    }
+    if (!c.lastCutDate) return { familia: "cliente", texto: es ? `En el libro no hay un corte registrado de ${n}.` : `The book holds no recorded cut for ${n}.` };
     return { familia: "cliente", texto: (es ? `El último corte de ${n} fue el ${fecha(c.lastCutDate, lang)}, por ${usd(c.pricePerCut)}.` : `${n}'s last cut was on ${fecha(c.lastCutDate, lang)}, for ${usd(c.pricePerCut)}.`) + pagado };
   }
   // El mes normal de un cliente nombrado: su ritmo por su precio,
