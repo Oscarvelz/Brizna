@@ -914,7 +914,12 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       // pago (cacería 3AA: «who paid me last week» servía
       // el último pago de la semana pasada).
       !((toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
-        (ventanaDe2(L, toks) === "semana" || ventanaDe2(L, toks) === "pasada"))) {
+        (ventanaDe2(L, toks) === "semana" || ventanaDe2(L, toks) === "pasada")) &&
+      // Preguntado por el segundo del ranking, la forma
+      // es del ranking de pagadores, no del último pago
+      // (cacería 3AD: «who paid the second most» servía
+      // el último pago por su «most»).
+      !(toks.includes("segundo") || toks.includes("segunda") || toks.includes("second"))) {
     // Sin ningún pago en el libro no hay último pago que
     // nombrar: se declara, no se sirve la ventana de la
     // semana como si fuera la respuesta.
@@ -1040,7 +1045,8 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       ? `Pagaron sin deber nada ${vTxtK}: ${nombres.join(", ")}. Su saldo está en cero y no tienen trabajos sin pagar.`
       : `They paid owing nothing ${vTxtK}: ${nombres.join(", ")}. Their balance is at zero and they have no unpaid jobs.` };
   }
-  const v = ventanaDe2(L, toks) ?? ventanaFragmento(toks) ?? "semana";
+  const vRaw = ventanaDe2(L, toks);
+  const v = vRaw ?? ventanaFragmento(toks) ?? "semana";
   const c = cobradoDe(L, v);
   const h = hechoDe(L, v);
   // Nombrar de quién vino lo cobrado, cuando son pocos: la evidencia con nombre.
@@ -1062,13 +1068,90 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     const g = porPersona.get(p.nombre) ?? { total: 0, pagos: [] };
     g.total += p.monto; g.pagos.push(p); porPersona.set(p.nombre, g);
   }
+  // El ranking de pagadores y su séquito (cacería
+  // 3AD): la cabeza componía por sus frases y el
+  // segundo en ninguna; y la redacción superlativa
+  // caía en la lista de la semana. El ranking sale
+  // de lo acumulado del año por cliente, como el de
+  // propinas; con ventana nombrada, la cabeza se
+  // lee dentro de la ventana.
+  {
+    const pideQuienR = toks.includes("quien") || toks.includes("quienes") || toks.includes("who");
+    const pidePagoR = toks.includes("pago") || toks.includes("pagos") || toks.includes("pagaron") || toks.includes("pagado") || toks.includes("paid") || toks.includes("pay") || toks.includes("pagador") || toks.includes("pagadores") || toks.includes("payer") || toks.includes("payers");
+    const pideSupR = toks.includes("mas") || toks.includes("most") || toks.includes("mayor") || toks.includes("biggest");
+    const pideInfR = toks.includes("menos") || toks.includes("least") || toks.includes("menor");
+    const pideSecR = toks.includes("segundo") || toks.includes("segunda") || toks.includes("second") || toks.includes("sigue") || toks.includes("siguen") || toks.includes("despues") || toks.includes("after") || toks.includes("next") || toks.includes("ranking");
+    if (pideQuienR && pidePagoR && (pideSupR || pideInfR || pideSecR) && !toks.includes("propina") && !toks.includes("propinas") && !toks.includes("tip") && !toks.includes("tips") &&
+        !hasPhrase(toks, "mas de lo que") && !hasPhrase(toks, "more than") && !hasPhrase(toks, "ha pagado") && !hasPhrase(toks, "has paid") &&
+        !toks.includes("veces") && !toks.includes("times") &&
+        !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("owes") &&
+        !hasPhrase(toks, "has to pay") && !hasPhrase(toks, "have to pay") &&
+        !toks.includes("will") && !hasPhrase(toks, "next month")) {
+      const totAno = new Map<string, number>();
+      for (const p of L.pagos) if (p.clase === "paid" || p.clase === "prepaid") totAno.set(p.nombre, (totAno.get(p.nombre) ?? 0) + p.monto);
+      const rankAno = [...totAno.entries()].sort((a, b) => b[1] - a[1]);
+      const hayVentana = vRaw !== null || toks.includes("semana") || toks.includes("pasada") || toks.includes("week") || toks.includes("hoy") || toks.includes("today") || toks.includes("ayer") || toks.includes("yesterday") || toks.includes("mes") || toks.includes("month");
+      if (pideSupR && hayVentana && v !== "ano" && porPersona.size > 0) {
+        const rankV = [...porPersona.entries()].sort((a, b) => b[1].total - a[1].total);
+        const [nTop, gTop] = rankV[0];
+        return { familia: "cobrado", texto: es
+          ? `Quien más te pagó ${ventanaTxt(v, lang)} fue ${nTop}: ${usd(gTop.total)}${gTop.pagos.length > 1 ? ` en ${gTop.pagos.length} pagos` : ""}.`
+          : `The one who paid you the most ${ventanaTxt(v, lang)} was ${nTop}: ${usd(gTop.total)}${gTop.pagos.length > 1 ? ` in ${gTop.pagos.length} payments` : ""}.` };
+      }
+      if (rankAno.length > 0) {
+        if (pideInfR && !pideSecR) {
+          const [nMin, tMin] = rankAno[rankAno.length - 1];
+          return { familia: "cobrado", texto: es
+            ? `Quien menos te ha pagado en total es ${nMin}: ${usd(tMin)} en pagos anotados.`
+            : `The one who has paid you the least in total is ${nMin}: ${usd(tMin)} in noted payments.` };
+        }
+        if (pideSecR) {
+          const nombradoR = rankAno.find(([nombre]) => {
+            const partes = nombre.toLowerCase().split(/\s+/).map((w) => norm(w));
+            return partes.every((w) => toks.includes(w));
+          });
+          if (nombradoR && (toks.includes("despues") || toks.includes("after") || toks.includes("sigue") || toks.includes("siguen") || toks.includes("next"))) {
+            const idx = rankAno.findIndex(([nombre]) => nombre === nombradoR[0]);
+            const sig = rankAno[idx + 1];
+            if (!sig) return { familia: "cobrado", texto: es
+              ? `Después de ${nombradoR[0]} no sigue nadie en pagos: es el último del ranking, con ${usd(nombradoR[1])} en pagos anotados.`
+              : `No one follows ${nombradoR[0]} in payments: they are last in the ranking, with ${usd(nombradoR[1])} in noted payments.` };
+            const despues = rankAno[idx + 2];
+            return { familia: "cobrado", texto: es
+              ? `Después de ${nombradoR[0]} sigue ${sig[0]}: ${usd(sig[1])} en pagos anotados.${despues ? ` Luego ${despues[0]}: ${usd(despues[1])}.` : ""}`
+              : `After ${nombradoR[0]} comes ${sig[0]}: ${usd(sig[1])} in noted payments.${despues ? ` Then ${despues[0]}: ${usd(despues[1])}.` : ""}` };
+          }
+          if (toks.includes("segundo") || toks.includes("segunda") || toks.includes("second") || toks.includes("ranking") || toks.includes("sigue") || toks.includes("siguen")) {
+            if (rankAno.length >= 2 && (toks.includes("segundo") || toks.includes("segunda") || toks.includes("second"))) {
+              const [n2, t2] = rankAno[1];
+              const [n1, t1] = rankAno[0];
+              return { familia: "cobrado", texto: es
+                ? `El segundo que más te ha pagado es ${n2}: ${usd(t2)} en pagos anotados, detrás de ${n1}: ${usd(t1)}.`
+                : `The second who has paid you the most is ${n2}: ${usd(t2)} in noted payments, behind ${n1}: ${usd(t1)}.` };
+            }
+            const top3 = rankAno.slice(0, 3).map(([nombre, t]) => `${nombre}: ${usd(t)}`).join("; ");
+            return { familia: "cobrado", texto: es
+              ? `El ranking de pagos del libro va así: ${top3}.`
+              : `The book's payment ranking goes like this: ${top3}.` };
+          }
+        }
+        const [nTopA, tTopA] = rankAno[0];
+        return { familia: "cobrado", texto: es
+          ? `Quien más te ha pagado en total es ${nTopA}: ${usd(tTopA)} en pagos anotados.`
+          : `The one who has paid you the most in total is ${nTopA}: ${usd(tTopA)} in noted payments.` };
+      }
+    }
+  }
   // Preguntado quién pagó en la semana, los nombres se
   // componen (cacerías 3Z y 3AA): el total solo dejaba
   // los nombres detrás; la lista sale de la misma
   // ventana, agrupada por persona como la evidencia de
-  // abajo, sin su tope de tres.
+  // abajo, sin su tope de tres. La redacción superlativa
+  // y la del séquito son del ranking de arriba.
   if ((toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
       (toks.includes("pago") || toks.includes("pagaron") || toks.includes("pagado") || toks.includes("paid") || toks.includes("pay") || toks.includes("pagos") || toks.includes("payments")) &&
+      !toks.includes("mas") && !toks.includes("most") && !toks.includes("mayor") && !toks.includes("menos") && !toks.includes("least") && !toks.includes("menor") &&
+      !toks.includes("segundo") && !toks.includes("segunda") && !toks.includes("second") && !toks.includes("sigue") && !toks.includes("despues") && !toks.includes("after") && !toks.includes("next") &&
       (v === "semana" || v === "pasada" || v === "hoy")) {
     if (porPersona.size === 0) {
       return { familia: "cobrado", texto: es
@@ -6866,6 +6949,31 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
        hasPhrase(toks, "last job") || hasPhrase(toks, "last jobs") ||
        ((toks.includes("ultimo") || toks.includes("ultima")) && toks.includes("trabaje"))) && !nombrado) {
     return respHecho(L, lang, toks);
+  }
+  // El ranking de pagadores y su séquito (cacería
+  // 3AD): preguntado por quién en pagos con
+  // superlativo o con séquito, la forma es del
+  // cobrado y su ranking; el cliente la tomaba por
+  // su «sigue» y los tramos por su semana.
+  if ((toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
+      (toks.includes("pago") || toks.includes("pagos") || toks.includes("pagaron") || toks.includes("pagado") || toks.includes("paid") || toks.includes("pay") || toks.includes("pagador") || toks.includes("pagadores")) &&
+      (toks.includes("mas") || toks.includes("most") || toks.includes("mayor") || toks.includes("menos") || toks.includes("least") || toks.includes("menor") ||
+       toks.includes("segundo") || toks.includes("segunda") || toks.includes("second") || toks.includes("sigue") || toks.includes("siguen") || toks.includes("despues") || toks.includes("after") || toks.includes("next") || toks.includes("ranking")) &&
+      !toks.includes("propina") && !toks.includes("propinas") && !toks.includes("tip") && !toks.includes("tips") &&
+      // El contraste contra lo hecho («más de lo que
+      // le he hecho») y el perfecto asentado («ha
+      // pagado más», «has paid me the most») tienen
+      // sus brazos propios y mandan sobre este.
+      !hasPhrase(toks, "mas de lo que") && !hasPhrase(toks, "more than") &&
+      !hasPhrase(toks, "ha pagado") && !hasPhrase(toks, "has paid") &&
+      // Las veces cuentan pagos, no plata; el «has
+      // to pay» es deuda viva; y el «will» con su
+      // «next» es futuro de planes, no ranking.
+      !toks.includes("veces") && !toks.includes("times") &&
+      !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("owes") &&
+      !hasPhrase(toks, "has to pay") && !hasPhrase(toks, "have to pay") &&
+      !toks.includes("will") && !hasPhrase(toks, "next month")) {
+    return respCobrado(L, lang, toks);
   }
   // La frontera del nombre completo manda antes que el
   // despacho (cacería 2, clase 7): un nombre completo que
