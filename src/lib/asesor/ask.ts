@@ -4122,9 +4122,13 @@ function respAgenda(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
       ? (es ? `Esta semana tienes ${deSemana.length} ${deSemana.length === 1 ? "corte anotado" : "cortes anotados"}: ${listaDe(deSemana)}.` : `This week you have ${deSemana.length} ${deSemana.length === 1 ? "cut noted" : "cuts noted"}: ${listaDe(deSemana)}.`)
       : (es ? "Esta semana no te queda ningún corte anotado." : "This week you have no cut noted left.") };
   }
-  // La semana que viene entera.
+  // La semana que viene entera. Sus nombres también
+  // componen en su forma llana (cacería 3AI: la
+  // semana que viene se leía por una sola puerta, la
+  // de «anotados», y las demás redacciones caían).
   if ((frase("semana que viene") || frase("proxima semana") || frase("next week")) && !tiene("cuanto") && !frase("how much") &&
-      (tiene("trabajo") || tiene("work") || tiene("cortes") || tiene("cuts") || tiene("tengo") || tiene("have") || tiene("dias") || tiene("days") || tiene("toca") || tiene("turn"))) {
+      (tiene("trabajo") || tiene("work") || tiene("cortes") || tiene("cuts") || tiene("tengo") || tiene("have") || tiene("dias") || tiene("days") || tiene("toca") || tiene("turn") ||
+       tiene("viene") || tiene("vienen") || tiene("booked") || tiene("anotados") || tiene("noted") || tiene("agenda") || tiene("quien") || tiene("quienes") || tiene("who") || tiene("clientes") || tiene("clients"))) {
     const alLunes = ((8 - dow) % 7) || 7;
     const desde = isoMas(alLunes);
     const hasta = isoMas(alLunes + 6);
@@ -4133,6 +4137,26 @@ function respAgenda(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
     return { familia: "hoy", texto: deLaOtra.length
       ? (es ? `La semana que viene tienes ${deLaOtra.length} ${deLaOtra.length === 1 ? "corte" : "cortes"}: ${conDia}.` : `Next week you have ${deLaOtra.length} ${deLaOtra.length === 1 ? "cut" : "cuts"}: ${conDia}.`)
       : (es ? "La semana que viene no tienes ningún corte anotado." : "Next week you have no cut noted.") };
+  }
+  // Lo puesto de una semana por su total (cacería
+  // 3AI): el total puesto de la semana que viene y
+  // el de esta semana no tenían puerta propia y
+  // caían en desconocido; se suman de la agenda
+  // puesta de su ventana, con sus nombres.
+  if ((frase("semana que viene") || frase("proxima semana") || frase("next week") || frase("esta semana") || frase("this week")) &&
+      (tiene("puesto") || tiene("puesta") || tiene("puestos") || tiene("booked") || ((tiene("cuanto") || frase("how much")) && tiene("tengo"))) &&
+      !tiene("cobre") && !tiene("cobrado") && !tiene("hice") && !tiene("hecho")) {
+    const esOtra = frase("semana que viene") || frase("proxima semana") || frase("next week");
+    const alLunesT = ((8 - dow) % 7) || 7;
+    const desdeT = esOtra ? isoMas(alLunesT) : L.hoy;
+    const hastaT = esOtra ? isoMas(alLunesT + 6) : isoMas((7 - dow) % 7);
+    const deSem = prox.filter((x) => x.fecha >= desdeT && x.fecha <= hastaT);
+    const sumaT = deSem.reduce((s, x) => s + x.c.pricePerCut, 0);
+    const conDiaT = deSem.map((x) => `${nombreCorto(x.c)}, ${es ? "el" : "on"} ${es ? DIAS_ES[dowDe(x.fecha)] : DIAS_EN[dowDe(x.fecha)]} ${fecha(x.fecha, lang)} (${usd(x.c.pricePerCut)})`).join("; ");
+    const nomSem = esOtra ? (es ? "La semana que viene" : "Next week") : (es ? "Esta semana" : "This week");
+    return { familia: "hoy", texto: deSem.length
+      ? (es ? `${nomSem} tienes puesto ${usd(sumaT)} en ${deSem.length} ${deSem.length === 1 ? "corte" : "cortes"}: ${conDiaT}.` : `${nomSem} you have ${usd(sumaT)} booked across ${deSem.length} ${deSem.length === 1 ? "cut" : "cuts"}: ${conDiaT}.`)
+      : (es ? `${nomSem} no tienes ningún corte puesto.` : `${nomSem} you have no cut booked.`) };
   }
   // Los próximos días, en orden. Con «14 días» la ventana es la
   // de la lectura de agendados: dos semanas exactas.
