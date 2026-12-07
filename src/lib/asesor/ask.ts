@@ -1888,6 +1888,62 @@ function respSupuesto(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRo
   return null;
 }
 
+// El contraste sin nombre (cacería 3, clase 5): los
+// rangos de la cuenta hecho contra pagado, cliente
+// por cliente, sobre el alcance de los hechos
+// anotados. Sin este brazo, «¿quién me ha pagado más
+// de lo que le he hecho?» respondía quién pagó más
+// en total, que es otra pregunta.
+function respContraste(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
+  const es = lang === "es";
+  const tiene = (t: string) => toks.includes(t);
+  const frase = (p: string) => hasPhrase(toks, p);
+  if (!tiene("quien") && !tiene("who")) return null;
+  const marcaHecho = tiene("hice") || tiene("hecho") || tiene("hechos") || tiene("did") || tiene("done");
+  const marcaPago = tiene("pagado") || tiene("pago") || tiene("paid") || tiene("pay");
+  const marcaParejo = tiene("parejo") || tiene("pareja") || tiene("parejos") || tiene("even");
+  if (!marcaHecho && !marcaPago && !marcaParejo) return null;
+  const cuentas = L.clientes.map((c) => {
+    const hecho = L.hechos.filter((h) => h.nombre === c.name).reduce((t, h) => t + h.monto, 0);
+    const dado = L.pagos.filter((p) => p.clienteId === c.id && (p.clase === "paid" || p.clase === "prepaid") && p.fecha >= L.hechosDesde).reduce((t, p) => t + p.monto, 0);
+    return { c, hecho, dado, dif: dado - hecho };
+  });
+  const alcance = es ? `en el alcance de los trabajos anotados, que llegan hasta el ${fecha(L.hechosDesde, lang)}` : `within the reach of the jobs on record, which go back to ${fecha(L.hechosDesde, lang)}`;
+  // Quién pagó más de lo que se le hizo.
+  if (marcaHecho && marcaPago && (tiene("mas") || tiene("more")) && !tiene("debe") && !tiene("owes")) {
+    const sobre = cuentas.filter((x) => x.dif > 0).sort((a, b) => b.dif - a.dif);
+    if (!sobre.length) return { familia: "cliente", texto: es
+      ? `Nadie te ha pagado más de lo que le hiciste ${alcance}: en ese alcance, lo pagado no pasa de lo hecho con ningún cliente.`
+      : `No one has paid you more than the work you did for them ${alcance}: within that reach, no client's payments pass their work done.` };
+    const t = sobre[0];
+    return { familia: "cliente", texto: es
+      ? `Quien más te pagó por encima de lo hecho es ${t.c.name}: te pagó ${usd(t.dado)} contra ${usd(t.hecho)} de trabajo hecho ${alcance}; van ${usd(t.dif)} por encima.`
+      : `Who paid you most above the work done is ${t.c.name}: they paid ${usd(t.dado)} against ${usd(t.hecho)} of work done ${alcance}; they stand ${usd(t.dif)} above.` };
+  }
+  // Quién va parejo.
+  if (tiene("parejo") || tiene("pareja") || tiene("parejos") || tiene("even") || frase("al dia con lo hecho")) {
+    const parejos = cuentas.filter((x) => x.hecho > 0 && x.dif === 0);
+    if (!parejos.length) return { familia: "cliente", texto: es
+      ? `Ningún cliente va parejo ${alcance}: con trabajo hecho en el alcance, ninguno pagó exactamente lo hecho.`
+      : `No client stands even ${alcance}: with work done in that reach, none paid exactly what was done.` };
+    const nombres = parejos.slice(0, 6).map((x) => x.c.name).join(", ");
+    return { familia: "cliente", texto: es
+      ? `Van parejos ${alcance}: ${nombres}${parejos.length > 6 ? ` y ${parejos.length - 6} más` : ""}: con cada uno, lo pagado cubre lo hecho.`
+      : `Standing even ${alcance}: ${nombres}${parejos.length > 6 ? ` and ${parejos.length - 6} more` : ""}: with each, what was paid covers what was done.` };
+  }
+  // A quién se le hizo sin que pague nada.
+  if (marcaHecho && (tiene("nada") || tiene("nothing") || frase("no me ha pagado") || frase("never paid") || frase("sin pagar nada"))) {
+    const sinPago = cuentas.filter((x) => x.hecho > 0 && x.dado === 0).sort((a, b) => b.hecho - a.hecho);
+    if (!sinPago.length) return { familia: "cliente", texto: es
+      ? `A todo el que le hiciste trabajo ${alcance} te pagó algo: no hay cliente con trabajo hecho y ningún pago en ese alcance.`
+      : `Everyone you did work for ${alcance} paid you something: there is no client with work done and no payment in that reach.` };
+    const t = sinPago[0];
+    return { familia: "cliente", texto: es
+      ? `A quien más le hiciste sin que te pague nada es ${t.c.name}: ${usd(t.hecho)} de trabajo hecho ${alcance} y ningún pago suyo en ese alcance.`
+      : `Who you did the most work for without any payment is ${t.c.name}: ${usd(t.hecho)} of work done ${alcance} and no payment from them in that reach.` };
+  }
+  return null;
+}
 function respPrioridad(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
   // El filtro por monto compone (cacería 2, clase 9):
@@ -4583,6 +4639,37 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
     }
     return { familia: "cliente", texto: (es ? `Sí: ${n} no tiene trabajos sin pagar anotados.` : `Yes: ${n} has no unpaid jobs on record.`) + ultimoTxt };
   }
+  // El contraste hecho contra pagado (cacería 3,
+  // clase 5): las dos cuentas del mismo cliente en la
+  // misma respuesta, sobre el mismo alcance (el de
+  // los hechos anotados, declarado), con su
+  // diferencia. Sin este brazo la forma caía en un
+  // pago suelto o en la línea de la ficha.
+  const marcaHechoC = toks.includes("hice") || toks.includes("hecho") || toks.includes("hiciste") || toks.includes("trabajo") || toks.includes("done") || toks.includes("work");
+  const marcaPagoC = toks.includes("pago") || toks.includes("pagado") || toks.includes("paga") || toks.includes("pagaron") || toks.includes("paid") || toks.includes("pays") || toks.includes("pay");
+  const pideContraste = (marcaHechoC && marcaPagoC &&
+    (toks.includes("contra") || toks.includes("against") || toks.includes("versus") ||
+     (toks.includes("cuanto") || toks.includes("cuanta") || hasPhrase(toks, "how much")) ||
+     toks.includes("todo") || toks.includes("all"))) ||
+    hasPhrase(toks, "como va la cuenta") || hasPhrase(toks, "how is the account") ||
+    hasPhrase(toks, "como va su cuenta") || hasPhrase(toks, "how is their account");
+  if (pideContraste) {
+    const hechoC = L.hechos.filter((h) => h.nombre === c.name).reduce((t, h) => t + h.monto, 0);
+    const dadoC = L.pagos.filter((x) => x.clienteId === c.id && (x.clase === "paid" || x.clase === "prepaid") && x.fecha >= L.hechosDesde).reduce((t, x) => t + x.monto, 0);
+    const alcance = es ? `en el alcance de los trabajos anotados, que llegan hasta el ${fecha(L.hechosDesde, lang)}` : `within the reach of the jobs on record, which go back to ${fecha(L.hechosDesde, lang)}`;
+    if (hechoC === 0 && dadoC === 0) return { familia: "cliente", texto: es
+      ? `Con ${n} la cuenta está vacía ${alcance}: no hay trabajos suyos hechos ni pagos suyos.`
+      : `With ${n} the account is empty ${alcance}: there is no work done for them and no payments from them.` };
+    const dif = hechoC - dadoC;
+    const cola = dif > 0
+      ? (es ? ` De esa cuenta van ${usd(dif)} hechos por encima de lo pagado.` : ` On that account, ${usd(dif)} of work stands above what was paid.`)
+      : dif < 0
+        ? (es ? ` De esa cuenta te pagó ${usd(-dif)} por encima de lo hecho en el alcance.` : ` On that account, they paid ${usd(-dif)} above the work done within the reach.`)
+        : (es ? " De esa cuenta van parejos: lo pagado cubre lo hecho." : " On that account they are even: what was paid covers what was done.");
+    return { familia: "cliente", texto: es
+      ? `A ${n} le hiciste ${usd(hechoC)} y te pagó ${usd(dadoC)} ${alcance}.${cola}`
+      : `For ${n} you did ${usd(hechoC)} of work and they paid you ${usd(dadoC)} ${alcance}.${cola}` };
+  }
   // Lo dado no es lo hecho (cacería 2, clase 12):
   // «¿cuánto me ha dado en el año?» se suma del libro
   // de pagos, no del trabajo hecho, y las dos cuentas
@@ -6196,6 +6283,22 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         ? (gana ? `${gana.name} te ha dado más en el año: ${usd(Math.max(sA, sB))} contra ${usd(Math.min(sA, sB))} de ${gana === aC ? bC.name : aC.name}. Lo dado sale del libro de pagos; el trabajo hecho es otra cuenta.` : `${aC.name} y ${bC.name} te han dado lo mismo en el año: ${usd(sA)} cada uno. Lo dado sale del libro de pagos; el trabajo hecho es otra cuenta.`)
         : (gana ? `${gana.name} has given you more this year: ${usd(Math.max(sA, sB))} against ${usd(Math.min(sA, sB))} from ${gana === aC ? bC.name : aC.name}. What was given comes from the payments book; the work done is a different account.` : `${aC.name} and ${bC.name} have given you the same this year: ${usd(sA)} each. What was given comes from the payments book; the work done is a different account.`) };
     }
+  }
+  // El contraste con nombre y su marca (contra,
+  // against) va a la ficha antes de la suma compuesta:
+  // su «against» componía dos clientes del mismo
+  // nombre de pila y respondía otra cuenta.
+  if (nombrado && (toks.includes("contra") || toks.includes("against") || toks.includes("versus")) &&
+      (toks.includes("hice") || toks.includes("hecho") || toks.includes("trabajo") || toks.includes("done") || toks.includes("work")) &&
+      (toks.includes("pago") || toks.includes("pagado") || toks.includes("paga") || toks.includes("paid") || toks.includes("pays") || toks.includes("pay"))) {
+    return respCliente(L, lang, toks, nombrado);
+  }
+  // El contraste sin nombre (cacería 3, clase 5): los
+  // rangos hecho contra pagado van antes de la suma
+  // compuesta, que respondía quién pagó más en total.
+  if (!nombrado) {
+    const rCT = respContraste(L, lang, toks);
+    if (rCT) return rCT;
   }
   // La suma compuesta (cacería extrema, clase E): dos
   // ventanas, dos cuentas o dos clientes juntos se
