@@ -522,7 +522,13 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     };
     const cifraEx = toks.find((t) => /^\d+$/.test(t) && Number(t) >= 10) ?? toks.find((t) => NUMPAL[t] !== undefined);
     const nEx = cifraEx === undefined ? null : (/^\d+$/.test(cifraEx) ? Number(cifraEx) : NUMPAL[cifraEx]);
-    if (nEx !== null && list.length > 0 && (toks.includes("alguien") || toks.includes("anyone") || toks.includes("anybody") || toks.includes("nadie") || toks.includes("nobody") || toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
+    // Pegada a un verbo de pago, la cifra es el precio
+    // del grupo, no un saldo: «¿quiénes de los que
+    // pagan $100 me deben?» recorta por precio en la
+    // capa de restricción, no por saldo exacto.
+    const prevEx = cifraEx === undefined ? undefined : toks[toks.indexOf(cifraEx) - 1];
+    const cifraEsPrecio = prevEx === "pagan" || prevEx === "paga" || prevEx === "pays" || prevEx === "pay" || prevEx === "paying";
+    if (nEx !== null && !cifraEsPrecio && list.length > 0 && (toks.includes("alguien") || toks.includes("anyone") || toks.includes("anybody") || toks.includes("nadie") || toks.includes("nobody") || toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
         (toks.includes("debe") || toks.includes("deben") || toks.includes("deve") || toks.includes("owe") || toks.includes("owes")) &&
         !toks.includes("mas") && !toks.includes("more") && !toks.includes("menos") && !toks.includes("cuantos") && !toks.includes("cuantas") && !hasPhrase(toks, "how many")) {
       const exactos = list.filter((c) => c.balance === nEx);
@@ -644,6 +650,26 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
         const pegadoAlVerbo = toks[iM - 1] === "deben" || toks[iM - 1] === "debe" || toks[iM - 1] === "owe";
         const nM = pegadoAlVerbo ? undefined : toks.slice(iM + 1).find((t) => /^\d+$/.test(t));
         if (nM !== undefined && !hasPhrase(toks, "menos de dos semanas")) aplicar((c) => c.pricePerCut < Number(nM), es ? `que cobran menos de ${nM}` : `charging less than ${nM}`);
+      }
+      // La igualdad de precio (cacería 3AC/3AG): «los
+      // que pagan $100» y «los de $100» recortan la
+      // deuda por el precio exacto de la tarjeta; sin
+      // comparación ni ritmo en la forma, y con la
+      // cifra libre de la lectura por saldo (pegada al
+      // verbo de deuda, la cifra es saldo, no precio).
+      if (!toks.includes("menos") && !toks.includes("less") && !toks.includes("mas") && !toks.includes("more") &&
+          !toks.includes("entre") && !toks.includes("between") && !toks.includes("cada") && !toks.includes("every")) {
+        const iNum = toks.findIndex((t) => /^\d+$/.test(t) && Number(t) >= 10);
+        if (iNum >= 0) {
+          const prevN = toks[iNum - 1];
+          const senalPrecio = toks.includes("pagan") || toks.includes("paga") || toks.includes("pays") || toks.includes("pay") || toks.includes("paying") ||
+            prevN === "de" || prevN === "of" || prevN === "los" || prevN === "las" || prevN === "the";
+          const pegadaDeuda = prevN === "debe" || prevN === "deben" || prevN === "owe" || prevN === "owes";
+          if (senalPrecio && !pegadaDeuda) {
+            const nEq = Number(toks[iNum]);
+            aplicar((c) => c.pricePerCut === nEq, es ? `que pagan ${nEq}` : `paying ${nEq}`);
+          }
+        }
       }
     }
     // El resumen por tramo («¿qué tramo tiene más?»):
@@ -7456,7 +7482,12 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     }
   }
   if (!nombrado && (toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
-      (toks.includes("paga") || toks.includes("pagan") || toks.includes("pays") || toks.includes("pay"))) {
+      (toks.includes("paga") || toks.includes("pagan") || toks.includes("pays") || toks.includes("pay")) &&
+      // Con palabra de deuda, el grupo por su precio es
+      // una lectura de la deuda, no el censo de precios
+      // (cacería 3AC/3AG: «¿quiénes de los que pagan
+      // $100 me deben?» servía el censo entero).
+      !toks.includes("debe") && !toks.includes("deben") && !toks.includes("deuda") && !toks.includes("deudas") && !toks.includes("owe") && !toks.includes("owes")) {
     const cifraP = toks.find((t) => /^\d+$/.test(t) && Number(t) >= 10);
     if (cifraP !== undefined) {
       const n = Number(cifraP);
