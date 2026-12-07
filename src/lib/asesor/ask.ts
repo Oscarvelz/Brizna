@@ -575,6 +575,36 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       const ym = L.hoy.slice(0, 7);
       aplicar((c) => !!c.unpaidSince && c.unpaidSince.startsWith(ym), es ? "que entraron a deber este mes" : "clients who started owing this month");
     }
+    // El recorte por ritmo y por banda de precio
+    // (cacería 3, clase 3): «los de cada 7 días» y
+    // «los que cobran entre 40 y 60» recortan la
+    // deuda por el ritmo y por el precio del corte,
+    // no por el saldo; la lectura por saldo («los de
+    // 45 o más» por lo que deben) queda donde estaba.
+    {
+      const idxCada = toks.findIndex((t) => t === "cada" || t === "every");
+      const numTras = idxCada >= 0 ? toks.slice(idxCada + 1).find((t) => /^\d+$/.test(t)) : undefined;
+      const numAntes = idxCada > 0 ? toks.slice(0, idxCada).find((t) => /^\d+$/.test(t)) : undefined;
+      const nRitmo = numTras ?? numAntes;
+      if (nRitmo !== undefined && (toks.includes("dias") || toks.includes("days") || toks.includes("dia") || toks.includes("day"))) {
+        const n = Number(nRitmo);
+        aplicar((c) => c.frequencyDays === n, es ? `de cada ${n} días` : `on a ${n}-day rhythm`);
+      }
+      const iEntre = toks.findIndex((t) => t === "entre" || t === "between");
+      if (iEntre >= 0) {
+        const nums = toks.slice(iEntre + 1).filter((t) => /^\d+$/.test(t)).map(Number);
+        if (nums.length >= 2) aplicar((c) => c.pricePerCut >= nums[0] && c.pricePerCut <= nums[1], es ? `que cobran entre ${nums[0]} y ${nums[1]}` : `charging between ${nums[0]} and ${nums[1]}`);
+      }
+      if (toks.includes("menos") || toks.includes("less")) {
+        const iM = toks.findIndex((t) => t === "menos" || t === "less");
+        // El saldo manda solo pegado al verbo: «deben
+        // menos de» es deuda por monto; «los de menos
+        // de» es el grupo por su precio.
+        const pegadoAlVerbo = toks[iM - 1] === "deben" || toks[iM - 1] === "debe" || toks[iM - 1] === "owe";
+        const nM = pegadoAlVerbo ? undefined : toks.slice(iM + 1).find((t) => /^\d+$/.test(t));
+        if (nM !== undefined && !hasPhrase(toks, "menos de dos semanas")) aplicar((c) => c.pricePerCut < Number(nM), es ? `que cobran menos de ${nM}` : `charging less than ${nM}`);
+      }
+    }
     // El resumen por tramo («¿qué tramo tiene más?»):
     // los cuatro tramos se componen y se nombra el mayor,
     // por plata o por cabezas según lo pedido.
@@ -1135,6 +1165,23 @@ function respPrecios(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   }
   const regs = activos(L).filter((c) => c.kind === "regular");
   const precios = regs.map((c) => c.pricePerCut).filter((n) => n > 0);
+  // La moda (cacería 3, clase 3): el precio que más se
+  // repite, con su cuenta y su base declarada; el
+  // empate en la cima se declara con los dos precios.
+  if (hasPhrase(toks, "mas comun") || hasPhrase(toks, "most common") || hasPhrase(toks, "mas repetido") || hasPhrase(toks, "most repeated") || toks.includes("moda")) {
+    const conteo = new Map<number, number>();
+    for (const p of precios) conteo.set(p, (conteo.get(p) ?? 0) + 1);
+    const cima = [...conteo.entries()].sort((a, b) => b[1] - a[1]);
+    if (cima.length && cima[0][1] > 1) {
+      const empate = cima.length > 1 && cima[1][1] === cima[0][1];
+      return { familia: "precios", texto: empate
+        ? (es ? `El precio más común está empatado: ${usd(cima[0][0])} y ${usd(cima[1][0])} por corte se repiten ${cima[0][1]} veces cada uno, sobre ${precios.length} clientes regulares.` : `The most common price is tied: ${usd(cima[0][0])} and ${usd(cima[1][0])} per cut each repeat ${cima[0][1]} times, across ${precios.length} regular clients.`)
+        : (es ? `El precio más común es ${usd(cima[0][0])} por corte: se repite ${cima[0][1]} veces sobre ${precios.length} clientes regulares.` : `The most common price is ${usd(cima[0][0])} per cut: it repeats ${cima[0][1]} times across ${precios.length} regular clients.`) };
+    }
+    return { familia: "precios", texto: es
+      ? `Ningún precio se repite entre tus ${precios.length} clientes regulares: cada uno trae el suyo.`
+      : `No price repeats among your ${precios.length} regular clients: each carries their own.` };
+  }
   const med = mediana(precios);
   const prom = precios.length ? r2(precios.reduce((t, n) => t + n, 0) / precios.length) : 0;
   // Los extremos y el reparto se responden en su nombre: el más alto y el
@@ -1597,9 +1644,22 @@ function respGrupos(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
   const frase = (p: string) => hasPhrase(toks, p);
   const act = L.clientes.filter((c) => c.isActive && !c.blacklisted);
   if (tiene("planes") || tiene("plan")) return null;
-  const pideConteo = tiene("cuantos") || tiene("cuantas") || frase("how many") || tiene("quienes");
+  const pideConteo = tiene("cuantos") || tiene("cuantas") || frase("how many") || tiene("quienes") || tiene("cuales");
   // Banda de precio: cuántos cobran o pagan en un tramo.
   if (pideConteo && (tiene("cobran") || tiene("pagan") || tiene("cobra") || tiene("paga") || tiene("charge") || tiene("pay"))) {
+    // La banda cerrada (cacería 3, clase 3): «entre 40
+    // y 60» como conteo y como lista.
+    const iEnt = toks.findIndex((t) => t === "entre" || t === "between");
+    if (iEnt >= 0) {
+      const numsB = toks.slice(iEnt + 1).filter((t) => /^\d+$/.test(t)).map(Number);
+      if (numsB.length >= 2) {
+        const selB = act.filter((c) => c.pricePerCut >= numsB[0] && c.pricePerCut <= numsB[1]);
+        const listaB = selB.map((c) => `${c.name} (${usd(c.pricePerCut)})`).join(", ");
+        return { familia: "precios", texto: es
+          ? `${selB.length} cliente${selB.length === 1 ? "" : "s"} cobran entre ${usd(numsB[0])} y ${usd(numsB[1])} entre tus activos${selB.length ? `: ${listaB}` : ""}.`
+          : `${selB.length} client${selB.length === 1 ? "" : "s"} charge between ${usd(numsB[0])} and ${usd(numsB[1])} among your active ones${selB.length ? `: ${listaB}` : ""}.` };
+      }
+    }
     let n = -1;
     for (let i = 0; i < toks.length; i++) { const v = Number(toks[i]); if (Number.isFinite(v) && v > 0) { n = v; break; } }
     if (n > 0) {
@@ -1631,6 +1691,15 @@ function respGrupos(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
       }
       if (dias < 0 && frase("cada semana")) { dias = 7; nombreRitmo = es ? "de corte semanal" : "on a weekly cut"; }
       if (dias < 0 && frase("cada mes")) { dias = 30; nombreRitmo = es ? "mensuales" : "monthly"; }
+      // La forma inglesa del ciclo («on a 7-day cycle»,
+      // «cadencia de 14 días»): el número pegado a
+      // day/días con la palabra del ciclo presente.
+      if (dias < 0 && (tiene("cycle") || tiene("cadencia") || tiene("cadence") || tiene("rhythm") || tiene("ritmo"))) {
+        for (let i = 0; i + 1 < toks.length; i++) {
+          const v = Number(toks[i]);
+          if (Number.isFinite(v) && v > 0 && (toks[i + 1] === "day" || toks[i + 1] === "days" || toks[i + 1] === "dias" || toks[i + 1] === "dia")) { dias = v; nombreRitmo = es ? `de cada ${v} días` : `every ${v} days`; break; }
+        }
+      }
     }
     if (dias > 0 && (pideConteo || tiene("tengo") || frase("son los") || tiene("son"))) {
       const sel = act.filter((c) => c.frequencyDays === dias);
@@ -2246,6 +2315,19 @@ function respConjuntos(L: Lectura, lang: Lang, toks: string[]): Respuesta | null
   }
   if (cmp && (tiene("pagan") || tiene("pay") || tiene("pays") || tiene("cobran") || tiene("charge") || tiene("precio") || tiene("price"))) {
     preds.push({ nombre: "preciocmp", fn: (c) => aplica(c.pricePerCut) });
+  }
+  // La banda cerrada de precio (cacería 3, clase 3):
+  // «entre 40 y 60» no la leía la comparación suelta;
+  // como lista de precios sí compone, con su total.
+  {
+    const iE = toks.findIndex((t) => t === "entre" || t === "between");
+    if (iE >= 0 && (tiene("cobran") || tiene("pagan") || tiene("precio") || tiene("price") || tiene("charge") || tiene("pay"))) {
+      const nums = toks.slice(iE + 1).filter((t) => /^\d+$/.test(t)).map(Number);
+      if (nums.length >= 2) {
+        preds.push({ nombre: "preciocmp", fn: (c) => c.pricePerCut >= nums[0] && c.pricePerCut <= nums[1] });
+        elegibleSuelto = true;
+      }
+    }
   }
   if (frase("fines de semana") || frase("fin de semana") || tiene("weekend") || tiene("weekends")) {
     const domin = new Map<string, number>();
