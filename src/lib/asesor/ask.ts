@@ -4368,6 +4368,31 @@ function respConteo(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
           : (es ? `De una vez tienes ${uv.length}: ${nombresDe(uv)}.` : `One-time you have ${uv.length}: ${nombresDe(uv)}.`))
         : (es ? "No tienes clientes de una vez: todos son regulares." : "You have no one-time clients: everyone is a regular.") };
     }
+    // Los fijos por su lista (cacería 3AQ): la clase
+    // tenía conteo en el censo y ninguna lista con
+    // nombres. La lista sale de los activos regulares.
+    const pideFijos = (toks.includes("fijos") || toks.includes("fijo") || toks.includes("regulares") || toks.includes("regular")) &&
+      (toks.includes("quien") || toks.includes("quienes") || toks.includes("who") || toks.includes("lista") || toks.includes("list"));
+    const pideSiempre = hasPhrase(toks, "de siempre") && !toks.includes("clientes") && !toks.includes("clients");
+    if ((pideFijos || pideSiempre) && !toks.includes("no") && !toks.includes("not")) {
+      const fj = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.kind === "regular");
+      return { familia: "cliente", texto: fj.length
+        ? (es ? `Tienes ${fj.length} clientes fijos: ${nombresDe(fj)}.` : `You have ${fj.length} regular clients: ${nombresDe(fj)}.`)
+        : (es ? "No tienes clientes fijos: todos son de una vez." : "You have no regular clients: everyone is one-time.") };
+    }
+    // El conteo de únicos sin la palabra «clientes»
+    // (cacería 3AQ): «¿el conteo de únicos es
+    // cuántos?» caía en los trabajos únicos del mes.
+    // Sin palabra de trabajo ni de mes, la clase es
+    // la de los clientes.
+    if ((toks.includes("unico") || toks.includes("unicos")) &&
+        (toks.includes("conteo") || toks.includes("cuenta") || toks.includes("cuantos") || toks.includes("cuantas")) &&
+        !toks.includes("hice") && !toks.includes("trabajos") && !toks.includes("trabajo") && !toks.includes("mes") && !toks.includes("month") && !toks.includes("jobs")) {
+      const uv = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.kind === "one_time");
+      return { familia: "cliente", texto: uv.length
+        ? (es ? `Tienes ${uv.length} de una vez: ${nombresDe(uv)}.` : `You have ${uv.length} one-time: ${nombresDe(uv)}.`)
+        : (es ? "No tienes clientes de una vez: todos son regulares." : "You have no one-time clients: everyone is a regular.") };
+    }
     // Quién NO es regular: la negación no se cae; la
     // respuesta es la otra clase, con sus nombres.
     if ((toks.includes("no") || toks.includes("not")) &&
@@ -7654,7 +7679,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         : (es ? `Nadie viene ${cuandoTxt}.` : `No one comes ${cuandoTxt}.`) };
     }
   }
-  if (!nombrado && (toks.includes("quien") || toks.includes("quienes") || toks.includes("who") || toks.includes("clientes") || toks.includes("clients")) &&
+  if (!nombrado && (toks.includes("quien") || toks.includes("quienes") || toks.includes("who") || toks.includes("clientes") || toks.includes("clients") || toks.includes("conteo") || toks.includes("cuenta")) &&
       // Con palabra de deuda, el grupo por su precio es
       // una lectura de la deuda, no el censo de precios
       // (cacería 3AC/3AG: «¿quiénes de los que pagan
@@ -7668,7 +7693,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       doscientos: 200, trescientos: 300, cuatrocientos: 400, quinientos: 500,
       ten: 10, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,
     };
-    const cifraTokP = toks.find((t) => /^\d+$/.test(t) && Number(t) >= 10) ?? toks.find((t) => NUMPALP[t] !== undefined);
+    const cifraTokP = toks.find((t) => /^\d+$/.test(t) && Number(t) >= 10 && !(Number(t) >= 1900 && Number(t) <= 2100)) ?? toks.find((t) => NUMPALP[t] !== undefined);
     const conVerboP = toks.includes("paga") || toks.includes("pagan") || toks.includes("pays") || toks.includes("pay") ||
       toks.includes("cobra") || toks.includes("cobran") || toks.includes("charges") || toks.includes("charge");
     const conListaP = toks.includes("lista") || toks.includes("list");
@@ -7677,9 +7702,18 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     // ya vive asentada (regresión de la ola C3-41).
     const sinCompararP = !toks.includes("mas") && !toks.includes("more") && !toks.includes("menos") && !toks.includes("less") &&
       !toks.includes("entre") && !toks.includes("between") && !toks.includes("cada") && !toks.includes("every");
-    if (cifraTokP !== undefined && (conVerboP || conListaP) && sinCompararP) {
+    // La forma del conteo (cacería 3AQ): preguntado
+    // cuántos, el censo da su cifra, no su lista; la
+    // palabra del conteo también abre la puerta.
+    const pideConteoP = toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many");
+    if (cifraTokP !== undefined && (conVerboP || conListaP || pideConteoP) && sinCompararP) {
       const n = /^\d+$/.test(cifraTokP) ? Number(cifraTokP) : NUMPALP[cifraTokP];
       const esos = L.clientes.filter((c) => c.isActive && c.pricePerCut === n);
+      if (pideConteoP) {
+        return { familia: "precios", texto: esos.length
+          ? (es ? `Pagan ${usd(n)} por corte ${esos.length} ${esos.length === 1 ? "cliente" : "clientes"}.` : `${esos.length} ${esos.length === 1 ? "client pays" : "clients pay"} ${usd(n)} per cut.`)
+          : (es ? `Nadie paga ${usd(n)} por corte.` : `No one pays ${usd(n)} per cut.`) };
+      }
       return { familia: "precios", texto: esos.length
         ? (es ? `Paga ${usd(n)} por corte: ${esos.map((c) => c.name).join(", ")}.` : `Paying ${usd(n)} per cut: ${esos.map((c) => c.name).join(", ")}.`)
         : (es ? `Nadie paga ${usd(n)} por corte.` : `No one pays ${usd(n)} per cut.`) };
@@ -9396,7 +9430,15 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // L11 · clases: el hecho partido por clase (cortes, único)
   // en su ventana sale de la lista de hechos.
   {
-    const rC = respClaseHecho(L, lang, toks);
+    // El conteo de únicos como clase de clientes
+    // (cacería 3AQ) no es esta puerta: sin palabra de
+    // trabajo ni de mes, «únicos» nombra a los
+    // clientes de una vez, y su conteo vive en el
+    // censo por clase.
+    const conteoUnicosCliente = (toks.includes("unico") || toks.includes("unicos")) &&
+      (toks.includes("conteo") || toks.includes("cuenta")) &&
+      !toks.includes("hice") && !toks.includes("trabajos") && !toks.includes("trabajo") && !toks.includes("mes") && !toks.includes("month") && !toks.includes("jobs");
+    const rC = conteoUnicosCliente ? null : respClaseHecho(L, lang, toks);
     if (rC) return rC;
   }
   // El libro lleva dólares: preguntado el dinero en otra
@@ -10300,7 +10342,10 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // tengo?») la responde el inventario del libro. Las
   // frases van cercadas por largo: «¿cuáles son mis
   // clientes estrella?» contiene una y es del ranking.
-  if ((hasPhrase(toks, "que clientes tengo") && toks.length <= 4) || (hasPhrase(toks, "what clients do i have") && toks.length <= 6) || (hasPhrase(toks, "cuales son mis clientes") && toks.length <= 4) || (hasPhrase(toks, "who are my clients") && toks.length <= 5) || (hasPhrase(toks, "que clientes hay") && toks.length <= 4)) return respInventario(L, lang);
+  if (((hasPhrase(toks, "que clientes tengo") && toks.length <= 4) || (hasPhrase(toks, "what clients do i have") && toks.length <= 6) || (hasPhrase(toks, "cuales son mis clientes") && toks.length <= 4) || (hasPhrase(toks, "who are my clients") && toks.length <= 5) || (hasPhrase(toks, "que clientes hay") && toks.length <= 4)) &&
+      // Con su clase nombrada (cacería 3AQ), la lista
+      // es la de la clase, no el inventario entero.
+      !toks.includes("fijos") && !toks.includes("fijo") && !toks.includes("regulares") && !toks.includes("regulars") && !toks.includes("regular")) return respInventario(L, lang);
   // Lo cobrado POR EXTRAS una semana dada es de la familia de
   // extras: su ventana trae ese conteo, no el cobrado entero.
   if (anyGate(toks, GATES.extras) && (hasPhrase(toks, "semana pasada") || hasPhrase(toks, "last week"))) return respExtras(L, lang, toks);
@@ -10516,6 +10561,16 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // mismo brazo del conteo: la pausa se declara, traiga o no traiga.
   if ((toks.includes("pausados") || toks.includes("pausado") || toks.includes("pausada") || toks.includes("paused")) &&
       (toks.includes("tengo") || toks.includes("hay") || toks.includes("have") || toks.includes("any") || toks.includes("algun") || toks.includes("alguna"))) return respConteo(L, lang, toks);
+  // Los fijos por su lista y el conteo de únicos sin
+  // la palabra «clientes» (cacería 3AQ): su despacho
+  // al conteo por clase.
+  const rutaFijos = (toks.includes("fijos") || toks.includes("fijo") || toks.includes("regulares") || toks.includes("regular")) &&
+    (toks.includes("quien") || toks.includes("quienes") || toks.includes("who") || toks.includes("lista") || toks.includes("list") || toks.includes("tengo") || toks.includes("hay"));
+  const rutaSiempre = hasPhrase(toks, "de siempre") && !toks.includes("clientes") && !toks.includes("clients");
+  if (!nombrado && (rutaFijos || rutaSiempre)) return respConteo(L, lang, toks);
+  if (!nombrado && (toks.includes("unico") || toks.includes("unicos")) &&
+      (toks.includes("conteo") || toks.includes("cuenta")) &&
+      !toks.includes("hice") && !toks.includes("trabajos") && !toks.includes("trabajo") && !toks.includes("mes") && !toks.includes("month") && !toks.includes("jobs")) return respConteo(L, lang, toks);
   // Quién no es regular, y los clientes de una vez
   // contados solos: dos censos de clase con su brazo.
   if ((toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
