@@ -6162,6 +6162,37 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       }
     }
   }
+  // La puerta de uso (cacería 3, clase 13): «¿cómo
+  // anoto un pago?», «¿cómo le pongo pausa?»,
+  // «¿cómo marco un corte?» preguntan por la app, no
+  // por el libro, y cada una recibe su pantalla con
+  // el gesto, como lo dice el Manual de la app. Sin
+  // esta puerta, unas caían en el desconocido
+  // genérico y otras las secuestraba la familia del
+  // dato (la pausa respondía quién está en pausa).
+  {
+    const idxComo = toks.findIndex((t) => ["como", "how"].includes(t));
+    const pideUso = (idxComo === 0 || idxComo === 1) || hasPhrase(toks, "how do") || hasPhrase(toks, "how can") || hasPhrase(toks, "how to");
+    if (pideUso) {
+      const pagoU = (toks.includes("pago") || toks.includes("pagos") || toks.includes("payment") || toks.includes("payments")) &&
+        (toks.includes("anoto") || toks.includes("anotar") || toks.includes("anota") || toks.includes("registra") || toks.includes("registrar") || toks.includes("add") || toks.includes("note") || toks.includes("record") || toks.includes("entra") || toks.includes("enter") || toks.includes("apunta") || toks.includes("apuntar"));
+      if (pagoU) return { familia: "desconocido", texto: es
+        ? "Un pago se anota en Cobros: abre la deuda de ese cliente y anota lo que te dio. Si es del corte de hoy, también al tocar Hecho en su patio y elegir cobrado o abonado."
+        : "A payment is noted in Payments: open that client's debt and note what they gave you. If it is for today's cut, also by tapping Done on their yard and choosing paid or partial.", ejemplos: EJEMPLOS.slice(0, 4) };
+      if (toks.includes("pausa") || toks.includes("pause") || toks.includes("pauso") || toks.includes("pausar")) return { familia: "desconocido", texto: es
+        ? "La pausa se pone en Por cobrar, en Cobros, o en la ficha del cliente: toca las dos rayitas y confirma. Sus cortes se detienen y el caso pasa a En espera hasta que toques Continuar."
+        : "Pause is set in To collect, in Payments, or on the client's file: tap the two bars and confirm. Their cuts stop and the case moves to Waiting until you tap Play.", ejemplos: EJEMPLOS.slice(0, 4) };
+      if ((toks.includes("marco") || toks.includes("marcar") || toks.includes("mark")) && (toks.includes("hecho") || toks.includes("done") || toks.includes("corte") || toks.includes("cut") || toks.includes("patio") || toks.includes("yard"))) return { familia: "desconocido", texto: es
+        ? "Un corte se marca en la agenda de hoy: toca Hecho en su patio y elige el camino, cobrado, pendiente o abonado. El patio pasa a Hechos hoy y su cuenta se actualiza al momento."
+        : "A cut is marked on today's schedule: tap Done on its yard and pick the path, paid, unpaid or partial. The yard moves to Done today and their account updates at once.", ejemplos: EJEMPLOS.slice(0, 4) };
+      if (toks.includes("reporte") || toks.includes("report") || toks.includes("cifras") || toks.includes("estadisticas") || toks.includes("statistics") || toks.includes("numbers")) return { familia: "desconocido", texto: es
+        ? "Los números del negocio se ven en Estudio: lo cobrado y el trabajo hecho, el ingreso por hora, el ingreso fijo y tus mejores clientes, cada uno con su lista."
+        : "The business numbers are seen in Stats: collected and work done, income per hour, steady income and your best clients, each with its list.", ejemplos: EJEMPLOS.slice(0, 4) };
+      if ((toks.includes("borro") || toks.includes("borrar") || toks.includes("elimina") || toks.includes("eliminar") || toks.includes("delete") || toks.includes("remove")) && (toks.includes("cliente") || toks.includes("client"))) return { familia: "desconocido", texto: es
+        ? "Un cliente se archiva en su ficha, en Clientes: archivado sale de las cuentas y de la agenda, y su historial queda guardado en el archivo."
+        : "A client is archived on their file, in Clients: archived, they leave the accounts and the schedule, and their history stays kept in the archive.", ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+  }
   // Los ánimos de un cliente no están en el libro: ni enojos,
   // ni tristezas, ni contentos. No son causas de un hecho del
   // libro; son vida que el libro no guarda.
