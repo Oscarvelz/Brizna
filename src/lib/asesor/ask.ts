@@ -3417,6 +3417,18 @@ function respTiempoRelativo(L: Lectura, lang: Lang, toks: string[]): Respuesta |
       : `${ladoEste.nombre === "this month" ? "This month" : ladoEste.nombre === "this week" ? "This week" : "This year"} you collected ${usd(este)}; ${frasePasado}, ${usd(pC.valor)}: ${veredicto}.` };
   }
   if (mes) {
+    // El extremo de propina de un mes nombrado se lee
+    // de ese mes, no del total del mes (cacería 3AG:
+    // la propina más grande de noviembre contestaba
+    // con lo cobrado de noviembre).
+    if ((tiene("propina") || tiene("propinas") || tiene("tip") || tiene("tips")) &&
+        (tiene("grande") || tiene("mayor") || tiene("biggest") || tiene("largest"))) {
+      const delMesP = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.propina > 0 && p.fecha.startsWith(mes.ym));
+      const mayorPM = delMesP.sort((a, b) => b.propina - a.propina)[0];
+      return { familia: "cobrado", texto: mayorPM
+        ? (es ? `La propina más grande de ${mes.nombre} fue de ${mayorPM.nombre}: ${usd(mayorPM.propina)}, el ${fecha(mayorPM.fecha, lang)}.` : `The biggest tip in ${mes.nombre} was from ${mayorPM.nombre}: ${usd(mayorPM.propina)}, on ${fecha(mayorPM.fecha, lang)}.`)
+        : (es ? `En ${mes.nombre} no hay ninguna propina anotada.` : `In ${mes.nombre} there is no noted tip.`) };
+    }
     // Los extras de un mes pasado se cuentan de la lista de
     // hechos por su clase, hasta donde la lista alcanza.
     if (tiene("extra") || tiene("extras")) {
@@ -3661,13 +3673,19 @@ function respPagosDetalle(L: Lectura, lang: Lang, toks: string[]): Respuesta | n
   const claseTxt = (p: (typeof L.pagos)[number]) => p.clase === "prepaid" ? (es ? " (por adelantado)" : " (in advance)") : "";
   // El pago suelto más grande o más chico de la ventana.
   if ((tiene("grande") || tiene("biggest") || tiene("largest") || tiene("mayor") || tiene("chico") || tiene("chica") || tiene("smallest") || tiene("menor") || tiene("pequeno")) && !tiene("total") && !tiene("suma") && !tiene("sum")) {
-    if (lista.length === 0) return { familia: "cobrado", texto: es ? `No entró ningún pago ${ventana}.` : `No payment came in ${ventana}.` };
+    // Con un mes nombrado, la ventana es ese mes, no el
+    // mes en curso (cacería 3AG: el pago más grande de
+    // noviembre se servía con el de este mes).
+    const mesN = mesRelativo(L, lang, toks);
+    const listaV = mesN ? L.pagos.filter((p) => p.fecha.startsWith(mesN.ym)) : lista;
+    const ventanaV = mesN ? (es ? `de ${mesN.nombre}` : `in ${mesN.nombre}`) : ventana;
+    if (listaV.length === 0) return { familia: "cobrado", texto: es ? `No entró ningún pago ${ventanaV}.` : `No payment came in ${ventanaV}.` };
     const esMax = tiene("grande") || tiene("biggest") || tiene("largest") || tiene("mayor");
-    const ord = [...lista].sort((a, b) => (esMax ? b.monto - a.monto : a.monto - b.monto));
+    const ord = [...listaV].sort((a, b) => (esMax ? b.monto - a.monto : a.monto - b.monto));
     const p = ord[0];
     return { familia: "cobrado", texto: es
-      ? `El pago más ${esMax ? "grande" : "chico"} de ${ventana} fue el de ${p.nombre}: ${usd(p.monto)}, el ${fecha(p.fecha, lang)}${claseTxt(p)}.`
-      : `The ${esMax ? "biggest" : "smallest"} payment of ${ventana} was ${p.nombre}'s: ${usd(p.monto)}, on ${fecha(p.fecha, lang)}${claseTxt(p)}.` };
+      ? `El pago más ${esMax ? "grande" : "chico"} ${mesN ? `de ${mesN.nombre}` : `de ${ventana}`} fue el de ${p.nombre}: ${usd(p.monto)}, el ${fecha(p.fecha, lang)}${claseTxt(p)}.`
+      : `The ${esMax ? "biggest" : "smallest"} payment ${mesN ? `in ${mesN.nombre}` : `of ${ventana}`} was ${p.nombre}'s: ${usd(p.monto)}, on ${fecha(p.fecha, lang)}${claseTxt(p)}.` };
   }
   // Quién pagó más veces, o un número exacto de veces (sobre
   // todos los pagos anotados, que es el alcance de la lista).
