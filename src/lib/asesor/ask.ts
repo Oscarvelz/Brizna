@@ -528,7 +528,12 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     // capa de restricción, no por saldo exacto.
     const prevEx = cifraEx === undefined ? undefined : toks[toks.indexOf(cifraEx) - 1];
     const cifraEsPrecio = prevEx === "pagan" || prevEx === "paga" || prevEx === "pays" || prevEx === "pay" || prevEx === "paying";
-    if (nEx !== null && !cifraEsPrecio && list.length > 0 && (toks.includes("alguien") || toks.includes("anyone") || toks.includes("anybody") || toks.includes("nadie") || toks.includes("nobody") || toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
+    // Pegada a «cada», la cifra es el ritmo del
+    // grupo, no un saldo (cacería 3AR/3AS: «¿de
+    // cada 14, deben quiénes?» se leía «exactamente
+    // $14»); su lectura vive en el filtro por ritmo.
+    const cifraEsRitmo = prevEx === "cada" || prevEx === "every";
+    if (nEx !== null && !cifraEsPrecio && !cifraEsRitmo && list.length > 0 && (toks.includes("alguien") || toks.includes("anyone") || toks.includes("anybody") || toks.includes("nadie") || toks.includes("nobody") || toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
         (toks.includes("debe") || toks.includes("deben") || toks.includes("deve") || toks.includes("owe") || toks.includes("owes")) &&
         !toks.includes("mas") && !toks.includes("more") && !toks.includes("menos") && !toks.includes("cuantos") && !toks.includes("cuantas") && !hasPhrase(toks, "how many")) {
       const exactos = list.filter((c) => c.balance === nEx);
@@ -639,9 +644,24 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       const numTras = idxCada >= 0 ? toks.slice(idxCada + 1).find((t) => /^\d+$/.test(t)) : undefined;
       const numAntes = idxCada > 0 ? toks.slice(0, idxCada).find((t) => /^\d+$/.test(t)) : undefined;
       const nRitmo = numTras ?? numAntes;
-      if (nRitmo !== undefined && (toks.includes("dias") || toks.includes("days") || toks.includes("dia") || toks.includes("day"))) {
+      if (nRitmo !== undefined && (numTras !== undefined || toks.includes("dias") || toks.includes("days") || toks.includes("dia") || toks.includes("day"))) {
         const n = Number(nRitmo);
         aplicar((c) => c.frequencyDays === n, es ? `de cada ${n} días` : `on a ${n}-day rhythm`);
+      }
+      // El ritmo en palabras (cacería 3AR/3AS): la
+      // deuda de los quincenales, de los de cada dos
+      // semanas y de los de un ciclo de N días vive
+      // en este mismo filtro; sin él contestaba la
+      // lista entera o el censo del ritmo.
+      if (leerBase() === null) {
+        if (toks.includes("quincenales") || toks.includes("quincenal") || toks.includes("biweekly") || hasPhrase(toks, "cada dos semanas") || hasPhrase(toks, "every two weeks")) {
+          aplicar((c) => c.frequencyDays === 14, es ? "de cada 14 días" : "on a 14-day rhythm");
+        } else if (hasPhrase(toks, "cada tres semanas") || hasPhrase(toks, "every three weeks")) {
+          aplicar((c) => c.frequencyDays === 21, es ? "de cada 21 días" : "on a 21-day rhythm");
+        } else if (toks.includes("cycle") || toks.includes("ciclo")) {
+          const nC = toks.find((t) => /^\d+$/.test(t));
+          if (nC !== undefined) aplicar((c) => c.frequencyDays === Number(nC), es ? `de cada ${nC} días` : `on a ${nC}-day rhythm`);
+        }
       }
       const iEntre = toks.findIndex((t) => t === "entre" || t === "between");
       if (iEntre >= 0) {
@@ -7336,7 +7356,13 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // Los grupos por ritmo y por banda, y el conteo sin
   // próximo corte (cacería 2, clase 10).
   if (!nombrado) {
-    const rG = respGrupos(L, lang, toks);
+    // Con palabra de deuda, el grupo por su ritmo es
+    // una lectura de la deuda, no el censo del ritmo
+    // (cacería 3AS: «¿quiénes de los quincenales me
+    // deben?» servía el censo entero del grupo).
+    const pideDeudaRitmo = (toks.includes("debe") || toks.includes("deben") || toks.includes("deuda") || toks.includes("deudas") || toks.includes("owe") || toks.includes("owes") || toks.includes("debt")) &&
+      (toks.includes("cada") || toks.includes("every") || toks.includes("quincenales") || toks.includes("quincenal") || toks.includes("semanas") || toks.includes("weeks") || toks.includes("cycle") || toks.includes("ciclo") || toks.includes("biweekly"));
+    const rG = pideDeudaRitmo ? null : respGrupos(L, lang, toks);
     if (rG) return rG;
   }
   // El dato de contacto compone con el conjunto
