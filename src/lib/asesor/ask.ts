@@ -8843,7 +8843,9 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     };
   }
   // Si hoy debo llamar a alguien es consejo de acción, no cifra.
-  if ((toks.includes("llamar") || toks.includes("call")) && (toks.includes("debo") || toks.includes("deberia") || toks.includes("should") || hasPhrase(toks, "tengo que"))) {
+  // Con «primero» es la pregunta de acción, que tiene su
+  // puerta en el orden de cobro (cacería 3, clase 4).
+  if ((toks.includes("llamar") || toks.includes("call")) && (toks.includes("debo") || toks.includes("deberia") || toks.includes("should") || hasPhrase(toks, "tengo que")) && !toks.includes("primero") && !toks.includes("first")) {
     return {
       familia: "desconocido",
       texto: es
@@ -9375,6 +9377,13 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if ((toks.includes("primero") || toks.includes("first")) &&
       (toks.includes("cobro") || toks.includes("cobre") || toks.includes("cobrar") || toks.includes("collect") || toks.includes("llamo") || toks.includes("llamar") || toks.includes("call")) &&
       !hasPhrase(toks, "call me")) return respPrioridad(L, lang, toks);
+  // La urgencia y el empezar son la misma pregunta de
+  // acción con otras palabras (cacería 3, clase 4): el
+  // orden es el de la antigüedad, declarado.
+  if ((toks.includes("urge") || toks.includes("urgen") || toks.includes("urgente") || toks.includes("urgentes") || toks.includes("urgent") || toks.includes("urges")) &&
+      (toks.includes("quien") || toks.includes("who") || toks.includes("mas") || toks.includes("most") || toks.includes("cobrar") || toks.includes("collect") || toks.includes("llamar") || toks.includes("call"))) return respPrioridad(L, lang, toks);
+  if ((toks.includes("empiezo") || toks.includes("empezar") || toks.includes("empieza") || toks.includes("start") || toks.includes("begin")) &&
+      (toks.includes("cobrar") || toks.includes("cobro") || toks.includes("collect") || toks.includes("llamar") || toks.includes("call"))) return respPrioridad(L, lang, toks);
   if ((toks.includes("llamo") || toks.includes("llamar") || toks.includes("llame") || toks.includes("call") || toks.includes("calling")) &&
       (toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
       !toks.includes("no") && !toks.includes("not") && !hasPhrase(toks, "no puedo") && !hasPhrase(toks, "can t") && !toks.includes("cannot") &&
