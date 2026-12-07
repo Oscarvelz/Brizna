@@ -5230,13 +5230,13 @@ function respSumaCompuesta(L: Lectura, lang: Lang, toks: string[]): Respuesta | 
       if (articuloGrupo && !algunNombre && esDeudaG && delGrupo.length === ambG.duenos.length &&
           !toks.includes("quien") && !toks.includes("who") && !toks.includes("o") &&
           !["mas", "menos", "mayor", "menor", "more", "less", "than"].some((t) => toks.includes(t))) {
-        const ordenados = [...ambG.duenos].sort((a, b) => b.balance - a.balance);
-        const total = ordenados.reduce((t, c) => t + c.balance, 0);
+        const ordenados = [...ambG.duenos].sort((a, b) => (b.balance ?? 0) - (a.balance ?? 0));
+        const total = ordenados.reduce((t, c) => t + (c.balance ?? 0), 0);
         const nombres = ordenados.map((c) => c.name);
         const juntaNombres = nombres.length === 2
           ? (es ? `${nombres[0]} y ${nombres[1]}` : `${nombres[0]} and ${nombres[1]}`)
           : (es ? `${nombres.slice(0, -1).join(", ")} y ${nombres[nombres.length - 1]}` : `${nombres.slice(0, -1).join(", ")} and ${nombres[nombres.length - 1]}`);
-        const partes = ordenados.map((c) => `${c.name}: ${usd(c.balance)}`).join("; ");
+        const partes = ordenados.map((c) => `${c.name}: ${usd(c.balance ?? 0)}`).join("; ");
         return { familia: "deuda", texto: es
           ? `Entre ${juntaNombres} te deben ${usd(total)}: ${partes}.`
           : `Between ${juntaNombres} you are owed ${usd(total)}: ${partes}.` };
@@ -5269,8 +5269,8 @@ function respSumaCompuesta(L: Lectura, lang: Lang, toks: string[]): Respuesta | 
       !toks.includes("versus") && !hayComparacion && !toks.includes("o")) {
     const [a2, b2] = nombrados2;
     return { familia: "deuda", texto: es
-      ? `Entre ${a2.name} y ${b2.name} te deben ${usd(a2.balance + b2.balance)}: ${a2.name}: ${usd(a2.balance)}; ${b2.name}: ${usd(b2.balance)}.`
-      : `Between ${a2.name} and ${b2.name} you are owed ${usd(a2.balance + b2.balance)}: ${a2.name}: ${usd(a2.balance)}; ${b2.name}: ${usd(b2.balance)}.` };
+      ? `Entre ${a2.name} y ${b2.name} te deben ${usd((a2.balance ?? 0) + (b2.balance ?? 0))}: ${a2.name}: ${usd(a2.balance ?? 0)}; ${b2.name}: ${usd(b2.balance ?? 0)}.`
+      : `Between ${a2.name} and ${b2.name} you are owed ${usd((a2.balance ?? 0) + (b2.balance ?? 0))}: ${a2.name}: ${usd(a2.balance ?? 0)}; ${b2.name}: ${usd(b2.balance ?? 0)}.` };
   }
   // «Lo de X y lo de Y sumado» (ronda 2, clase E): sin
   // palabra de familia, «lo de» un cliente es su saldo;
