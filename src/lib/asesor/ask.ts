@@ -4944,6 +4944,24 @@ function respExtras(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
       ? `Este mes los extras suman ${usd(sumaMesEx)}: van ${d.extras} trabajos extra hechos.`
       : `This month the extras add up to ${usd(sumaMesEx)}: ${d.extras} extra jobs completed.` };
   }
+  // La lista de los extras del mes (cacería 3AL):
+  // preguntados por cuáles son, el conteo solo no
+  // basta; la lista sale de los hechos del mes, con
+  // su dueño, su monto y su fecha, como la del mes
+  // nombrado en su maquinaria.
+  const pideListaEx = (toks.includes("cuales") || toks.includes("lista") || toks.includes("list") || toks.includes("salieron") || toks.includes("what") ||
+    (toks.includes("que") && (toks.includes("hice") || toks.includes("hiciste") || toks.includes("hay")))) &&
+    !toks.includes("cuantos") && !toks.includes("cuantas") && !hasPhrase(toks, "how many");
+  if (pideListaEx) {
+    const delMesEx = L.hechos.filter((h) => h.clase === "extra" && h.fecha.slice(0, 7) === L.hoy.slice(0, 7) && h.fecha <= L.hoy);
+    const sumaListaEx = delMesEx.reduce((t, h) => t + h.monto, 0);
+    const listaEx = delMesEx.map((h) => `${h.nombre} (${usd(h.monto)}, ${es ? "el" : "on"} ${fecha(h.fecha, lang)})`).join("; ");
+    if (delMesEx.length) {
+      return { familia: "extras", texto: es
+        ? `Este mes hiciste ${delMesEx.length} extras por ${usd(sumaListaEx)}: ${listaEx}.`
+        : `This month you did ${delMesEx.length} extras for ${usd(sumaListaEx)}: ${listaEx}.` };
+    }
+  }
   return {
     familia: "extras",
     texto: es
