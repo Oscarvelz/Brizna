@@ -270,6 +270,16 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const es = lang === "es";
   const ev = L.evidencia.deudaViva;
   const list = deudores(L);
+  // El movimiento de la deuda (si creció o bajó) no se
+  // puede leer: el libro guarda la deuda viva de hoy,
+  // no cómo estaba antes. Se declara con la cifra de
+  // hoy nombrada, en vez de servir la lista como si
+  // fuera el veredicto (cacería 3, clase 10).
+  if (toks.some((t) => ["crecio", "crecer", "creciendo", "bajo", "bajar", "bajando", "subio", "subir", "subiendo", "aumento", "aumentar", "disminuyo", "disminuir", "grow", "grew", "grown", "growing", "shrink", "shrank", "shrunk", "rose", "risen", "fell", "fallen", "increased", "decreased", "increase", "decrease"].includes(t))) {
+    return { familia: "deuda", texto: es
+      ? `Si la deuda creció o bajó no se puede leer del libro: guarda la deuda viva de hoy, ${usd(ev.valor)} entre ${ev.conteo} ${ev.conteo === 1 ? "cliente" : "clientes"}, y no cómo estaba antes.`
+      : `Whether the debt grew or shrank cannot be read from the book: it keeps today's live debt, ${usd(ev.valor)} across ${ev.conteo} ${ev.conteo === 1 ? "client" : "clients"}, not what it was before.` };
+  }
   // «¿Quién paga siempre tarde?» pide un historial que el
   // libro no guarda: se declara, y se da lo que el libro
   // sí trae, la deuda de hoy ordenada por antigüedad
