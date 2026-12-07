@@ -596,6 +596,26 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       const ym = L.hoy.slice(0, 7);
       aplicar((c) => !!c.unpaidSince && c.unpaidSince.startsWith(ym), es ? "que entraron a deber este mes" : "clients who started owing this month");
     }
+    // El nacimiento por la semana y por el día
+    // (cacería 3V): «los de esta semana» y «los de
+    // ayer» recortan por el día en que la deuda
+    // nació, como el de este mes de arriba; servir
+    // el total por esas formas era la clase.
+    if (hasPhrase(toks, "esta semana") || hasPhrase(toks, "this week")) {
+      const lunesS = lunesDeISO(L.hoy);
+      const domingoS = menosDiasISO(lunesS, -6);
+      aplicar((c) => !!c.unpaidSince && c.unpaidSince >= lunesS && c.unpaidSince <= domingoS, es ? "que entraron a deber esta semana" : "clients who started owing this week");
+    }
+    {
+      const idxAyer = toks.indexOf("ayer") >= 0 ? toks.indexOf("ayer") : toks.indexOf("yesterday");
+      if (idxAyer > 0 && (toks[idxAyer - 1] === "de" || toks[idxAyer - 1] === "from")) {
+        const ayerISO = menosDiasISO(L.hoy, 1);
+        aplicar((c) => c.unpaidSince === ayerISO, es ? "que entraron a deber ayer" : "clients who started owing yesterday");
+      }
+      if ((hasPhrase(toks, "de hoy") || hasPhrase(toks, "from today")) && (toks.includes("quien") || toks.includes("quienes") || toks.includes("who"))) {
+        aplicar((c) => c.unpaidSince === L.hoy, es ? "que entraron a deber hoy" : "clients who started owing today");
+      }
+    }
     // El recorte por ritmo y por banda de precio
     // (cacería 3, clase 3): «los de cada 7 días» y
     // «los que cobran entre 40 y 60» recortan la
@@ -700,7 +720,8 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       const MES_ANY: Record<string, number> = { ...MES_TOK };
       MESES_ES.forEach((n, i) => { MES_ANY[norm(n)] = i; });
       MESES_EN.forEach((n, i) => { MES_ANY[n.toLowerCase()] = i; });
-      const mesTok = toks.slice(idxDesde + 1, idxDesde + 4).find((t) => MES_ANY[t] !== undefined);
+      const idxMesD = toks.slice(idxDesde + 1, idxDesde + 4).findIndex((t) => MES_ANY[t] !== undefined);
+      const mesTok = idxMesD >= 0 ? toks[idxDesde + 1 + idxMesD] : undefined;
       if (mesTok !== undefined) {
         const m = MES_ANY[mesTok];
         const hoyY = Number(L.hoy.slice(0, 4));
@@ -708,21 +729,32 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
         const diff = (hoyM - (m + 1) + 12) % 12;
         const anio = diff <= 6 ? hoyY - (m + 1 > hoyM ? 1 : 0) : hoyY + (m + 1 < hoyM ? 1 : 0);
         const corte = `${anio}-${String(m + 1).padStart(2, "0")}-01`;
-        const filtrados = list.filter((c) => c.unpaidSince && c.unpaidSince >= corte);
+        // «Desde antes de <mes>» lee la ventana
+        // contraria: lo nacido antes de ese mes
+        // (cacería 3V; servir el «desde» por el
+        // «antes» era la clase).
+        const esAntes = toks.slice(idxDesde + 1, idxDesde + 1 + idxMesD).some((t) => t === "antes" || t === "before");
+        const filtrados = list.filter((c) => c.unpaidSince && (esAntes ? c.unpaidSince < corte : c.unpaidSince >= corte));
         const nombreMes = es ? MESES_ES[m] : MESES_EN[m];
         if (filtrados.length === 0) {
-          return { familia: "deuda", texto: es
-            ? `Desde ${nombreMes} no te debe nadie: las deudas vivas nacieron antes de ese mes.`
-            : `No one has owed you since ${nombreMes}: the live debts started before that month.` };
+          return { familia: "deuda", texto: esAntes
+            ? (es ? `Antes de ${nombreMes} no te debe nadie: las deudas vivas nacieron en ese mes o después.` : `No one has owed you from before ${nombreMes}: the live debts started that month or later.`)
+            : (es
+              ? `Desde ${nombreMes} no te debe nadie: las deudas vivas nacieron antes de ese mes.`
+              : `No one has owed you since ${nombreMes}: the live debts started before that month.`) };
         }
         const sumaF = filtrados.reduce((t, c) => t + c.balance, 0);
         const lineasF = [...filtrados].sort((a, b) => b.balance - a.balance).map((c) => {
           const desde = c.unpaidSince ? (es ? `, desde el ${fecha(c.unpaidSince, lang)}` : `, since ${fecha(c.unpaidSince, lang)}`) : "";
           return `${nombreCorto(c)}: ${usd(c.balance)}${desde}`;
         });
-        return { familia: "deuda", texto: (es
-          ? `Desde ${nombreMes} te deben ${usd(sumaF)} entre ${filtrados.length} ${filtrados.length === 1 ? "cliente" : "clientes"}: `
-          : `Since ${nombreMes} you are owed ${usd(sumaF)} across ${filtrados.length} ${filtrados.length === 1 ? "client" : "clients"}: `) + lineasF.join("; ") + "." };
+        return { familia: "deuda", texto: (esAntes
+          ? (es
+            ? `De antes de ${nombreMes} te deben ${usd(sumaF)} entre ${filtrados.length} ${filtrados.length === 1 ? "cliente" : "clientes"}: `
+            : `From before ${nombreMes} you are owed ${usd(sumaF)} across ${filtrados.length} ${filtrados.length === 1 ? "client" : "clients"}: `)
+          : (es
+            ? `Desde ${nombreMes} te deben ${usd(sumaF)} entre ${filtrados.length} ${filtrados.length === 1 ? "cliente" : "clientes"}: `
+            : `Since ${nombreMes} you are owed ${usd(sumaF)} across ${filtrados.length} ${filtrados.length === 1 ? "client" : "clients"}: `)) + lineasF.join("; ") + "." };
       }
     }
   }
@@ -9299,7 +9331,16 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     }
     return false;
   };
+  // El nacimiento de ayer no es la deuda de otra
+  // fecha: «¿quién me debe de ayer?» pregunta quién
+  // empezó a deber ayer, y su fecha sí está en el
+  // libro (cacería 3V). La cerca guarda su lectura
+  // solo sin esa forma: con el «de» de origen y sin
+  // el pasado «debía».
+  const idxAyerF = toks.indexOf("ayer") >= 0 ? toks.indexOf("ayer") : toks.indexOf("yesterday");
+  const nacimientoAyer = idxAyerF > 0 && (toks[idxAyerF - 1] === "de" || toks[idxAyerF - 1] === "from") && !toks.includes("debia") && !toks.includes("debian") && !toks.includes("owed");
   const deudaPasada =
+    !nacimientoAyer &&
     (toks.includes("ayer") || toks.includes("anteayer") || toks.includes("yesterday") ||
       marcaPasada(["semana", "pasada"]) || marcaPasada(["mes", "pasado"]) || marcaPasada(["ano", "pasado"]) ||
       marcaPasada(["last", "week"]) || marcaPasada(["last", "month"]) || marcaPasada(["last", "year"])) &&
