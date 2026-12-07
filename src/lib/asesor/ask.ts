@@ -3444,7 +3444,7 @@ function respAgenda(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
   if ((tiene("llamarme") || tiene("llamar") || frase("call me") || tiene("avisame") || frase("remind me") || frase("let me know")) &&
       !tiene("quien") && !tiene("who") && !tiene("que") && !tiene("what")) return null;
   const prox = L.clientes
-    .filter((c) => c.isActive && !c.blacklisted && c.kind === "regular" && c.nextCutDate)
+    .filter((c) => c.isActive && !c.blacklisted && c.nextCutDate)
     .map((c) => ({ c, fecha: c.nextCutDate! }))
     .sort((x, y) => x.fecha.localeCompare(y.fecha));
   const isoMas = (dias: number) => {
