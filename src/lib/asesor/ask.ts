@@ -4918,6 +4918,36 @@ function respTemporada(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
 
 function respExtras(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
   const es = lang === "es";
+  // Un mes nombrado que no es el en curso no es de
+  // esta familia: sus lecturas son del mes en
+  // curso, y servirlas bajo el nombre de otro mes
+  // contesta otra pregunta (cacería 3AM: la lista
+  // de diciembre salió bajo la pregunta de
+  // noviembre). El mes nombrado tiene su
+  // maquinaria, que lista, cuenta y suma por mes:
+  // se le delega la pregunta entera.
+  if (mesNombrado(L, toks) === "otro") {
+    const deMes = respTiempoRelativo(L, lang, toks);
+    if (deMes) return deMes;
+    // Las formas sin verbo de cuenta («¿los extras
+    // de noviembre son cuáles?») no pasan las
+    // puertas de aquella función; su lectura sale
+    // de los hechos de ese mes, en sus tres caras.
+    const mesO = mesRelativo(L, lang, toks);
+    if (mesO) {
+      const delMesO = L.hechos.filter((h) => h.clase === "extra" && h.fecha.slice(0, 7) === mesO.ym);
+      const sumaO = delMesO.reduce((t, h) => t + h.monto, 0);
+      if (toks.includes("suman") || toks.includes("suma") || toks.includes("total") || hasPhrase(toks, "add up")) {
+        return { familia: "extras", texto: es
+          ? `En ${mesO.nombre} los extras suman ${usd(sumaO)}: hiciste ${delMesO.length}.`
+          : `In ${mesO.nombre} the extras add up to ${usd(sumaO)}: you did ${delMesO.length}.` };
+      }
+      const listaO = delMesO.map((h) => `${h.nombre} (${usd(h.monto)}, ${es ? "el" : "on"} ${fecha(h.fecha, lang)})`).join("; ");
+      return { familia: "extras", texto: delMesO.length
+        ? (es ? `En ${mesO.nombre} hiciste ${delMesO.length} extras por ${usd(sumaO)}: ${listaO}.` : `In ${mesO.nombre} you did ${delMesO.length} extras for ${usd(sumaO)}: ${listaO}.`)
+        : (es ? `En ${mesO.nombre} no hiciste ningún extra.` : `In ${mesO.nombre} you did no extras.`) };
+    }
+  }
   // Los pedidos sin nombre («¿quién pidió un extra?»,
   // «¿alguien me pidió un extra?») los responde la familia con
   // su cero asentado, que ya los nombra («nadie pidió uno»,
