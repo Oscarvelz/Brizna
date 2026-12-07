@@ -152,6 +152,17 @@ function horaDe(L: Lectura, c: ClientRow): number | null {
   return r2(c.pricePerCut / (p.minutos / 60));
 }
 
+// Todos los medidos del libro, de cualquier clase:
+// el censo del tiempo medido y su suma cuentan el
+// libro entero; la hora, por su doctrina, sigue
+// con los fijos (cacería 3AV).
+function medidosTodos(L: Lectura): { c: ClientRow; minutos: number }[] {
+  return activos(L)
+    .map((c) => ({ c, minutos: porCliente(L, c.id)?.minutos ?? 0 }))
+    .filter((x) => x.minutos > 0)
+    .sort((a, b) => a.minutos - b.minutos);
+}
+
 function medidosHora(L: Lectura): { c: ClientRow; hora: number }[] {
   return activos(L)
     .filter((c) => c.kind === "regular")
@@ -1640,17 +1651,35 @@ function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
         : "The hour is computed from the cut's price and the measured minutes of finished visits: the median minutes per visit is taken and the price is divided by it. Only a client with 3 or more measured visits counts. The tip is not part of the hour: it is noted apart.",
     };
   }
-  // Preguntado CUÁNTOS tienen tiempo medido, el conteo manda:
-  // el número va primero y la respuesta no carga el umbral
-  // (L12 prohíbe el «3» en esta respuesta).
-  if ((toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) &&
-      (hasPhrase(toks, "tiempo medido") || hasPhrase(toks, "measured time") || toks.includes("medido") || toks.includes("measured"))) {
-    const nombres = medidos.map((x) => nombreCorto(x.c)).join(" y ");
+  // La suma del tiempo medido (cacería 3AV): los
+  // minutos de todos los medidos del libro, con
+  // su cuenta; la lista por cliente no la suma.
+  if ((toks.includes("medido") || toks.includes("medidos") || toks.includes("measured")) &&
+      (toks.includes("suma") || toks.includes("suman") || toks.includes("total") || ((toks.includes("cuanto") || toks.includes("cuanta")) && toks.includes("tiempo")) || hasPhrase(toks, "how much"))) {
+    const todosM = medidosTodos(L);
+    const sumaM = todosM.reduce((s, x) => s + x.minutos, 0);
     return {
       familia: "hora",
       texto: es
-        ? `Tienen tiempo medido ${medidos.length} ${medidos.length === 1 ? "cliente" : "clientes"}: ${nombres}.`
-        : `${medidos.length} ${medidos.length === 1 ? "client has" : "clients have"} measured time: ${nombres}.`,
+        ? `El tiempo medido suma ${sumaM} minutos entre ${todosM.length} ${todosM.length === 1 ? "cliente" : "clientes"}.`
+        : `Measured time adds up to ${sumaM} minutes across ${todosM.length} ${todosM.length === 1 ? "client" : "clients"}.`,
+    };
+  }
+  // Preguntado CUÁNTOS tienen tiempo medido, el conteo manda:
+  // el número va primero y la respuesta no carga el umbral
+  // (L12 prohíbe el «3» en esta respuesta). El conteo es del
+  // libro entero: el medido de una vez también cuenta, con
+  // su nombre (cacería 3AV: servir 4 sin nombrar al quinto
+  // era el corte silencioso).
+  if ((toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) &&
+      (hasPhrase(toks, "tiempo medido") || hasPhrase(toks, "measured time") || toks.includes("medido") || toks.includes("medidos") || toks.includes("medi") || toks.includes("measured"))) {
+    const todosC = medidosTodos(L);
+    const nombres = todosC.map((x) => nombreCorto(x.c)).join(" y ");
+    return {
+      familia: "hora",
+      texto: es
+        ? `Tienen tiempo medido ${todosC.length} ${todosC.length === 1 ? "cliente" : "clientes"}: ${nombres}.`
+        : `${todosC.length} ${todosC.length === 1 ? "client has" : "clients have"} measured time: ${nombres}.`,
     };
   }
   // Preguntado a quién NO se le puede decir la hora, se nombran
@@ -1716,7 +1745,8 @@ function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   // El superlativo de minutos nombra a UNO, como el de la hora: el
   // que más tarda, o el que menos. La lista entera es para cuando se
   // preguntan los minutos en general.
-  const supMas = hasPhrase(toks, "tarda mas") || hasPhrase(toks, "mas tiempo") || hasPhrase(toks, "takes the longest") || hasPhrase(toks, "longest per visit");
+  const supMas = hasPhrase(toks, "tarda mas") || hasPhrase(toks, "mas tiempo") || hasPhrase(toks, "takes the longest") || hasPhrase(toks, "longest per visit") ||
+    hasPhrase(toks, "mas lento") || hasPhrase(toks, "mas lenta") || hasPhrase(toks, "mas minutos") || hasPhrase(toks, "most minutes") || toks.includes("slowest");
   const supMenos = hasPhrase(toks, "tarda menos") || hasPhrase(toks, "menos tiempo") || hasPhrase(toks, "least time") || hasPhrase(toks, "takes the least");
   if (supMas || supMenos) {
     const porMin = medidos
@@ -7419,6 +7449,31 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         : `The book holds ${duenosP.length} clients named ${pilaBonita}: ${nombres}. Here is each one: `) + partesR.join(" ") };
     }
   }
+  // El valor promedio de un trabajo (cacería
+  // 3AV): el hecho anotado entre sus trabajos,
+  // con su base dicha; no es el promedio de
+  // precios ni el de pagos. Va antes que los
+  // grupos, porque su «promedio» caía en el de
+  // precios.
+  if (!nombrado && (toks.includes("promedio") || toks.includes("average")) &&
+      (toks.includes("trabajo") || toks.includes("trabajos") || toks.includes("job") || toks.includes("jobs")) &&
+      !toks.includes("precio") && !toks.includes("precios") && !toks.includes("price") && !toks.includes("pago") && !toks.includes("pagos") && !toks.includes("paid")) {
+    const hs = L.hechos;
+    const promT = hs.length ? hs.reduce((s, h) => s + h.monto, 0) / hs.length : 0;
+    return { familia: "hecho", texto: hs.length
+      ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
+      : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
+  }
+  // El más lento por su nombre (cacería 3AV): su
+  // palabra no abre la puerta de la hora; su
+  // despacho va a la hora.
+  if (!nombrado && (toks.includes("lento") || toks.includes("lenta") || toks.includes("slowest"))) return respHora(L, lang, toks);
+  // El conteo de medidos con el verbo en primera
+  // persona (cacería 3AV): «¿a cuántos les medí
+  // el tiempo?» tampoco abre la puerta; su
+  // despacho va a la hora.
+  if (!nombrado && (toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) &&
+      (toks.includes("medi") || toks.includes("medido") || toks.includes("medidos") || toks.includes("measured"))) return respHora(L, lang, toks);
   // Los grupos por ritmo y por banda, y el conteo sin
   // próximo corte (cacería 2, clase 10).
   if (!nombrado) {
