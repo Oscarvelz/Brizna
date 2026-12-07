@@ -825,7 +825,11 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     // libro, no por la propina suelta del mes; el
     // brazo de la mayor de abajo guarda su forma
     // propia («la propina más grande»).
-    if ((toks.includes("quien") || toks.includes("who")) && (toks.includes("deja") || toks.includes("dejan") || toks.includes("generoso") || toks.includes("generosa") || toks.includes("generous") || toks.includes("leave") || toks.includes("leaves"))) {
+    const pideSecuenciaP = toks.includes("segundo") || toks.includes("segunda") || toks.includes("tercero") || toks.includes("tercera") || toks.includes("second") || toks.includes("third") ||
+      toks.includes("ranking") || (hasPhrase(toks, "en orden") || hasPhrase(toks, "in order")) ||
+      toks.includes("sigue") || toks.includes("siguen") || toks.includes("despues") || toks.includes("after") || toks.includes("next") ||
+      ((toks.includes("tres") || toks.includes("three")) && (toks.includes("deja") || toks.includes("dejan") || toks.includes("leave") || toks.includes("leaves") || toks.includes("tips") || toks.includes("tip")));
+    if (((toks.includes("quien") || toks.includes("who")) && (toks.includes("deja") || toks.includes("dejan") || toks.includes("generoso") || toks.includes("generosa") || toks.includes("generous") || toks.includes("leave") || toks.includes("leaves"))) || pideSecuenciaP) {
       const porClienteP = new Map<string, { total: number; veces: number }>();
       for (const p of L.pagos) {
         if (!((p.clase === "paid" || p.clase === "prepaid") && p.propina > 0)) continue;
@@ -837,6 +841,33 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       if (rankingP.length > 0) {
         const [nomTop, top] = rankingP[0];
         const resto = rankingP.slice(1, 3).map(([n, e]) => `${n}: ${usd(e.total)}`).join("; ");
+        // El séquito (cacería 3Z): el segundo puesto y el
+        // que sigue a un nombre se leen del mismo ranking;
+        // sin puesto pedido, la cabeza manda como antes.
+        if (pideSecuenciaP) {
+          const nombradoP = clienteNombrado(L, toks);
+          const idxN = nombradoP ? rankingP.findIndex(([n]) => n === nombradoP.name) : -1;
+          if (idxN >= 0 && (toks.includes("despues") || toks.includes("after") || toks.includes("sigue") || toks.includes("next"))) {
+            const sig = rankingP[idxN + 1];
+            if (!sig) return { familia: "cobrado", texto: es
+              ? `Después de ${rankingP[idxN][0]} no sigue nadie en propinas: es el último del ranking del año.`
+              : `No one follows ${rankingP[idxN][0]} in tips: they are last in the year's ranking.` };
+            const luego = rankingP.slice(idxN + 2, idxN + 3).map(([n, e]) => `${n}: ${usd(e.total)}`).join("; ");
+            return { familia: "cobrado", texto: es
+              ? `Después de ${rankingP[idxN][0]} sigue ${sig[0]}: ${usd(sig[1].total)} de propina en el año.${luego ? ` Luego ${luego}.` : ""}`
+              : `After ${rankingP[idxN][0]} comes ${sig[0]}: ${usd(sig[1].total)} in tips over the year.${luego ? ` Then ${luego}.` : ""}` };
+          }
+          if (toks.includes("segundo") || toks.includes("segunda") || toks.includes("second")) {
+            const seg = rankingP[1];
+            if (seg) return { familia: "cobrado", texto: es
+              ? `El segundo en propinas es ${seg[0]}: ${usd(seg[1].total)} en el año, detrás de ${nomTop}: ${usd(top.total)}.`
+              : `Second in tips is ${seg[0]}: ${usd(seg[1].total)} over the year, behind ${nomTop}: ${usd(top.total)}.` };
+          }
+          const listaP = rankingP.slice(0, 3).map(([n, e]) => `${n}: ${usd(e.total)}`).join("; ");
+          return { familia: "cobrado", texto: es
+            ? `El ranking de propinas del año va así: ${listaP}.`
+            : `The year's tip ranking goes like this: ${listaP}.` };
+        }
         return { familia: "cobrado", texto: es
           ? `Quien más propina deja en el año es ${nomTop}: ${usd(top.total)} en ${top.veces} ${top.veces === 1 ? "pago" : "pagos"} con propina.${resto ? ` Le siguen ${resto}.` : ""}`
           : `The one who tips the most over the year is ${nomTop}: ${usd(top.total)} across ${top.veces} ${top.veces === 1 ? "payment" : "payments"} with a tip.${resto ? ` Next come ${resto}.` : ""}` };
@@ -6696,6 +6727,16 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       (toks.includes("toma") || toks.includes("takes") || toks.includes("tardo")) &&
       (toks.includes("corte") || toks.includes("cut")) && !nombrado) {
     return respHora(L, lang, toks);
+  }
+  // El séquito del ranking de propinas (cacería 3Z):
+  // «¿quién sigue en propinas después de X?» caía en el
+  // brazo de sigue de la ficha del cliente nombrado;
+  // con la palabra de la propina presente, la forma es
+  // del cobrado y su ranking la compone.
+  if ((toks.includes("propina") || toks.includes("propinas") || toks.includes("tip") || toks.includes("tips")) &&
+      (toks.includes("sigue") || toks.includes("siguen") || toks.includes("despues") || toks.includes("after") || toks.includes("next") ||
+       toks.includes("segundo") || toks.includes("segunda") || toks.includes("second") || toks.includes("ranking"))) {
+    return respCobrado(L, lang, toks);
   }
   // La frontera del nombre completo manda antes que el
   // despacho (cacería 2, clase 7): un nombre completo que
