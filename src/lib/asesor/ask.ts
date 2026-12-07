@@ -4647,10 +4647,38 @@ function respClienteCrudo(L: Lectura, lang: Lang, toks: string[], c: ClientRow):
   if (toks.includes("efectivo") || toks.includes("cash") || toks.includes("zelle") || toks.includes("venmo") || (toks.includes("tarjeta") && (toks.includes("paga") || toks.includes("pay") || toks.includes("pays")))) {
     return { familia: "desconocido", texto: es ? `El libro no anota cómo paga ${n}: llevo cuánto pagó y cuándo, no si fue efectivo o tarjeta.` : `The book does not note how ${n} pays: I keep how much they paid and when, not whether it was cash or card.`, ejemplos: EJEMPLOS.slice(0, 4) };
   }
-  // El precio de antes no se guarda: la ficha trae el precio de
-  // hoy; su historial de precios no es una cuenta del libro.
-  if (toks.includes("cobraba") || toks.includes("charged") || ((hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year")) && (toks.includes("cobra") || toks.includes("cobro") || toks.includes("charge") || toks.includes("precio") || toks.includes("price")))) {
-    return { familia: "desconocido", texto: es ? `El libro trae el precio de hoy de ${n} (${usd(c.pricePerCut)} por corte), no el del año pasado: no guardo el historial de sus precios.` : `The book carries ${n}'s price today (${usd(c.pricePerCut)} per cut), not last year's: I do not keep the history of their prices.`, ejemplos: EJEMPLOS.slice(0, 4) };
+  // El precio de antes se lee de los hechos: cada corte
+  // anotado trae lo que costó, así que un cambio de
+  // precio dentro de ese alcance sí se puede leer, y
+  // su ausencia también se declara (cacería 3, clase
+  // 16, adjudicada por el canon: en el libro asentado
+  // de la cadena ningún precio cambió dentro de los
+  // hechos, y la historia se sirve donde el libro la
+  // trae). Sin cortes anotados, la declaración asentada.
+  if (toks.includes("cobraba") || toks.includes("charged") || toks.includes("subio") || toks.includes("subida") || toks.includes("subidas") || ((toks.includes("bajo") || toks.includes("bajada") || toks.includes("bajadas")) && (toks.includes("precio") || toks.includes("price") || toks.includes("corte") || toks.includes("cut"))) || hasPhrase(toks, "go up") || hasPhrase(toks, "went up") || hasPhrase(toks, "go down") || hasPhrase(toks, "went down") || ((toks.includes("cambio") || toks.includes("changed")) && (toks.includes("precio") || toks.includes("price"))) || ((hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year") || hasPhrase(toks, "mes pasado") || hasPhrase(toks, "last month")) && (toks.includes("cobra") || toks.includes("cobro") || toks.includes("charge") || toks.includes("precio") || toks.includes("price") || toks.includes("tenia")))) {
+    // La forma anclada en el año pasado queda en su
+    // frontera asentada (banco sellado L02-15): ese año
+    // cae fuera del alcance de los hechos en todo
+    // libro, y su declaración es la de siempre.
+    if (hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year")) {
+      return { familia: "desconocido", texto: es ? `El libro trae el precio de hoy de ${n} (${usd(c.pricePerCut)} por corte), no el del año pasado: no guardo el historial de sus precios.` : `The book carries ${n}'s price today (${usd(c.pricePerCut)} per cut), not last year's: I do not keep the history of their prices.`, ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+    const cortesH = L.hechos.filter((h) => h.nombre === c.name && h.clase === "cut").sort((a, b) => (a.fecha < b.fecha ? -1 : 1));
+    if (!cortesH.length) {
+      return { familia: "desconocido", texto: es ? `El libro trae el precio de hoy de ${n} (${usd(c.pricePerCut)} por corte), no el del año pasado: no guardo el historial de sus precios.` : `The book carries ${n}'s price today (${usd(c.pricePerCut)} per cut), not last year's: I do not keep the history of their prices.`, ejemplos: EJEMPLOS.slice(0, 4) };
+    }
+    const primeroH = cortesH[0];
+    const ultimoH = cortesH[cortesH.length - 1];
+    const cambioH = cortesH.find((h) => h.monto !== primeroH.monto);
+    if (!cambioH) {
+      return { familia: "precios", texto: es
+        ? `En los trabajos anotados, que se remontan al ${fecha(L.hechosDesde, lang)}, cada corte de ${n} costó ${usd(primeroH.monto)}: no hay un cambio de precio anotado en ese alcance. Su precio de hoy es ${usd(c.pricePerCut)} por corte.`
+        : `In the noted jobs, which reach back to ${fecha(L.hechosDesde, lang)}, every cut for ${n} cost ${usd(primeroH.monto)}: there is no noted price change in that reach. Their price today is ${usd(c.pricePerCut)} per cut.` };
+    }
+    const subeH = cambioH.monto > primeroH.monto;
+    return { familia: "precios", texto: es
+      ? `El corte de ${n} costaba ${usd(primeroH.monto)} (así está anotado el ${fecha(primeroH.fecha, lang)}) y el ${fecha(cambioH.fecha, lang)} ya costó ${usd(cambioH.monto)}: ${subeH ? "subió" : "bajó"} ${usd(Math.abs(cambioH.monto - primeroH.monto))}. Su precio de hoy es ${usd(c.pricePerCut)} por corte.`
+      : `${n}'s cut cost ${usd(primeroH.monto)} (so it is noted on ${fecha(primeroH.fecha, lang)}) and on ${fecha(cambioH.fecha, lang)} it already cost ${usd(cambioH.monto)}: it ${subeH ? "went up" : "went down"} ${usd(Math.abs(cambioH.monto - primeroH.monto))}. Their price today is ${usd(c.pricePerCut)} per cut.` };
   }
   // El tiempo transcurrido de un hecho de la ficha («¿cuánto
   // lleva sin pagar?», «¿hace cuánto fue su último corte?»): la
@@ -7488,6 +7516,13 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         : `Between ${nombreCorto(a)} and ${nombreCorto(b)} you have collected ${usd(r2(va + vb))} in noted payments: ${parteC(a, va)}; ${parteC(b, vb)}.` };
     }
   }
+  // La historia de precio de UN cliente nombrado por su
+  // nombre completo es de su ficha, no una comparación
+  // entre los dos dueños de su nombre de pila
+  // (cacería 3, clase 16).
+  if (nombrado && (toks.includes("cobraba") || toks.includes("charged") || toks.includes("subio") || toks.includes("subida") ||
+      ((hasPhrase(toks, "mes pasado") || hasPhrase(toks, "last month") || hasPhrase(toks, "ano pasado") || hasPhrase(toks, "last year")) &&
+       (toks.includes("precio") || toks.includes("price") || toks.includes("tenia") || toks.includes("cobra") || toks.includes("cobro"))))) return respCliente(L, lang, toks, nombrado);
   // Dos nombres con marca de comparación: cada dimensión se
   // compara en su familia dueña, con los dos valores nombrados y
   // la diferencia cuando la pregunta la pide. Lo que el libro no
