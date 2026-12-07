@@ -4135,6 +4135,13 @@ function respAgenda(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
   if (tiene("manana") || tiene("tomorrow")) {
     if (tiene("hora") || tiene("time")) return null;
     const deManana = prox.filter((x) => x.fecha === isoMas(1));
+    // El conteo puesto de mañana (cacería 3AU):
+    // contaba los cortes del mes.
+    if ((tiene("cuantos") || tiene("cuantas") || tiene("conteo") || tiene("cuenta") || frase("how many")) && (tiene("cortes") || tiene("corte") || tiene("cuts") || tiene("cut")) && !tiene("hice") && !tiene("hiciste")) {
+      return { familia: "hoy", texto: deManana.length
+        ? (es ? `Mañana tienes ${deManana.length} ${deManana.length === 1 ? "corte agendado" : "cortes agendados"}: ${deManana.map((x) => nombreCorto(x.c)).join(", ")}.` : `Tomorrow you have ${deManana.length} booked ${deManana.length === 1 ? "cut" : "cuts"}: ${deManana.map((x) => nombreCorto(x.c)).join(", ")}.`)
+        : (es ? "Mañana no tienes ningún corte agendado." : "Tomorrow you have no cut booked.") };
+    }
     if (tiene("cuanto") || frase("how much")) {
       const suma = deManana.reduce((s, x) => s + x.c.pricePerCut, 0);
       return { familia: "hoy", texto: deManana.length
@@ -4157,12 +4164,32 @@ function respAgenda(L: Lectura, lang: Lang, toks: string[]): Respuesta | null {
   // miércoles?») es esta misma agenda del día que
   // viene, no el patrón (cacería 3AK).
   const quienDia = (tiene("quien") || tiene("quienes") || tiene("who")) && (tiene("viene") || tiene("vienen") || tiene("come") || tiene("comes") || tiene("booked"));
-  if (diaQ !== undefined && (tiene("tengo") || tiene("toca") || tiene("algo") || tiene("hay") || tiene("have") || tiene("anything") || tiene("turn") || cuartoDia || quienDia) &&
-      !((tiene("tengo") || tiene("have")) && (tiene("algo") || tiene("anything") || tiene("espacio") || tiene("room") || tiene("cortes") || tiene("cuts") || tiene("hueco") || tiene("opening")))) {
+  // Lo puesto de un día nombrado por su suma y por
+  // su conteo (cacería 3AU): el día contestaba con
+  // sus cortes y sus precios, sin la suma, y su
+  // conteo caía en el mes.
+  const pideSumaDia = (tiene("cuanto") || tiene("total") || tiene("suma") || tiene("suman") || tiene("puesto") || tiene("puestos") || tiene("booked") || frase("how much")) &&
+    !tiene("hice") && !tiene("hiciste") && !tiene("cobre") && !tiene("cobrado");
+  const pideConteoDia = (tiene("cuantos") || tiene("cuantas") || tiene("conteo") || tiene("cuenta") || frase("how many")) &&
+    (tiene("cortes") || tiene("corte") || tiene("cuts") || tiene("cut")) &&
+    !tiene("hice") && !tiene("hiciste") && !tiene("did");
+  if (diaQ !== undefined && (tiene("tengo") || tiene("toca") || tiene("algo") || tiene("hay") || tiene("have") || tiene("anything") || tiene("turn") || cuartoDia || quienDia || pideSumaDia || pideConteoDia) &&
+      !((tiene("tengo") || tiene("have")) && (tiene("algo") || tiene("anything") || tiene("espacio") || tiene("room") || tiene("cortes") || tiene("cuts") || tiene("hueco") || tiene("opening")) && !pideConteoDia && !pideSumaDia)) {
     const target = isoMas((DIA_TOK[diaQ] - dow + 7) % 7);
     const deEse = prox.filter((x) => x.fecha === target);
     const nombreDia = es ? DIAS_ES[DIA_TOK[diaQ]] : DIAS_EN[DIA_TOK[diaQ]];
     const famDia: Familia = (frase("que viene") || tiene("next")) ? "cliente" : "hoy";
+    if (pideConteoDia && !pideSumaDia) {
+      return { familia: famDia, texto: deEse.length
+        ? (es ? `El ${nombreDia} ${fecha(target, lang)} tienes ${deEse.length} ${deEse.length === 1 ? "corte agendado" : "cortes agendados"}: ${deEse.map((x) => nombreCorto(x.c)).join(", ")}.` : `On ${nombreDia}, ${fecha(target, lang)}, you have ${deEse.length} booked ${deEse.length === 1 ? "cut" : "cuts"}: ${deEse.map((x) => nombreCorto(x.c)).join(", ")}.`)
+        : (es ? `El ${nombreDia} ${fecha(target, lang)} no tienes ningún corte agendado.` : `On ${nombreDia}, ${fecha(target, lang)}, you have no cut booked.`) };
+    }
+    if (pideSumaDia) {
+      const sumaDia = deEse.reduce((s, x) => s + x.c.pricePerCut, 0);
+      return { familia: famDia, texto: deEse.length
+        ? (es ? `El ${nombreDia} ${fecha(target, lang)} tienes ${usd(sumaDia)} puestos en ${deEse.length} ${deEse.length === 1 ? "corte" : "cortes"}: ${listaDe(deEse)}.` : `On ${nombreDia}, ${fecha(target, lang)}, you have ${usd(sumaDia)} booked in ${deEse.length} ${deEse.length === 1 ? "cut" : "cuts"}: ${listaDe(deEse)}.`)
+        : (es ? `El ${nombreDia} ${fecha(target, lang)} no tienes ningún corte agendado: $0.` : `On ${nombreDia}, ${fecha(target, lang)}, you have no cut booked: $0.`) };
+    }
     return { familia: famDia, texto: deEse.length
       ? (es ? `El ${nombreDia} ${fecha(target, lang)} tienes ${deEse.length} ${deEse.length === 1 ? "corte" : "cortes"}: ${listaDe(deEse)}.` : `On ${nombreDia}, ${fecha(target, lang)}, you have ${deEse.length} ${deEse.length === 1 ? "cut" : "cuts"}: ${listaDe(deEse)}.`)
       : (es ? `El ${nombreDia} ${fecha(target, lang)} no tienes ningún corte anotado.` : `On ${nombreDia}, ${fecha(target, lang)}, you have no cut noted.`) };
@@ -9492,9 +9519,9 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // respuesta a cuántos vienen).
   if ((toks.includes("agendados") || toks.includes("agendado") || toks.includes("agendadas") || toks.includes("booked") || toks.includes("scheduled")) &&
       (toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) &&
-      // Con «hoy», el conteo es el del día, no el de
-      // los 14 días (cacería 3AT).
-      !toks.includes("hoy") && !toks.includes("today")) return respAgendados(L, lang);
+      // Con un día nombrado, el conteo es el de ese
+      // día, no el de los 14 días (cacerías 3AT/3AU).
+      !toks.includes("hoy") && !toks.includes("today") && !toks.includes("manana") && !toks.includes("tomorrow") && !toks.some((t) => DIA_TOK[t] !== undefined)) return respAgendados(L, lang);
   // L11 · clases: el hecho partido por clase (cortes, único)
   // en su ventana sale de la lista de hechos.
   {
@@ -9510,7 +9537,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     // es esta puerta: «¿cuántos cortes tengo hoy?»
     // cuenta lo agendado del día, no lo hecho del
     // mes; su lectura vive en la agenda de hoy.
-    const conteoPuestoHoy = (toks.includes("hoy") || toks.includes("today")) &&
+    const conteoPuestoHoy = (toks.includes("hoy") || toks.includes("today") || toks.includes("manana") || toks.includes("tomorrow") || toks.some((t) => DIA_TOK[t] !== undefined)) &&
       (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
       (toks.includes("tengo") || toks.includes("hay") || toks.includes("have") || ((toks.includes("conteo") || toks.includes("cuenta")) && toks.includes("cortes"))) &&
       !toks.includes("hice") && !toks.includes("hiciste") && !toks.includes("hizo") && !toks.includes("done") && !toks.includes("made");
