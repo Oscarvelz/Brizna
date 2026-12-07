@@ -579,6 +579,12 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     if (hasPhrase(toks, "de una vez") || hasPhrase(toks, "one time")) {
       aplicar((c) => c.kind === "one_time", es ? "de una vez" : "one-time clients");
     }
+    // La palabra suelta «únicos» nombra la misma clase
+    // (cacería 3AP): sin este filtro, seis de ocho
+    // formas servían la lista entera de deudores.
+    else if (toks.includes("unico") || toks.includes("unicos")) {
+      aplicar((c) => c.kind === "one_time", es ? "únicos" : "one-time clients");
+    }
     if (hasPhrase(toks, "mas de un mes") || hasPhrase(toks, "more than a month") || hasPhrase(toks, "over a month")) {
       aplicar((c) => { const d = diasDe(c); return d !== null && d >= 31; }, es ? "con más de un mes debiendo" : "clients owing for more than a month");
     }
@@ -7648,16 +7654,31 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
         : (es ? `Nadie viene ${cuandoTxt}.` : `No one comes ${cuandoTxt}.`) };
     }
   }
-  if (!nombrado && (toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
-      (toks.includes("paga") || toks.includes("pagan") || toks.includes("pays") || toks.includes("pay")) &&
+  if (!nombrado && (toks.includes("quien") || toks.includes("quienes") || toks.includes("who") || toks.includes("clientes") || toks.includes("clients")) &&
       // Con palabra de deuda, el grupo por su precio es
       // una lectura de la deuda, no el censo de precios
       // (cacería 3AC/3AG: «¿quiénes de los que pagan
       // $100 me deben?» servía el censo entero).
       !toks.includes("debe") && !toks.includes("deben") && !toks.includes("deuda") && !toks.includes("deudas") && !toks.includes("owe") && !toks.includes("owes")) {
-    const cifraP = toks.find((t) => /^\d+$/.test(t) && Number(t) >= 10);
-    if (cifraP !== undefined) {
-      const n = Number(cifraP);
+    // El censo por precio exacto (cacería 3AP): el
+    // verbo puede ser cobrar, la cifra puede venir en
+    // palabras, y la forma de la lista no trae verbo.
+    const NUMPALP: Record<string, number> = {
+      diez: 10, veinte: 20, treinta: 30, cuarenta: 40, cincuenta: 50, sesenta: 60, setenta: 70, ochenta: 80, noventa: 90, cien: 100, ciento: 100,
+      doscientos: 200, trescientos: 300, cuatrocientos: 400, quinientos: 500,
+      ten: 10, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100,
+    };
+    const cifraTokP = toks.find((t) => /^\d+$/.test(t) && Number(t) >= 10) ?? toks.find((t) => NUMPALP[t] !== undefined);
+    const conVerboP = toks.includes("paga") || toks.includes("pagan") || toks.includes("pays") || toks.includes("pay") ||
+      toks.includes("cobra") || toks.includes("cobran") || toks.includes("charges") || toks.includes("charge");
+    const conListaP = toks.includes("lista") || toks.includes("list");
+    // El censo es por el precio EXACTO: con comparación
+    // o con ritmo manda la lectura de conjuntos, que
+    // ya vive asentada (regresión de la ola C3-41).
+    const sinCompararP = !toks.includes("mas") && !toks.includes("more") && !toks.includes("menos") && !toks.includes("less") &&
+      !toks.includes("entre") && !toks.includes("between") && !toks.includes("cada") && !toks.includes("every");
+    if (cifraTokP !== undefined && (conVerboP || conListaP) && sinCompararP) {
+      const n = /^\d+$/.test(cifraTokP) ? Number(cifraTokP) : NUMPALP[cifraTokP];
       const esos = L.clientes.filter((c) => c.isActive && c.pricePerCut === n);
       return { familia: "precios", texto: esos.length
         ? (es ? `Paga ${usd(n)} por corte: ${esos.map((c) => c.name).join(", ")}.` : `Paying ${usd(n)} per cut: ${esos.map((c) => c.name).join(", ")}.`)
