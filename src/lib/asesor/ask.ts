@@ -243,7 +243,11 @@ function respFrontera(L: Lectura, kind: FronteraKind, lang: Lang, cliente?: Clie
           : "What was deleted does not stay in the book, and I cannot show it to you. A client who is no longer active still has their archived file here; what was deleted does not.",
       };
     case "futuro": {
-      const n = L.porCliente.reduce((t, p) => t + p.agendados14, 0);
+      // El campo puede faltar en la lectura (la suma
+      // hermana de respAgendados ya lo guarda con ?? 0):
+      // sin la guarda, la frontera del futuro imprimía
+      // «NaN trabajos agendados» (cacería 3S).
+      const n = L.porCliente.reduce((t, p) => t + (p.agendados14 ?? 0), 0);
       if (cliente) {
         const ultimoF = cliente.lastCutDate ? (es ? ` Su último corte fue el ${fecha(cliente.lastCutDate, lang)}.` : ` Their last cut was on ${fecha(cliente.lastCutDate, lang)}.`) : "";
         return {
