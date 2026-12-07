@@ -1918,7 +1918,7 @@ function respSupuesto(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRo
   // D) La semana que viene según la agenda puesta: la
   // semana lunes a domingo siguiente, con su ventana
   // declarada, y los cortes de antes nombrados aparte.
-  if ((frase("semana que viene") || frase("proxima semana") || frase("next week")) && (tiene("agenda") || tiene("segun") || tiene("entra") || tiene("entran") || frase("comes in") || frase("come in") || tiene("scheduled"))) {
+  if ((frase("semana que viene") || frase("proxima semana") || frase("next week")) && (tiene("agenda") || tiene("segun") || tiene("entra") || tiene("entran") || frase("comes in") || frase("come in") || tiene("scheduled") || tiene("junto") || tiene("junta") || tiene("juntare") || tiene("gather"))) {
     const hoyD = new Date(L.hoy + "T12:00:00");
     const dow = (hoyD.getDay() + 6) % 7;
     const lunes = new Date(hoyD); lunes.setDate(hoyD.getDate() - dow + 7);
@@ -6381,6 +6381,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   const formaAgendaFutura = (hasPhrase(toks, "semana que viene") || hasPhrase(toks, "proxima semana") || hasPhrase(toks, "next week")) &&
     (toks.includes("trabajo") || toks.includes("work") || toks.includes("dias") || toks.includes("days") || toks.includes("tengo") || toks.includes("have") || toks.includes("cortes") || toks.includes("cuts")) &&
     !(toks.includes("cobrar") || toks.includes("cobre") || toks.includes("collect") || toks.includes("ganare") || toks.includes("earn") || toks.includes("pagaran"));
+
   // «¿Cuánto me queda por cobrar?» es la deuda viva, no
   // los gastos: el «me queda» de la frontera no puede
   // robar la forma que trae «cobrar» (cacería extrema,
