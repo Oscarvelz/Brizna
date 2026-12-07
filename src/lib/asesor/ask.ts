@@ -1576,7 +1576,7 @@ function respExclusionGrupo(L: Lectura, lang: Lang, toks: string[]): Respuesta |
       ? `De los pagos parciales, las propinas suman ${usd(suma)} ${ventana0 === "semana" ? "esta semana" : "este mes"}.`
       : `From the partial payments, tips add up to ${usd(suma)} ${ventana0 === "semana" ? "this week" : "this month"}.` };
   }
-  if (!tiene("sin") && !tiene("without") && !tiene("except")) return null;
+  if (!tiene("sin") && !tiene("without") && !tiene("except") && !frase("not counting") && !tiene("excluding")) return null;
   type Grupo = "pausados" | "vetados" | "temporada" | "adelantados" | "archivados";
   let grupo: Grupo | null = null;
   if (tiene("pausados") || tiene("pausadas") || tiene("paused")) grupo = "pausados";
@@ -8652,7 +8652,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // El «qué pasaría si» no está en el libro: las consecuencias de
   // lo que no ha pasado no se inventan ni se sustituyen por la
   // agenda del día (sellado de L08).
-  if (hasPhrase(toks, "que pasara si") || hasPhrase(toks, "que pasa si") || hasPhrase(toks, "que pasaria si") || hasPhrase(toks, "what will happen if") || hasPhrase(toks, "what happens if") || hasPhrase(toks, "what would happen if")) {
+  if (hasPhrase(toks, "que pasara si") || hasPhrase(toks, "que pasa si") || hasPhrase(toks, "que pasaria si") || hasPhrase(toks, "what will happen if") || hasPhrase(toks, "what happens if") || hasPhrase(toks, "what would happen if") || hasPhrase(toks, "what if")) {
     return { familia: "desconocido", texto: es
       ? "Eso no lo sé desde el libro: las consecuencias de lo que no ha pasado no están escritas. El libro trae lo anotado y lo hecho, no lo que pasaría."
       : "That one I cannot answer from the book: the consequences of what has not happened are not written. The book holds what is noted and what is done, not what would happen.", ejemplos: EJEMPLOS.slice(0, 4) };
