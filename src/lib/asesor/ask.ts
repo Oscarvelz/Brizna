@@ -6479,6 +6479,26 @@ function respSumaCompuesta(L: Lectura, lang: Lang, toks: string[]): Respuesta | 
   // José y Carmen?») también compone: el brazo asentado la
   // pide con «entre» y sin él servía una sola ficha.
   const esDeudaC = toks.includes("debe") || toks.includes("deben") || toks.includes("deuda") || toks.includes("owes") || toks.includes("owe");
+  // La fecha de una deuda por su nombre
+  // completo (cacería 3AH): preguntada por
+  // su desde cuándo, la deuda caía en la
+  // suma de la pareja de su nombre corto,
+  // sin su fecha. El nombre completo manda
+  // y contesta con su fecha por delante.
+  if ((hasPhrase(toks, "desde cuando") || hasPhrase(toks, "since when") || hasPhrase(toks, "cuando empezo") || hasPhrase(toks, "when did") || hasPhrase(toks, "when does")) && esDeudaC) {
+    const completoAH = clienteNombrado(L, toks);
+    if (completoAH && hasPhrase(toks, norm(completoAH.name))) {
+      if ((completoAH.balance ?? 0) > 0 && completoAH.unpaidSince) return { familia: "deuda", texto: es
+        ? `${completoAH.name} debe ${usd(completoAH.balance ?? 0)} desde el ${fecha(completoAH.unpaidSince, lang)} de ${completoAH.unpaidSince.slice(0, 4)}.`
+        : `${completoAH.name} owes ${usd(completoAH.balance ?? 0)} since ${fecha(completoAH.unpaidSince, lang)}, ${completoAH.unpaidSince.slice(0, 4)}.` };
+      if ((completoAH.balance ?? 0) > 0) return { familia: "deuda", texto: es
+        ? `${completoAH.name} debe ${usd(completoAH.balance ?? 0)}; su fecha no está anotada en el libro.`
+        : `${completoAH.name} owes ${usd(completoAH.balance ?? 0)}; its date is not noted in the book.` };
+      return { familia: "deuda", texto: es
+        ? `${completoAH.name} no te debe nada.`
+        : `${completoAH.name} owes you nothing.` };
+    }
+  }
   const hayComparacion = toks.includes("mas") || toks.includes("menos") || toks.includes("mayor") || toks.includes("menor") || toks.includes("more") || toks.includes("less") || toks.includes("than") || toks.includes("or");
   if (nombrados2.length === 2 && esDeudaC && !esCobrado && !esHecho && !toks.includes("quien") && !toks.includes("who") &&
       !toks.includes("versus") && !hayComparacion && !toks.includes("o")) {
@@ -7619,24 +7639,6 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     return { familia: "hecho", texto: hs.length
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
-  }
-  // La fecha de una deuda por su nombre
-  // (cacería 3AH): preguntada por su desde
-  // cuándo, la deuda de un cliente caía en
-  // la suma de su nombre corto, sin su
-  // fecha. Aquí el nombrado contesta con
-  // su fecha por delante.
-  if (nombrado && (hasPhrase(toks, "desde cuando") || hasPhrase(toks, "since when") || hasPhrase(toks, "cuando empezo") || hasPhrase(toks, "when did") || hasPhrase(toks, "when does")) &&
-      (toks.includes("debe") || toks.includes("deben") || toks.includes("deuda") || toks.includes("owe") || toks.includes("owes") || toks.includes("debt"))) {
-    if ((nombrado.balance ?? 0) > 0 && nombrado.unpaidSince) return { familia: "deuda", texto: es
-      ? `${nombrado.name} debe ${usd(nombrado.balance ?? 0)} desde el ${fecha(nombrado.unpaidSince, lang)} de ${nombrado.unpaidSince.slice(0, 4)}.`
-      : `${nombrado.name} owes ${usd(nombrado.balance ?? 0)} since ${fecha(nombrado.unpaidSince, lang)}, ${nombrado.unpaidSince.slice(0, 4)}.` };
-    if ((nombrado.balance ?? 0) > 0) return { familia: "deuda", texto: es
-      ? `${nombrado.name} debe ${usd(nombrado.balance ?? 0)}; su fecha no está anotada en el libro.`
-      : `${nombrado.name} owes ${usd(nombrado.balance ?? 0)}; its date is not noted in the book.` };
-    return { familia: "deuda", texto: es
-      ? `${nombrado.name} no te debe nada.`
-      : `${nombrado.name} owes you nothing.` };
   }
   // La deuda con filtro de monto trae su
   // total (cacería 3BK): preguntada por su
