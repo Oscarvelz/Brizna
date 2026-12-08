@@ -7594,6 +7594,57 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
   }
+  // Las cabezas del año y del mes pasado, y
+  // el conteo de trabajos de hoy (cacería
+  // 3BE): el que más pagó en un mes pasado
+  // caía en la cabeza del año, el cliente con
+  // más trabajo del año no se nombraba y el
+  // conteo pelado de trabajos de hoy caía en
+  // lo pendiente. La cabeza del año sale del
+  // valor de 12 meses de cada cliente; la del
+  // mes, de los pagos de ese mes.
+  if (!nombrado && (hasPhrase(toks, "mas trabajo") || hasPhrase(toks, "most work") || hasPhrase(toks, "more work")) &&
+      (toks.includes("ano") || toks.includes("year")) &&
+      !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("pago") && !toks.includes("pagos") && !toks.includes("paid")) {
+    const conValor = L.porCliente.filter((p) => (p.valor12 ?? 0) > 0);
+    if (conValor.length) {
+      const maxV = Math.max(...conValor.map((p) => p.valor12 ?? 0));
+      const cabezas = conValor.filter((p) => (p.valor12 ?? 0) === maxV)
+        .map((p) => L.clientes.find((c) => c.id === p.id)?.name).filter((n): n is string => !!n);
+      if (cabezas.length) return { familia: "hecho", texto: es
+        ? `Quien más trabajo hizo este año fue ${cabezas.join(", ")}: ${usd(maxV)} de trabajo en los últimos 12 meses.`
+        : `The one who did the most work this year was ${cabezas.join(", ")}: ${usd(maxV)} of work in the last 12 months.` };
+    }
+  }
+  if (!nombrado && (toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
+      (toks.includes("pago") || toks.includes("pagaron") || toks.includes("paid")) && (toks.includes("mas") || toks.includes("most")) &&
+      !toks.includes("propina") && !toks.includes("propinas") && !toks.includes("tip") && !toks.includes("tips")) {
+    const mesPM = mesRelativo(L, lang, toks);
+    if (mesPM) {
+      const sumasPM = new Map<string, { total: number; n: number }>();
+      for (const p of L.pagos) {
+        if (p.clase !== "paid" && p.clase !== "prepaid") continue;
+        if (!p.fecha.startsWith(mesPM.ym)) continue;
+        const e = sumasPM.get(p.nombre) ?? { total: 0, n: 0 };
+        e.total += p.monto; e.n += 1;
+        sumasPM.set(p.nombre, e);
+      }
+      if (sumasPM.size) {
+        const [nombrePM, datosPM] = [...sumasPM.entries()].sort((a, b) => b[1].total - a[1].total)[0];
+        return { familia: "cobrado", texto: es
+          ? `Quien más te pagó en ${mesPM.nombre} fue ${nombrePM}: ${usd(datosPM.total)} en ${datosPM.n} ${datosPM.n === 1 ? "pago" : "pagos"}.`
+          : `The one who paid you the most in ${mesPM.nombre} was ${nombrePM}: ${usd(datosPM.total)} in ${datosPM.n} ${datosPM.n === 1 ? "payment" : "payments"}.` };
+      }
+    }
+  }
+  if (!nombrado && (toks.includes("conteo") || toks.includes("cuenta")) &&
+      (toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("jobs") || toks.includes("job")) &&
+      (toks.includes("hoy") || toks.includes("today")) && !toks.includes("tengo") && !toks.includes("have")) {
+    const nHoy = L.hechos.filter((h) => h.fecha === L.hoy).length;
+    return { familia: "hecho", texto: es
+      ? `Hoy hiciste ${nHoy} ${nHoy === 1 ? "trabajo" : "trabajos"}.`
+      : `You did ${nHoy} ${nHoy === 1 ? "job" : "jobs"} today.` };
+  }
   // El cliente con más trabajo de un mes
   // nombrado (cacería 3BD): su brazo vive en
   // la suma compuesta, pero las formas con
