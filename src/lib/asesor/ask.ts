@@ -7620,6 +7620,38 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
   }
+  // Los alcances del año y la deuda de los
+  // de una vez (cacería 3BH): el conteo de
+  // clientes del año caía en la falta de las
+  // altas, el promedio de la propina del año
+  // servía su total, y la deuda pelada de
+  // los de una vez caía en los trabajos
+  // únicos del mes.
+  if (!nombrado && (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
+      (toks.includes("clientes") || toks.includes("clients")) &&
+      (toks.includes("trabaje") || toks.includes("trabajaron") || toks.includes("vinieron") || toks.includes("worked") || toks.includes("work") || toks.includes("came")) &&
+      (toks.includes("ano") || toks.includes("year"))) {
+    const distintosAno = new Set(L.hechos.filter((h) => h.fecha.startsWith(L.hoy.slice(0, 4))).map((h) => h.nombre));
+    if (distintosAno.size) return { familia: "hecho", texto: es
+      ? `Este año les trabajaste a ${distintosAno.size} clientes.`
+      : `This year you worked for ${distintosAno.size} clients.` };
+  }
+  if (!nombrado && (toks.includes("promedio") || toks.includes("average") || toks.includes("promedia")) &&
+      (toks.includes("propina") || toks.includes("propinas") || toks.includes("tip") || toks.includes("tips")) &&
+      (toks.includes("ano") || toks.includes("year"))) {
+    const conPropAno = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && (p.propina ?? 0) > 0 && p.fecha.startsWith(L.hoy.slice(0, 4)));
+    if (conPropAno.length) {
+      const sumaAnoP = conPropAno.reduce((t, p) => t + (p.propina ?? 0), 0);
+      return { familia: "cobrado", texto: es
+        ? `La propina del año promedia ${usd(sumaAnoP / conPropAno.length)}: salen de ${usd(sumaAnoP)} entre ${conPropAno.length} pagos con propina.`
+        : `The year's tip averages ${usd(sumaAnoP / conPropAno.length)}: that is ${usd(sumaAnoP)} across ${conPropAno.length} payments with a tip.` };
+    }
+  }
+  if (!nombrado && (toks.includes("debe") || toks.includes("deben") || toks.includes("deuda") || toks.includes("deudas") || toks.includes("owe") || toks.includes("owes") || toks.includes("deudores") || toks.includes("deudor")) &&
+      (hasPhrase(toks, "de una vez") || hasPhrase(toks, "one time") || hasPhrase(toks, "one-time") || toks.includes("unico") || toks.includes("unicos"))) {
+    const rUnicos = respDeuda(L, lang, toks);
+    if (rUnicos) return rUnicos;
+  }
   // El conteo de un día nombrado (cacería
   // 3BD): preguntado por su cuenta, el día
   // contestaba con su lista sin decir su
@@ -7629,7 +7661,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (!nombrado && (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many"))) {
     const iMesCD = toks.findIndex((t) => MES_TOK[t] !== undefined);
     if (iMesCD >= 0) {
-      const diaTxtCD = toks.slice(0, iMesCD).reverse().find((t) => /^\d{1,2}$/.test(t));
+      const diaTxtCD = toks.slice(0, iMesCD).reverse().find((t) => /^\d{1,2}$/.test(t)) ??
+        (iMesCD + 1 < toks.length && /^\d{1,2}(st|nd|rd|th)?$/.test(toks[iMesCD + 1]) ? toks[iMesCD + 1].replace(/(st|nd|rd|th)$/, "") : undefined);
       const diaCD = diaTxtCD !== undefined ? parseInt(diaTxtCD, 10) : NaN;
       if (diaCD >= 1 && diaCD <= 31) {
         const m0CD = MES_TOK[toks[iMesCD]];
