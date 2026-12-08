@@ -297,7 +297,10 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   // no cómo estaba antes. Se declara con la cifra de
   // hoy nombrada, en vez de servir la lista como si
   // fuera el veredicto (cacería 3, clase 10).
-  if (toks.some((t) => ["crecio", "crecer", "creciendo", "bajo", "bajar", "bajando", "subio", "subir", "subiendo", "aumento", "aumentar", "disminuyo", "disminuir", "grow", "grew", "grown", "growing", "shrink", "shrank", "shrunk", "rose", "risen", "fell", "fallen", "increased", "decreased", "increase", "decrease"].includes(t))) {
+  // «Bajo $100» pegado a su cifra es umbral, no
+  // movimiento (cacería 3AY).
+  const bajoCifra = toks.some((t, i) => (t === "bajo" || t === "under") && /^\d+$/.test(toks[i + 1] ?? ""));
+  if (!bajoCifra && toks.some((t) => ["crecio", "crecer", "creciendo", "bajo", "bajar", "bajando", "subio", "subir", "subiendo", "aumento", "aumentar", "disminuyo", "disminuir", "grow", "grew", "grown", "growing", "shrink", "shrank", "shrunk", "rose", "risen", "fell", "fallen", "increased", "decreased", "increase", "decrease"].includes(t))) {
     return { familia: "deuda", texto: es
       ? `Si la deuda creció o bajó no se puede leer del libro: guarda la deuda viva de hoy, ${usd(ev.valor)} entre ${ev.conteo} ${ev.conteo === 1 ? "cliente" : "clientes"}, y no cómo estaba antes.`
       : `Whether the debt grew or shrank cannot be read from the book: it keeps today's live debt, ${usd(ev.valor)} across ${ev.conteo} ${ev.conteo === 1 ? "client" : "clients"}, not what it was before.` };
@@ -482,6 +485,18 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       ? (es ? `${oMas ? `${usd(n)} o más` : `Más de ${usd(n)}`} te ${pasan.length === 1 ? "debe uno solo" : `deben ${pasan.length}`}: ${pasan.map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ")}.` : `${oMas ? `${usd(n)} or more` : `More than ${usd(n)}`} is owed by ${pasan.length === 1 ? "one only" : `${pasan.length}`}: ${pasan.map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ")}.`)
       : (es ? `Nadie te debe ${oMas ? `${usd(n)} o más` : `más de ${usd(n)}`}: lo más que te debe un solo cliente es ${usd(Math.max(0, ...list.map((c) => c.balance)))}.` : `No one owes you ${oMas ? `${usd(n)} or more` : `more than ${usd(n)}`}: the most a single client owes you is ${usd(Math.max(0, ...list.map((c) => c.balance)))}.`) };
   }
+  // El umbral por abajo (cacería 3AY): «los de
+  // menos de $100» por su saldo, con «bajo» y
+  // «under» por su señal; la banda de precio
+  // lo leía como precio.
+  if (cifraTok && (toks.includes("menos") || toks.includes("bajo") || toks.includes("under") || toks.includes("less")) && (toks.includes("debe") || toks.includes("deben") || toks.includes("deudores") || toks.includes("deudor") || toks.includes("owe") || toks.includes("owes") || toks.includes("deuda") || toks.includes("debtors")) &&
+      (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many") || toks.includes("deudores") || toks.includes("deudor") || toks.includes("debtors"))) {
+    const nB = Number(cifraTok);
+    const bajoN = list.filter((c) => c.balance > 0 && c.balance < nB);
+    return { familia: "deuda", texto: bajoN.length
+      ? (es ? `Menos de ${usd(nB)} te ${bajoN.length === 1 ? "debe uno solo" : `deben ${bajoN.length}`}: ${bajoN.map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ")}.` : `Less than ${usd(nB)} is owed by ${bajoN.length === 1 ? "one only" : `${bajoN.length}`}: ${bajoN.map((c) => `${nombreCorto(c)}: ${usd(c.balance)}`).join("; ")}.`)
+      : (es ? `Nadie te debe menos de ${usd(nB)}: lo menos que te debe un solo cliente es ${usd(Math.min(...list.map((c) => c.balance)))}.` : `No one owes you less than ${usd(nB)}: the least a single client owes you is ${usd(Math.min(...list.map((c) => c.balance)))}.`) };
+  }
   if ((toks.includes("corte") || toks.includes("cortes") || toks.includes("cut") || toks.includes("cuts")) && (toks.includes("debe") || toks.includes("deben") || toks.includes("owe") || toks.includes("owes"))) {
     const exacto = toks.includes("exactamente") || toks.includes("exactly") || toks.includes("just");
     const masDeUno = hasPhrase(toks, "mas de un") || hasPhrase(toks, "more than one");
@@ -589,7 +604,7 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     if (hasPhrase(toks, "de temporada") || toks.includes("temporada") || toks.includes("seasonal")) {
       aplicar((c) => c.seasonStart != null, es ? "de temporada" : "seasonal clients");
     }
-    if (toks.includes("regulares") || toks.includes("regulars")) {
+    if (toks.includes("regulares") || toks.includes("regulars") || toks.includes("regular") || toks.includes("fijos") || toks.includes("fijo")) {
       aplicar((c) => c.kind === "regular", es ? "regulares" : "regular clients");
     }
     if (hasPhrase(toks, "de una vez") || hasPhrase(toks, "one time")) {
@@ -884,6 +899,16 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       : [`${L.hoy.slice(0, 8)}01`, L.hoy];
     const conPropina = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.propina > 0 && p.fecha >= rangoT[0] && p.fecha <= rangoT[1]);
     const monto = conPropina.reduce((s, p) => s + p.propina, 0);
+    // El conteo de pagos con propina (cacería
+    // 3AY): preguntado cuántos entraron, se
+    // cuentan, con su total al lado; el total
+    // solo contestaba en las seis formas.
+    if ((toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
+        !toks.includes("quien") && !toks.includes("who")) {
+      return { familia: "cobrado", texto: es
+        ? `Entraron ${conPropina.length} ${conPropina.length === 1 ? "pago" : "pagos"} con propina ${ventanaTxt(v, lang)}: ${usd(monto)} en propinas.`
+        : `${conPropina.length} ${conPropina.length === 1 ? "payment" : "payments"} with a tip came in ${ventanaTxt(v, lang)}: ${usd(monto)} in tips.` };
+    }
     // El ranking habitual (cacería 3V): «¿quién deja
     // más propina?» pregunta por lo acumulado del
     // libro, no por la propina suelta del mes; el
@@ -7466,6 +7491,33 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     return { familia: "hecho", texto: hs.length
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
+  }
+  // El umbral por abajo con «bajo» (cacería
+  // 3AY): «¿cuántos deudores quedan bajo
+  // $100?» caía en la falta del movimiento;
+  // su despacho va a la deuda.
+  if (!nombrado && (toks.includes("bajo") || toks.includes("under")) && toks.some((t) => /^\d+$/.test(t)) &&
+      (toks.includes("deudores") || toks.includes("deben") || toks.includes("debe") || toks.includes("owe") || toks.includes("owes") || toks.includes("debtors"))) return respDeuda(L, lang, toks);
+  // Los conteos del año por su clase (cacería
+  // 3AY): ni cortes, ni trabajos, ni únicos,
+  // ni extras del año se contaban; el total
+  // contestaba. Se cuentan de los trabajos
+  // anotados del año, con su base dicha.
+  if (!nombrado && (toks.includes("ano") || toks.includes("year")) &&
+      (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
+      !toks.includes("pasado") && !toks.includes("last") &&
+      !toks.some((t) => MES_TOK[t] !== undefined)) {
+    const claseAno = toks.includes("extra") || toks.includes("extras") ? "extra"
+      : (toks.includes("unico") || toks.includes("unicos") || hasPhrase(toks, "one time") || hasPhrase(toks, "one-time")) ? "one_time"
+      : (toks.includes("corte") || toks.includes("cortes") || toks.includes("cut") || toks.includes("cuts")) ? "cut" : null;
+    if (claseAno !== null || toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("jobs") || toks.includes("job")) {
+      const delAno = L.hechos.filter((h) => h.fecha.slice(0, 4) === L.hoy.slice(0, 4));
+      const deClase = claseAno === null ? delAno : delAno.filter((h) => h.clase === claseAno);
+      const nomClase = claseAno === "extra" ? (es ? "extras" : "extras") : claseAno === "one_time" ? (es ? "trabajos únicos" : "one-time jobs") : claseAno === "cut" ? (es ? "cortes" : "cuts") : (es ? "trabajos" : "jobs");
+      return { familia: "hecho", texto: es
+        ? `Este año hiciste ${deClase.length} ${nomClase}: salen de los ${delAno.length} trabajos anotados del año.`
+        : `This year you did ${deClase.length} ${nomClase}: from the ${delAno.length} noted jobs of the year.` };
+    }
   }
   // El día extremo de la semana y la suma de
   // hoy y mañana (cacería 3AX): el día con más
