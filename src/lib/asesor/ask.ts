@@ -7672,14 +7672,14 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     }
   }
   if (!nombrado && (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
-      (toks.includes("clientes") || toks.includes("clients")) && (toks.includes("trabajos") || toks.includes("jobs")) &&
+      (toks.includes("clientes") || toks.includes("clients")) && (toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("jobs") || toks.includes("job")) &&
       (hasPhrase(toks, "sin pagar") || toks.includes("unpaid") || toks.includes("deben") || toks.includes("debe") || toks.includes("owe") || toks.includes("owes"))) {
     const NUMTRAB = new Map<string, number>([["un", 1], ["uno", 1], ["one", 1], ["dos", 2], ["two", 2], ["tres", 3], ["three", 3], ["cuatro", 4], ["four", 4]]);
     const digTrab = toks.find((t) => /^\d+$/.test(t));
     const palabraTrab = toks.find((t) => NUMTRAB.has(t));
     const nTrab = digTrab !== undefined ? parseInt(digTrab, 10) : (palabraTrab !== undefined ? (NUMTRAB.get(palabraTrab) as number) : null);
     const conTrab = deudores(L).filter((c) => (c.unpaidJobs ?? 0) > 0);
-    const esMasTrab = hasPhrase(toks, "o mas") || hasPhrase(toks, "or more") || toks.includes("mas") && nTrab !== null && hasPhrase(toks, "tres o mas") || hasPhrase(toks, "three or more");
+    const esMasTrab = hasPhrase(toks, "o mas") || hasPhrase(toks, "or more");
     if (nTrab === null) return { familia: "deuda", texto: es
       ? `${conTrab.length} ${conTrab.length === 1 ? "cliente tiene" : "clientes tienen"} trabajos sin pagar.`
       : `${conTrab.length} ${conTrab.length === 1 ? "client has" : "clients have"} unpaid jobs.` };
