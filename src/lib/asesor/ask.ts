@@ -3591,6 +3591,32 @@ function respTiempoRelativo(L: Lectura, lang: Lang, toks: string[]): Respuesta |
       : `${ladoEste.nombre === "this month" ? "This month" : ladoEste.nombre === "this week" ? "This week" : "This year"} you collected ${usd(este)}; ${frasePasado}, ${usd(pC.valor)}: ${veredicto}.` };
   }
   if (mes) {
+    // La diferencia de un mes nombrado (cacería
+    // 3BA): lo hecho menos lo cobrado de ese mes.
+    // No se leía en ninguna forma: el cobrado del
+    // mes contestaba por ella.
+    if (tiene("diferencia") || tiene("difference")) {
+      const hDM = hechoDelMes(L, mes.ym);
+      const cDM = cobradoDelMes(L, mes.ym);
+      if (hDM && cDM) {
+        const difDM = hDM.valor - cDM.valor;
+        return { familia: "hecho", texto: es
+          ? `En ${mes.nombre} hiciste ${usd(hDM.valor)} y cobraste ${usd(cDM.valor)}: la diferencia es ${usd(difDM)}.`
+          : `In ${mes.nombre} you did ${usd(hDM.valor)} and collected ${usd(cDM.valor)}: the difference is ${usd(difDM)}.` };
+      }
+    }
+    // El conteo pelado de pagos de un mes
+    // nombrado (cacería 3BA): con su nombre de
+    // conteo, el cobrado servía la semana en
+    // curso; aquí se cuentan los pagos del mes.
+    if ((tiene("pagos") || tiene("pago") || tiene("payments") || tiene("payment")) &&
+        (tiene("conteo") || tiene("cuenta") || tiene("cuantos") || tiene("cuantas") || hasPhrase(toks, "how many")) &&
+        !tiene("quien") && !tiene("who") && !tiene("propina") && !tiene("propinas") && !tiene("tip") && !tiene("tips")) {
+      const nPagosMes = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.fecha.startsWith(mes.ym)).length;
+      return { familia: "cobrado", texto: es
+        ? `En ${mes.nombre} entraron ${nPagosMes} pagos.`
+        : `In ${mes.nombre}, ${nPagosMes} payments came in.` };
+    }
     // El extremo de propina de un mes nombrado se lee
     // de ese mes, no del total del mes (cacería 3AG:
     // la propina más grande de noviembre contestaba
@@ -7565,6 +7591,33 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     return { familia: "hecho", texto: hs.length
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
+  }
+  // La diferencia de un mes y el conteo pelado
+  // de pagos de un mes (cacería 3BA): la
+  // diferencia caía en el cobrado o en la
+  // negación de la agenda, y el conteo con su
+  // nombre caía en desconocido aun en el mes
+  // en curso; sus despachos van al tiempo y
+  // al cobrado.
+  if (!nombrado && (toks.includes("diferencia") || toks.includes("difference")) &&
+      (toks.some((t) => MES_TOK[t] !== undefined) || hasPhrase(toks, "mes pasado") || hasPhrase(toks, "last month"))) {
+    const mesDif = mesRelativo(L, lang, toks);
+    const ymDif = mesDif ? mesDif.ym : L.hoy.slice(0, 7);
+    const nomDif = mesDif ? mesDif.nombre : (es ? MESES_ES[Number(L.hoy.slice(5, 7)) - 1] : MESES_EN[Number(L.hoy.slice(5, 7)) - 1]);
+    const hDif = hechoDelMes(L, ymDif);
+    const cDif = cobradoDelMes(L, ymDif);
+    if (hDif && cDif) return { familia: "hecho", texto: es
+      ? `En ${nomDif} hiciste ${usd(hDif.valor)} y cobraste ${usd(cDif.valor)}: la diferencia es ${usd(hDif.valor - cDif.valor)}.`
+      : `In ${nomDif} you did ${usd(hDif.valor)} and collected ${usd(cDif.valor)}: the difference is ${usd(hDif.valor - cDif.valor)}.` };
+  }
+  if (!nombrado && (toks.includes("pagos") || toks.includes("pago") || toks.includes("payments") || toks.includes("payment")) &&
+      (toks.includes("conteo") || toks.includes("cuenta")) &&
+      (toks.some((t) => MES_TOK[t] !== undefined) || toks.includes("mes") || toks.includes("month"))) {
+    if (toks.some((t) => MES_TOK[t] !== undefined)) {
+      const rMesC = respTiempoRelativo(L, lang, toks);
+      if (rMesC) return rMesC;
+    }
+    return respCobrado(L, lang, toks);
   }
   // El umbral por abajo con «bajo» (cacería
   // 3AY): «¿cuántos deudores quedan bajo
