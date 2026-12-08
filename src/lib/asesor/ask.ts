@@ -7592,6 +7592,30 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
   }
+  // Los días de un mes por su conteo (cacería
+  // 3BC): los días con pagos de un mes nombrado
+  // contestaban con los del mes en curso, y los
+  // días con trabajo no se contaban. Se cuentan
+  // los días distintos del mes, en las dos
+  // cuentas.
+  if (!nombrado && (toks.includes("dias") || toks.includes("days")) &&
+      (toks.some((t) => MES_TOK[t] !== undefined) || hasPhrase(toks, "mes pasado") || hasPhrase(toks, "last month"))) {
+    const mesDias = mesRelativo(L, lang, toks);
+    if (mesDias) {
+      if (toks.includes("pagos") || toks.includes("pago") || toks.includes("payments") || toks.includes("payment") || toks.includes("entraron")) {
+        const diasPag = [...new Set(L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.fecha.startsWith(mesDias.ym)).map((p) => p.fecha))].sort();
+        return { familia: "cobrado", texto: es
+          ? `Entraron pagos en ${diasPag.length} ${diasPag.length === 1 ? "día" : "días"} de ${mesDias.nombre}.`
+          : `Payments came in on ${diasPag.length} ${diasPag.length === 1 ? "day" : "days"} in ${mesDias.nombre}.` };
+      }
+      if (toks.includes("trabajo") || toks.includes("trabajos") || toks.includes("hice") || toks.includes("work") || toks.includes("jobs") || toks.includes("job")) {
+        const diasTra = [...new Set(L.hechos.filter((h) => h.fecha.startsWith(mesDias.ym)).map((h) => h.fecha))].sort();
+        return { familia: "hecho", texto: es
+          ? `Hiciste trabajo en ${diasTra.length} ${diasTra.length === 1 ? "día" : "días"} de ${mesDias.nombre}.`
+          : `You worked on ${diasTra.length} ${diasTra.length === 1 ? "day" : "days"} in ${mesDias.nombre}.` };
+      }
+    }
+  }
   // La diferencia de un mes y el conteo pelado
   // de pagos de un mes (cacería 3BA): la
   // diferencia caía en el cobrado o en la
