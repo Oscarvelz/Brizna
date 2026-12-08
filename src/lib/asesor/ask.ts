@@ -2885,15 +2885,47 @@ function respSuperlativo(L: Lectura, lang: Lang, toks: string[]): Respuesta | nu
         : `The one who did the most work in ${nombreMes} was ${nombre}: ${usd(total)} of work done.` };
     }
   }
-  // El trabajo más caro del mes: el hecho suelto de mayor monto.
-  if ((frase("trabajo mas caro") || frase("most expensive job") || frase("trabajo de mas") || frase("biggest job")) ) {
-    const delMes = L.hechos.filter((h) => h.fecha.startsWith(L.hoy.slice(0, 7))).sort((a, b) => b.monto - a.monto);
-    if (delMes.length) {
-      const top = delMes[0];
+  // El trabajo más caro o más barato de un mes: el hecho
+  // suelto extremo de ese mes. Con un mes nombrado o «el mes
+  // pasado», la ventana es ese mes, no el mes en curso
+  // (cacerías 3AZ/3BA, ola C3-50: el más caro de noviembre
+  // servía el de diciembre y el más barato no tenía puerta);
+  // y el empate en el extremo se declara con todas sus
+  // entradas, como en los precios (el más barato de
+  // diciembre es un empate de $25 y el mayor pago de
+  // diciembre uno triple de $80).
+  // La redacción suelta («¿qué trabajo fue el más
+  // caro de noviembre?») no trae la frase pegada:
+  // entra por sus piezas, con el superlativo y la
+  // clase del precio sueltos (cacería 3BA).
+  const pideSueltoJ = (tiene("trabajo") || tiene("job")) && (tiene("mas") || tiene("most")) &&
+    (tiene("caro") || tiene("barato") || tiene("expensive") || tiene("cheapest") || tiene("chico") || tiene("smallest"));
+  if (frase("trabajo mas caro") || frase("most expensive job") || frase("trabajo de mas") || frase("biggest job") ||
+      frase("trabajo mas barato") || frase("cheapest job") || frase("trabajo mas chico") || frase("smallest job") || frase("least expensive job") || pideSueltoJ) {
+    const esCaro = !(frase("trabajo mas barato") || frase("cheapest job") || frase("trabajo mas chico") || frase("smallest job") || frase("least expensive job") || tiene("barato") || tiene("cheapest") || tiene("chico") || tiene("smallest"));
+    const mesJ = mesRelativo(L, lang, toks);
+    const mesTokJ = toks.find((t) => MES_TOK[t] !== undefined);
+    const ymJ = mesJ ? mesJ.ym : L.hoy.slice(0, 7);
+    const nombreJ = mesJ ? mesJ.nombre : (mesTokJ !== undefined ? (es ? MESES_ES[MES_TOK[mesTokJ]] : MESES_EN[MES_TOK[mesTokJ]]) : null);
+    const delMes = L.hechos.filter((h) => h.fecha.startsWith(ymJ)).sort((a, b) => (esCaro ? b.monto - a.monto : a.monto - b.monto) || a.fecha.localeCompare(b.fecha));
+    if (!delMes.length) {
       return { familia: "hecho", texto: es
-        ? `El trabajo más caro del mes fue el de ${top.nombre}: ${usd(top.monto)}, el ${fecha(top.fecha, lang)}.`
-        : `The most expensive job of the month was ${top.nombre}'s: ${usd(top.monto)}, on ${fecha(top.fecha, lang)}.` };
+        ? `En ${nombreJ ?? "este mes"} no hay trabajos anotados.`
+        : `There are no noted jobs in ${nombreJ ?? "this month"}.` };
     }
+    const extremoJ = delMes[0].monto;
+    const empatadosJ = delMes.filter((h) => h.monto === extremoJ);
+    const dondeJ = nombreJ ? (es ? `de ${nombreJ}` : `in ${nombreJ}`) : (es ? "del mes" : "of the month");
+    const listaJ = empatadosJ.map((h) => es ? `${h.nombre}: ${usd(h.monto)}, el ${fecha(h.fecha, lang)}` : `${h.nombre}: ${usd(h.monto)}, on ${fecha(h.fecha, lang)}`).join("; ");
+    if (empatadosJ.length > 1) {
+      return { familia: "hecho", texto: es
+        ? `El trabajo más ${esCaro ? "caro" : "barato"} ${dondeJ} está empatado: ${listaJ}.`
+        : `The ${esCaro ? "most expensive" : "cheapest"} job ${dondeJ} is tied: ${listaJ}.` };
+    }
+    const top = empatadosJ[0];
+    return { familia: "hecho", texto: es
+      ? `El trabajo más ${esCaro ? "caro" : "barato"} ${dondeJ} fue el de ${top.nombre}: ${usd(top.monto)}, el ${fecha(top.fecha, lang)}.`
+      : `The ${esCaro ? "most expensive" : "cheapest"} job ${dondeJ} was ${top.nombre}'s: ${usd(top.monto)}, on ${fecha(top.fecha, lang)}.` };
   }
   // Quien más pagó en el mes: la suma de sus pagos de ese mes.
   if ((frase("pago mas") || frase("paid the most") || frase("has paid the most") || frase("pago menos") || frase("paid the least")) && (frase("este mes") || frase("this month"))) {
@@ -3443,6 +3475,10 @@ function respTiempoRelativo(L: Lectura, lang: Lang, toks: string[]): Respuesta |
   // Los huecos y la agenda no son ventanas de dinero: «¿hay
   // hueco el sábado?» no pide las cifras del sábado pasado.
   if (tiene("hueco") || tiene("huecos") || tiene("espacio") || tiene("room") || tiene("opening")) return null;
+  // El trabajo extremo de un mes («el trabajo más caro del
+  // mes pasado») es del superlativo, no del resumen del mes
+  // (ola C3-50).
+  if (frase("trabajo mas caro") || frase("most expensive job") || frase("trabajo mas barato") || frase("cheapest job") || frase("trabajo mas chico") || frase("smallest job") || frase("least expensive job") || frase("biggest job")) return null;
   const gateCobrado = anyGate(toks, GATES.cobrado);
   const gateHecho = anyGate(toks, GATES.hecho);
   const esCobrado = gateCobrado || tiene("pago") || tiene("pagos") || tiene("payment") || tiene("payments") || tiene("paid") || tiene("pay") || tiene("prepaid") || tiene("adelantado") || tiene("advance");
@@ -3836,7 +3872,19 @@ function respPagosDetalle(L: Lectura, lang: Lang, toks: string[]): Respuesta | n
     const ventanaV = mesN ? (es ? `de ${mesN.nombre}` : `in ${mesN.nombre}`) : ventana;
     if (listaV.length === 0) return { familia: "cobrado", texto: es ? `No entró ningún pago ${ventanaV}.` : `No payment came in ${ventanaV}.` };
     const esMax = tiene("grande") || tiene("biggest") || tiene("largest") || tiene("mayor");
-    const ord = [...listaV].sort((a, b) => (esMax ? b.monto - a.monto : a.monto - b.monto));
+    const ord = [...listaV].sort((a, b) => (esMax ? b.monto - a.monto : a.monto - b.monto) || a.fecha.localeCompare(b.fecha));
+    // El empate en el extremo se declara con todas sus
+    // entradas (cacerías 3AZ/3BA, ola C3-50: el pago mayor
+    // de diciembre es un empate triple de $80 y se servía
+    // con una sola dueña; el de noviembre también es
+    // triple, en los dos extremos).
+    const empatados = ord.filter((x) => x.monto === ord[0].monto);
+    if (empatados.length > 1) {
+      const listaE = empatados.map((x) => es ? `${x.nombre}: ${usd(x.monto)}, el ${fecha(x.fecha, lang)}${claseTxt(x)}` : `${x.nombre}: ${usd(x.monto)}, on ${fecha(x.fecha, lang)}${claseTxt(x)}`).join("; ");
+      return { familia: "cobrado", texto: es
+        ? `El pago más ${esMax ? "grande" : "chico"} ${mesN ? `de ${mesN.nombre}` : `de ${ventana}`} está empatado: ${listaE}.`
+        : `The ${esMax ? "biggest" : "smallest"} payment ${mesN ? `in ${mesN.nombre}` : `of ${ventana}`} is tied: ${listaE}.` };
+    }
     const p = ord[0];
     return { familia: "cobrado", texto: es
       ? `El pago más ${esMax ? "grande" : "chico"} ${mesN ? `de ${mesN.nombre}` : `de ${ventana}`} fue el de ${p.nombre}: ${usd(p.monto)}, el ${fecha(p.fecha, lang)}${claseTxt(p)}.`
