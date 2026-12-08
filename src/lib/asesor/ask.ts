@@ -1337,6 +1337,24 @@ function respHecho(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     }
     return { familia: "hecho", texto: es ? "El libro no trae trabajos anotados todavía." : "The book holds no noted jobs yet." };
   }
+  // El primer trabajo del libro (cacería 3BB): el
+  // gemelo del último. La semana en curso contestaba
+  // por él con su total, y su redacción suelta caía
+  // en desconocido. Se lee de la lista de hechos, en
+  // su día más antiguo, con sus trabajos nombrados.
+  if ((toks.includes("primer") || toks.includes("primero") || toks.includes("first")) &&
+      (toks.includes("trabajo") || toks.includes("trabajos") || toks.includes("job") || toks.includes("jobs")) &&
+      !toks.includes("pago") && !toks.includes("pagos") && !toks.includes("payment") && !toks.includes("payments") && !toks.includes("paid")) {
+    if (L.hechos.length > 0) {
+      const minF = L.hechos.map((x) => x.fecha).sort()[0];
+      const primeroP = L.hechos.find((x) => x.fecha === minF)!;
+      const claseTxtP = (cl: string) => cl === "cut" ? (es ? "corte" : "cut") : cl === "extra" ? "extra" : (es ? "trabajo único" : "one-time job");
+      return { familia: "hecho", texto: es
+        ? `El primer trabajo anotado fue el ${claseTxtP(primeroP.clase)} de ${primeroP.nombre}: ${usd(primeroP.monto)}, el ${fecha(minF, lang)}.`
+        : `The first noted job was ${primeroP.nombre}'s ${claseTxtP(primeroP.clase)}: ${usd(primeroP.monto)}, on ${fecha(minF, lang)}.` };
+    }
+    return { familia: "hecho", texto: es ? "El libro no trae trabajos anotados todavía." : "The book holds no noted jobs yet." };
+  }
   const vRaw = ventanaDe2(L, toks);
   const v = vRaw ?? ventanaFragmento(toks) ?? "semana";
   const h = hechoDe(L, v);
@@ -7345,6 +7363,14 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
        ((toks.includes("ultimo") || toks.includes("ultima")) && toks.includes("trabaje"))) && !nombrado) {
     return respHecho(L, lang, toks);
   }
+  // El primer trabajo del libro (cacería 3BB):
+  // su gemelo en el despacho, para que la
+  // redacción suelta también llegue al hecho.
+  if (!nombrado && (toks.includes("primer") || toks.includes("primero") || toks.includes("first")) &&
+      (toks.includes("trabajo") || toks.includes("trabajos") || toks.includes("job") || toks.includes("jobs")) &&
+      !toks.includes("pago") && !toks.includes("pagos") && !toks.includes("payment") && !toks.includes("payments") && !toks.includes("paid")) {
+    return respHecho(L, lang, toks);
+  }
   // El ranking de pagadores y su séquito (cacería
   // 3AD): preguntado por quién en pagos con
   // superlativo o con séquito, la forma es del
@@ -7565,6 +7591,29 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       return { familia: "hecho", texto: es
         ? `Este año hiciste ${deClase.length} ${nomClase}: salen de los ${delAno.length} trabajos anotados del año.`
         : `This year you did ${deClase.length} ${nomClase}: from the ${delAno.length} noted jobs of the year.` };
+    }
+  }
+  // El día con más pagos de un mes (cacería
+  // 3BB): no se nombraba en ninguna forma. Se
+  // cuentan los pagos del mes por día y se
+  // nombra el mayor, con su empate declarado.
+  if (!nombrado && (toks.includes("dia") || toks.includes("day")) && (toks.includes("mas") || toks.includes("most")) &&
+      (toks.includes("pagos") || toks.includes("pago") || toks.includes("payments") || toks.includes("payment") || toks.includes("entraron"))) {
+    const mesDP = mesRelativo(L, lang, toks);
+    const mesTokDP = toks.find((t) => MES_TOK[t] !== undefined);
+    const ymDP = mesDP ? mesDP.ym : (mesTokDP !== undefined || hasPhrase(toks, "este mes") || hasPhrase(toks, "this month") ? L.hoy.slice(0, 7) : null);
+    if (ymDP) {
+      const porDiaP = new Map<string, number>();
+      for (const p of L.pagos) if ((p.clase === "paid" || p.clase === "prepaid") && p.fecha.startsWith(ymDP)) porDiaP.set(p.fecha, (porDiaP.get(p.fecha) ?? 0) + 1);
+      if (porDiaP.size) {
+        const maxP = Math.max(...porDiaP.values());
+        const diasP = [...porDiaP.entries()].filter(([, n]) => n === maxP).sort((a, b) => a[0].localeCompare(b[0]));
+        const nomMesDP = mesDP ? mesDP.nombre : (es ? MESES_ES[Number(L.hoy.slice(5, 7)) - 1] : MESES_EN[Number(L.hoy.slice(5, 7)) - 1]);
+        const listaDP = diasP.map(([f]) => es ? `el ${fecha(f, lang)}` : `on ${fecha(f, lang)}`).join(es ? " y " : " and ");
+        return { familia: "cobrado", texto: diasP.length > 1
+          ? (es ? `El día con más pagos de ${nomMesDP} está empatado: ${listaDP}, con ${maxP} pagos cada uno.` : `The day with the most payments in ${nomMesDP} is tied: ${listaDP}, with ${maxP} payments each.`)
+          : (es ? `El día con más pagos de ${nomMesDP} es ${listaDP}: entraron ${maxP} pagos.` : `The day with the most payments in ${nomMesDP} is ${listaDP}: ${maxP} payments came in.`) };
+      }
     }
   }
   // El día extremo de la semana y la suma de
