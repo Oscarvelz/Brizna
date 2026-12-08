@@ -7620,6 +7620,22 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
   }
+  // El ritmo de un cliente por su nombre
+  // (cacería 3AS): preguntado por la palabra
+  // ritmo o frecuencia, la ficha contestaba
+  // con su precio y su deuda sin decir su
+  // ritmo, o la comparación de su nombre
+  // corto. Aquí el nombrado contesta con su
+  // ritmo por delante.
+  if (nombrado && (toks.includes("ritmo") || toks.includes("frecuencia") || toks.includes("frequency")) &&
+      !toks.includes("vs") && !toks.includes("versus") && !toks.includes("diferencia") && !toks.includes("difference") && !toks.includes("debe") && !toks.includes("deben") && !toks.includes("deuda") && !toks.includes("owe") && !toks.includes("owes") && !toks.includes("debt")) {
+    if (nombrado.frequencyDays != null) return { familia: "cliente", texto: es
+      ? `${nombrado.name}: paga ${usd(nombrado.pricePerCut)} por corte y viene cada ${nombrado.frequencyDays} días.`
+      : `${nombrado.name} comes every ${nombrado.frequencyDays} days. Their price is ${usd(nombrado.pricePerCut)} per cut.` };
+    return { familia: "cliente", texto: es
+      ? `${nombrado.name} no trae ritmo anotado en el libro.`
+      : `${nombrado.name} has no rhythm noted in the book.` };
+  }
   // El conteo de propinantes de un alcance
   // (cacería 3BJ): los clientes que dejaron
   // propina no se contaban en ninguna
