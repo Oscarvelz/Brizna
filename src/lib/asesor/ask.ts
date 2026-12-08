@@ -7442,8 +7442,12 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       // Con un mes nombrado en el pasado, la
       // cabeza de ese mes se compone en su
       // despacho (cacería 3BE), no en el ranking
-      // del año.
-      mesRelativo(L, lang, toks) === null) {
+      // del año. Y la cara de menos con el mes
+      // en curso nombrado también (cacería
+      // 3BG): su lectura de mes vive en su
+      // despacho, no en la del año.
+      mesRelativo(L, lang, toks) === null &&
+      !((toks.includes("menos") || toks.includes("least")) && toks.some((t) => MES_TOK[t] !== undefined))) {
     return respCobrado(L, lang, toks);
   }
   // La propina de un día (cacería 3AJ): preguntada
@@ -7615,6 +7619,122 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     return { familia: "hecho", texto: hs.length
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
+  }
+  // El conteo de un día nombrado (cacería
+  // 3BD): preguntado por su cuenta, el día
+  // contestaba con su lista sin decir su
+  // número, con el total de su mes o con la
+  // lectura del monto. Aquí el día se cuenta
+  // en su fecha exacta.
+  if (!nombrado && (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many"))) {
+    const iMesCD = toks.findIndex((t) => MES_TOK[t] !== undefined);
+    if (iMesCD >= 0) {
+      const diaTxtCD = toks.slice(0, iMesCD).reverse().find((t) => /^\d{1,2}$/.test(t));
+      const diaCD = diaTxtCD !== undefined ? parseInt(diaTxtCD, 10) : NaN;
+      if (diaCD >= 1 && diaCD <= 31) {
+        const m0CD = MES_TOK[toks[iMesCD]];
+        const esteMCD = parseInt(L.hoy.slice(5, 7), 10) - 1;
+        const anioCD = parseInt(L.hoy.slice(0, 4), 10) + (m0CD > esteMCD ? -1 : 0);
+        const fechaCD = `${anioCD}-${String(m0CD + 1).padStart(2, "0")}-${String(diaCD).padStart(2, "0")}`;
+        const fechaTxtCD = fecha(fechaCD, lang);
+        if (toks.includes("pagos") || toks.includes("pago") || toks.includes("payments") || toks.includes("payment")) {
+          const nCD = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.fecha === fechaCD).length;
+          return { familia: "cobrado", texto: es
+            ? `El ${fechaTxtCD} entraron ${nCD} ${nCD === 1 ? "pago" : "pagos"}.`
+            : `On ${fechaTxtCD}, ${nCD} ${nCD === 1 ? "payment" : "payments"} came in.` };
+        }
+        if (toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("jobs") || toks.includes("job") || toks.includes("hubo")) {
+          const nCD = L.hechos.filter((h) => h.fecha === fechaCD).length;
+          return { familia: "hecho", texto: es
+            ? `El ${fechaTxtCD} hiciste ${nCD} ${nCD === 1 ? "trabajo" : "trabajos"}.`
+            : `On ${fechaTxtCD} you did ${nCD} ${nCD === 1 ? "job" : "jobs"}.` };
+        }
+      }
+    }
+  }
+  // Las caras de menos por su pago y por su
+  // año, el promedio de la propina y el
+  // conteo de clientes de un mes (cacería
+  // 3BG): el que menos pagó en un mes caía
+  // en su cobrado o en el del año, el de
+  // menos trabajo del año no se nombraba,
+  // el promedio de la propina servía su
+  // total y el conteo de clientes del mes
+  // servía su hecho o su censo.
+  if (!nombrado && (toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
+      (toks.includes("pago") || toks.includes("pagaron") || toks.includes("paid")) && (toks.includes("menos") || toks.includes("least")) &&
+      !toks.includes("propina") && !toks.includes("propinas") && !toks.includes("tip") && !toks.includes("tips") &&
+      (mesRelativo(L, lang, toks) !== null || toks.some((t) => MES_TOK[t] !== undefined))) {
+    const mesMP = mesRelativo(L, lang, toks);
+    const ymMP = mesMP ? mesMP.ym : L.hoy.slice(0, 7);
+    const tokMP = toks.find((t) => MES_TOK[t] !== undefined);
+    const nombreMP = mesMP ? mesMP.nombre : (tokMP !== undefined ? (es ? MESES_ES[MES_TOK[tokMP]] : MESES_EN[MES_TOK[tokMP]]) : (es ? "este mes" : "this month"));
+    const sumasMP = new Map<string, { total: number; n: number }>();
+    for (const p of L.pagos) {
+      if (p.clase !== "paid" && p.clase !== "prepaid") continue;
+      if (!p.fecha.startsWith(ymMP)) continue;
+      const e = sumasMP.get(p.nombre) ?? { total: 0, n: 0 };
+      e.total += p.monto; e.n += 1;
+      sumasMP.set(p.nombre, e);
+    }
+    if (sumasMP.size) {
+      const minMP = Math.min(...[...sumasMP.values()].map((e) => e.total));
+      const carasMP = [...sumasMP.entries()].filter(([, e]) => e.total === minMP);
+      const [nombreMin, datosMin] = carasMP[0];
+      return { familia: "cobrado", texto: es
+        ? `Quien menos te pagó en ${nombreMP} fue ${carasMP.map(([n]) => n).join(", ")}: ${usd(minMP)} en ${datosMin.n} ${datosMin.n === 1 ? "pago" : "pagos"}.`
+        : `The one who paid you the least in ${nombreMP} was ${carasMP.map(([n]) => n).join(", ")}: ${usd(minMP)} in ${datosMin.n} ${datosMin.n === 1 ? "payment" : "payments"}.` };
+    }
+  }
+  if (!nombrado && (hasPhrase(toks, "menos trabajo") || hasPhrase(toks, "least work")) &&
+      (toks.includes("ano") || toks.includes("year")) &&
+      !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("pago") && !toks.includes("pagos") && !toks.includes("paid")) {
+    const conValorMen = L.porCliente.filter((p) => (p.valor12 ?? 0) > 0);
+    if (conValorMen.length) {
+      const minVA = Math.min(...conValorMen.map((p) => p.valor12 ?? 0));
+      const carasVA = conValorMen.filter((p) => (p.valor12 ?? 0) === minVA)
+        .map((p) => L.clientes.find((c) => c.id === p.id)?.name).filter((n): n is string => !!n);
+      if (carasVA.length) return { familia: "fieles", texto: es
+        ? `Quien menos trabajo hizo este año fue ${carasVA.join(", ")}: ${usd(minVA)} de trabajo en los últimos 12 meses.`
+        : `The one who did the least work this year was ${carasVA.join(", ")}: ${usd(minVA)} of work in the last 12 months.` };
+    }
+    const sumasMenAno = new Map<string, number>();
+    for (const h of L.hechos) if (h.fecha.startsWith(L.hoy.slice(0, 4))) sumasMenAno.set(h.nombre, (sumasMenAno.get(h.nombre) ?? 0) + h.monto);
+    if (sumasMenAno.size) {
+      const minMA = Math.min(...sumasMenAno.values());
+      const carasMA = [...sumasMenAno.entries()].filter(([, t]) => t === minMA).map(([n]) => n);
+      return { familia: "hecho", texto: es
+        ? `Quien menos trabajo hizo este año fue ${carasMA.join(", ")}: ${usd(minMA)} de trabajo anotado este año.`
+        : `The one who did the least work this year was ${carasMA.join(", ")}: ${usd(minMA)} of noted work this year.` };
+    }
+  }
+  if (!nombrado && (toks.includes("promedio") || toks.includes("average") || toks.includes("promedia")) &&
+      (toks.includes("propina") || toks.includes("propinas") || toks.includes("tip") || toks.includes("tips")) &&
+      (mesRelativo(L, lang, toks) !== null || toks.some((t) => MES_TOK[t] !== undefined))) {
+    const mesPP = mesRelativo(L, lang, toks);
+    const ymPP = mesPP ? mesPP.ym : L.hoy.slice(0, 7);
+    const tokPP = toks.find((t) => MES_TOK[t] !== undefined);
+    const nombrePP = mesPP ? mesPP.nombre : (tokPP !== undefined ? (es ? MESES_ES[MES_TOK[tokPP]] : MESES_EN[MES_TOK[tokPP]]) : (es ? "este mes" : "this month"));
+    const conPropPP = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && (p.propina ?? 0) > 0 && p.fecha.startsWith(ymPP));
+    if (conPropPP.length) {
+      const sumaPP = conPropPP.reduce((t, p) => t + (p.propina ?? 0), 0);
+      return { familia: "cobrado", texto: es
+        ? `La propina de ${nombrePP} promedia ${usd(sumaPP / conPropPP.length)}: salen de ${usd(sumaPP)} entre ${conPropPP.length} pagos con propina.`
+        : `The tip in ${nombrePP} averages ${usd(sumaPP / conPropPP.length)}: that is ${usd(sumaPP)} across ${conPropPP.length} payments with a tip.` };
+    }
+  }
+  if (!nombrado && (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
+      (toks.includes("clientes") || toks.includes("clients")) &&
+      (toks.includes("trabaje") || toks.includes("trabajaron") || toks.includes("vinieron") || toks.includes("worked") || toks.includes("work") || toks.includes("came")) &&
+      (mesRelativo(L, lang, toks) !== null || toks.some((t) => MES_TOK[t] !== undefined))) {
+    const mesCC = mesRelativo(L, lang, toks);
+    const ymCC = mesCC ? mesCC.ym : L.hoy.slice(0, 7);
+    const tokCC = toks.find((t) => MES_TOK[t] !== undefined);
+    const nombreCC = mesCC ? mesCC.nombre : (tokCC !== undefined ? (es ? MESES_ES[MES_TOK[tokCC]] : MESES_EN[MES_TOK[tokCC]]) : (es ? "este mes" : "this month"));
+    const distintosCC = new Set(L.hechos.filter((h) => h.fecha.startsWith(ymCC)).map((h) => h.nombre));
+    if (distintosCC.size) return { familia: "hecho", texto: es
+      ? `En ${nombreCC} les trabajaste a ${distintosCC.size} clientes.`
+      : `In ${nombreCC} you worked for ${distintosCC.size} clients.` };
   }
   // Las caras de menos del trabajo y de la
   // deuda (cacería 3BF): la que menos trabajo
