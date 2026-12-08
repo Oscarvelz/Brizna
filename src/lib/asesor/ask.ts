@@ -7902,7 +7902,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (!nombrado && (((toks.includes("antiguo") || toks.includes("antigua") || toks.includes("oldest")) &&
       (toks.includes("cliente") || toks.includes("client") || toks.includes("quien") || toks.includes("quienes") || toks.includes("who"))) ||
       hasPhrase(toks, "lleva mas tiempo") || hasPhrase(toks, "mas tiempo conmigo") || hasPhrase(toks, "been with me the longest") || hasPhrase(toks, "longest with me")) &&
-      !toks.includes("deuda") && !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("sin")) {
+      !toks.includes("deuda") && !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("owes") && !toks.includes("debt") && !toks.includes("debts") && !toks.includes("sin")) {
     const conPrimero = L.porCliente.filter((p) => p.primerHecho);
     if (conPrimero.length) {
       const minPrim = conPrimero.map((p) => p.primerHecho!).sort()[0];
