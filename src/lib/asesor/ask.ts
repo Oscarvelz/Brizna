@@ -7620,6 +7620,51 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
   }
+  // La fecha de una deuda por su nombre
+  // (cacería 3AH): preguntada por su desde
+  // cuándo, la deuda de un cliente caía en
+  // la suma de su nombre corto, sin su
+  // fecha. Aquí el nombrado contesta con
+  // su fecha por delante.
+  if (nombrado && (hasPhrase(toks, "desde cuando") || hasPhrase(toks, "since when") || hasPhrase(toks, "cuando empezo") || hasPhrase(toks, "when did") || hasPhrase(toks, "when does")) &&
+      (toks.includes("debe") || toks.includes("deben") || toks.includes("deuda") || toks.includes("owe") || toks.includes("owes") || toks.includes("debt"))) {
+    if ((nombrado.balance ?? 0) > 0 && nombrado.unpaidSince) return { familia: "deuda", texto: es
+      ? `${nombrado.name} debe ${usd(nombrado.balance ?? 0)} desde el ${fecha(nombrado.unpaidSince, lang)} de ${nombrado.unpaidSince.slice(0, 4)}.`
+      : `${nombrado.name} owes ${usd(nombrado.balance ?? 0)} since ${fecha(nombrado.unpaidSince, lang)}, ${nombrado.unpaidSince.slice(0, 4)}.` };
+    if ((nombrado.balance ?? 0) > 0) return { familia: "deuda", texto: es
+      ? `${nombrado.name} debe ${usd(nombrado.balance ?? 0)}; su fecha no está anotada en el libro.`
+      : `${nombrado.name} owes ${usd(nombrado.balance ?? 0)}; its date is not noted in the book.` };
+    return { familia: "deuda", texto: es
+      ? `${nombrado.name} no te debe nada.`
+      : `${nombrado.name} owes you nothing.` };
+  }
+  // La deuda con filtro de monto trae su
+  // total (cacería 3BK): preguntada por su
+  // cuánto, la deuda de los de más de una
+  // cifra salía con su lista y sin sumar, y
+  // la cifra en palabras caía en la deuda
+  // entera. Aquí el filtro suma su total y
+  // nombra su corte.
+  if (!nombrado && (toks.includes("cuanto") || toks.includes("cuanta") || hasPhrase(toks, "how much")) &&
+      (toks.includes("debe") || toks.includes("deben") || toks.includes("deuda") || toks.includes("deudas") || toks.includes("owe") || toks.includes("owes")) &&
+      (hasPhrase(toks, "mas de") || hasPhrase(toks, "more than") || toks.includes("over") || hasPhrase(toks, "menos de") || hasPhrase(toks, "less than") || toks.includes("under"))) {
+    const esMasBK = hasPhrase(toks, "mas de") || hasPhrase(toks, "more than") || toks.includes("over");
+    const cifraTxtBK = toks.find((t) => /^\d+$/.test(t));
+    const cifraBK = cifraTxtBK !== undefined ? parseInt(cifraTxtBK, 10) : (toks.includes("cien") || toks.includes("hundred") ? 100 : NaN);
+    if ((cifraBK >= 100 || toks.includes("dolares") || toks.includes("dollars") || toks.includes("pesos")) && cifraBK < 1900) {
+      const filtradosBK = deudores(L).filter((c) => esMasBK ? (c.balance ?? 0) > cifraBK : (c.balance ?? 0) < cifraBK);
+      if (filtradosBK.length) {
+        const totalBK = filtradosBK.reduce((t, c) => t + (c.balance ?? 0), 0);
+        const listaBK = filtradosBK.map((c) => `${c.name}: ${usd(c.balance ?? 0)}`).join("; ");
+        return { familia: "deuda", texto: es
+          ? `Los que deben ${esMasBK ? "más" : "menos"} de ${usd(cifraBK)} te deben ${usd(totalBK)} entre ${filtradosBK.length}: ${listaBK}.`
+          : `Those who owe ${esMasBK ? "over" : "under"} ${usd(cifraBK)} owe you ${usd(totalBK)} across ${filtradosBK.length}: ${listaBK}.` };
+      }
+      return { familia: "deuda", texto: es
+        ? `Nadie debe ${esMasBK ? "más" : "menos"} de ${usd(cifraBK)}.`
+        : `Nobody owes ${esMasBK ? "over" : "under"} ${usd(cifraBK)}.` };
+    }
+  }
   // El ritmo de un cliente por su nombre
   // (cacería 3AS): preguntado por la palabra
   // ritmo o frecuencia, la ficha contestaba
