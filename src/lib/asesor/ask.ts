@@ -6500,8 +6500,16 @@ function respSumaCompuesta(L: Lectura, lang: Lang, toks: string[]): Respuesta | 
     }
   }
   const hayComparacion = toks.includes("mas") || toks.includes("menos") || toks.includes("mayor") || toks.includes("menor") || toks.includes("more") || toks.includes("less") || toks.includes("than") || toks.includes("or");
+  // Un solo nombre completo no se suma con
+  // su tocayo (cacería 3BP): la pareja pide
+  // dos nombres; cuando uno solo viene
+  // entero, su tocayo entró por el nombre
+  // corto y la suma lo tapa. Con el nombre
+  // corto solo, la pareja se queda: declara
+  // a los dos con sus montos.
+  const completosPar = nombrados2.filter((c) => hasPhrase(toks, norm(c.name)));
   if (nombrados2.length === 2 && esDeudaC && !esCobrado && !esHecho && !toks.includes("quien") && !toks.includes("who") &&
-      !toks.includes("versus") && !hayComparacion && !toks.includes("o")) {
+      !toks.includes("versus") && !hayComparacion && !toks.includes("o") && completosPar.length !== 1) {
     const [a2, b2] = nombrados2;
     return { familia: "deuda", texto: es
       ? `Entre ${a2.name} y ${b2.name} te deben ${usd((a2.balance ?? 0) + (b2.balance ?? 0))}: ${a2.name}: ${usd(a2.balance ?? 0)}; ${b2.name}: ${usd(b2.balance ?? 0)}.`
@@ -7510,7 +7518,17 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // personas no se dispara.
   {
     const fueraN = nombreCompletoFuera(L, toks, pregunta);
-    if (fueraN && (Object.values(GATES).some((g) => anyGate(toks, g)) ||
+    // La distinción por la calle no es un
+    // cliente (cacería 3BQ): «Rosa Luna, la
+    // de Palm Street» distingue a la clienta
+    // nombrada por su dirección; cuando las
+    // palabras del nombre fuera son las de
+    // su dirección, el escudo no se dispara.
+    const ABREV_CALLE: Record<string, string> = { st: "street", ave: "avenue", rd: "road", dr: "drive", ln: "lane", blvd: "boulevard" };
+    const toksCalle = nombrado && nombrado.address ? norm(nombrado.address as string).split(" ").flatMap((w) => ABREV_CALLE[w] ? [w, ABREV_CALLE[w]] : [w]) : [];
+    const fueraEsCalle = !!(fueraN && nombrado && nombrado.address &&
+      norm(fueraN).split(" ").filter(Boolean).every((w) => toksCalle.includes(w)));
+    if (fueraN && !fueraEsCalle && (Object.values(GATES).some((g) => anyGate(toks, g)) ||
         hasPhrase(toks, "al dia") || hasPhrase(toks, "up to date") ||
         toks.includes("toca") || toks.includes("telefono") || toks.includes("phone") ||
         toks.includes("direccion") || toks.includes("address") || toks.includes("corte") || toks.includes("cut") ||
@@ -7639,6 +7657,60 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     return { familia: "hecho", texto: hs.length
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
+  }
+  // El día libre (cacería 3BQ): su única
+  // puerta asentada contesta cuándo se
+  // tiene, y las demás formas caían. Aquí
+  // la semana se lee entera: los días sin
+  // ningún corte puesto se nombran, y si
+  // no hay ninguno se dice con su frase.
+  // La semana que viene se lee con su
+  // alcance declarado: solo trae puestos
+  // los días que la agenda alcanza.
+  if (!nombrado && (toks.includes("libre") || toks.includes("free") || toks.includes("off") || toks.includes("vacio") || toks.includes("vacia") || toks.includes("empty") ||
+      ((toks.includes("cuando") || toks.includes("cuantos") || hasPhrase(toks, "que dia") || hasPhrase(toks, "what day")) && (hasPhrase(toks, "no tengo") || hasPhrase(toks, "sin cortes") || toks.includes("nada"))) ||
+      (toks.includes("hay") && hasPhrase(toks, "sin cortes")) || (hasPhrase(toks, "what day") && toks.includes("off")) || (toks.includes("day") && toks.includes("off"))) &&
+      !toks.includes("hice") && !toks.includes("hizo")) {
+    const esProxBQ = hasPhrase(toks, "semana que viene") || hasPhrase(toks, "next week") || hasPhrase(toks, "la que viene");
+    if (esProxBQ) {
+      const lunesBQ = isoDesde(L.hoy, -((dowDe(L.hoy) + 6) % 7) + 7);
+      const libresBQ: string[] = [];
+      let totalBQ = 0;
+      for (let iBQ = 0; iBQ < 7; iBQ++) {
+        const fBQ = isoDesde(lunesBQ, iBQ);
+        const nBQ = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.nextCutDate === fBQ).length;
+        totalBQ += nBQ;
+        if (nBQ === 0) libresBQ.push(fecha(fBQ, lang));
+      }
+      return { familia: "huecos", texto: es
+        ? (totalBQ === 0 ? "La semana que viene no trae ningún corte puesto: todos sus días están libres en la agenda." : libresBQ.length ? `La semana que viene solo trae cortes puestos en parte: los días sin nada puesto son ${libresBQ.join(", ")}.` : "La semana que viene lleva cortes puestos todos los días: no hay un día libre.")
+        : (totalBQ === 0 ? "Next week carries no cut booked: all its days are free in the agenda." : libresBQ.length ? `Next week only carries booked cuts in part: the days with nothing booked are ${libresBQ.join(", ")}.` : "Next week carries booked cuts every day: there is no day off.") };
+    }
+    const cargaBQ = new Map<number, number>();
+    for (const rBQ of L.cargaSemanal) cargaBQ.set(rBQ.dow, (cargaBQ.get(rBQ.dow) ?? 0) + rBQ.n);
+    const libresBQ = [1, 2, 3, 4, 5, 6, 0].filter((dBQ) => (cargaBQ.get(dBQ) ?? 0) === 0).map((dBQ) => (es ? DIAS_ES : DIAS_EN)[dBQ]);
+    return { familia: "huecos", texto: es
+      ? (libresBQ.length ? `Los días sin carga en la agenda son los ${libresBQ.join(", ")}.` : "Todos los días de la semana llevan carga en la agenda: no hay un día vacío.")
+      : (libresBQ.length ? `The days with no load in the agenda are ${libresBQ.join(", ")}.` : "Every weekday carries scheduled work: there is no empty day.") };
+  }
+  // El orden dentro del día se declara
+  // (cacería 3BP): el libro trae los cortes
+  // del día sin orden, y la lista se servía
+  // como si trajera uno. Aquí el orden se
+  // declara sin puerta y el día se nombra
+  // entero, sin prometer primero ni último.
+  if (!nombrado && (toks.includes("primero") || toks.includes("primera") || toks.includes("primer") || toks.includes("first") || toks.includes("cierra") || toks.includes("closes") || toks.includes("abre") || toks.includes("opens") || hasPhrase(toks, "va primero") || hasPhrase(toks, "goes first") || ((toks.includes("ultimo") || toks.includes("ultima") || toks.includes("last")) && (toks.includes("cierra") || toks.includes("closes") || toks.includes("termina") || toks.includes("ends")))) &&
+      !toks.includes("pasado") && !toks.includes("pasada") && !hasPhrase(toks, "last week") && !hasPhrase(toks, "last month") &&
+      (toks.includes("manana") || toks.includes("tomorrow") || toks.includes("hoy") || toks.includes("today") || toks.some((t) => DIA_TOK[t] !== undefined))) {
+    const diaNomBP = toks.find((t) => DIA_TOK[t] !== undefined);
+    let fechaBP = L.hoy;
+    if (toks.includes("manana") || toks.includes("tomorrow")) fechaBP = isoDesde(L.hoy, 1);
+    else if (diaNomBP) { const dowBP = DIA_TOK[diaNomBP]; let deltaBP = (dowBP - dowDe(L.hoy) + 7) % 7; fechaBP = isoDesde(L.hoy, deltaBP); }
+    const cortesBP = L.clientes.filter((c) => c.isActive && !c.blacklisted && c.nextCutDate === fechaBP);
+    const listaBP = cortesBP.map((c) => `${c.name} (${usd(c.pricePerCut)})`).join(", ");
+    return { familia: "desconocido", texto: es
+      ? `Eso no lo sé: el libro trae los cortes del día sin orden, no sé quién va primero ni quién cierra. ${fechaBP === L.hoy ? "Hoy" : "Ese día"}, ${fecha(fechaBP, lang)}, tienes ${cortesBP.length} ${cortesBP.length === 1 ? "corte" : "cortes"}${cortesBP.length ? `: ${listaBP}` : ""}.`
+      : `That I do not know: the book carries the day's cuts with no order, I do not know who goes first or who closes. ${fechaBP === L.hoy ? "Today" : "That day"}, ${fecha(fechaBP, lang)}, you have ${cortesBP.length} ${cortesBP.length === 1 ? "cut" : "cuts"}${cortesBP.length ? `: ${listaBP}` : ""}.` };
   }
   // La deuda por su edad y el conteo por
   // trabajos sin pagar (cacerías 3BN y
