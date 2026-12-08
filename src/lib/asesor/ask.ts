@@ -7620,6 +7620,29 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
   }
+  // El conteo de propinantes de un alcance
+  // (cacería 3BJ): los clientes que dejaron
+  // propina no se contaban en ninguna
+  // cuenta: el mes servía su total de
+  // propina, el censo del libro o la falta
+  // de las altas. Aquí se cuentan por su
+  // nombre entre los pagos con propina del
+  // alcance.
+  if (!nombrado && (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
+      (toks.includes("clientes") || toks.includes("clients") || toks.includes("propinantes")) &&
+      (toks.includes("propina") || toks.includes("propinas") || toks.includes("tip") || toks.includes("tips") || toks.includes("propinaron") || toks.includes("tipped"))) {
+    const esAnoBJ = toks.includes("ano") || toks.includes("year");
+    const mesBJ = mesRelativo(L, lang, toks);
+    const conSenalBJ = esAnoBJ || mesBJ !== null || hasPhrase(toks, "este mes") || hasPhrase(toks, "this month") || toks.some((t) => MES_TOK[t] === parseInt(L.hoy.slice(5, 7), 10) - 1);
+    if (conSenalBJ) {
+      const enAlcanceBJ = (f: string) => esAnoBJ ? f.startsWith(L.hoy.slice(0, 4)) : f.startsWith(mesBJ ? mesBJ.ym : L.hoy.slice(0, 7));
+      const propinantesBJ = new Set(L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && (p.propina ?? 0) > 0 && enAlcanceBJ(p.fecha)).map((p) => p.nombre));
+      const nombreAlcanceBJ = esAnoBJ ? (es ? "este año" : "this year") : (mesBJ ? mesBJ.nombre : (es ? "este mes" : "this month"));
+      if (propinantesBJ.size) return { familia: "cobrado", texto: es
+        ? `En ${nombreAlcanceBJ} dejaron propina ${propinantesBJ.size} clientes.`
+        : `In ${nombreAlcanceBJ}, ${propinantesBJ.size} clients left a tip.` };
+    }
+  }
   // Las propinas de la semana antepasada,
   // el que más propina dejó en un mes y el
   // conteo de pagadores de un mes (cacería
