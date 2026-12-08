@@ -7640,6 +7640,71 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
   }
+  // La deuda por su edad y el conteo por
+  // trabajos sin pagar (cacerías 3BN y
+  // 3BO): «hace más de 30 días» se leía
+  // como más de $30 y el conteo de
+  // clientes con trabajos sin pagar
+  // contestaba por el de trabajos. Aquí la
+  // edad acota por los días de la deuda y
+  // los trabajos cuentan a sus clientes.
+  if (!nombrado && (toks.includes("dias") || toks.includes("days")) &&
+      (toks.includes("debe") || toks.includes("deben") || toks.includes("deuda") || toks.includes("owe") || toks.includes("owes") || toks.includes("hace"))) {
+    const digsBN = toks.filter((t) => /^\d+$/.test(t)).map((t) => parseInt(t, 10));
+    const esEntreBN = toks.includes("entre") || toks.includes("between");
+    const esMasBN = hasPhrase(toks, "mas de") || hasPhrase(toks, "more than") || toks.includes("over");
+    const esMenosBN = hasPhrase(toks, "menos de") || hasPhrase(toks, "less than") || toks.includes("under");
+    if (digsBN.length && (esEntreBN || esMasBN || esMenosBN)) {
+      const conEdadBN = deudores(L).map((c) => ({ c, edad: c.unpaidSince ? diasEntre(c.unpaidSince, L.hoy) : -1 })).filter((x) => x.edad >= 0);
+      const selBN = esEntreBN && digsBN.length >= 2
+        ? conEdadBN.filter((x) => x.edad >= Math.min(digsBN[0], digsBN[1]) && x.edad <= Math.max(digsBN[0], digsBN[1]))
+        : esMasBN ? conEdadBN.filter((x) => x.edad > digsBN[0]) : conEdadBN.filter((x) => x.edad < digsBN[0]);
+      const pideConteoBN = toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || hasPhrase(toks, "how many");
+      const corteBN = esEntreBN && digsBN.length >= 2 ? (es ? `entre ${Math.min(digsBN[0], digsBN[1])} y ${Math.max(digsBN[0], digsBN[1])} días` : `between ${Math.min(digsBN[0], digsBN[1])} and ${Math.max(digsBN[0], digsBN[1])} days`) : (es ? `${esMasBN ? "más" : "menos"} de ${digsBN[0]} días` : `${esMasBN ? "over" : "under"} ${digsBN[0]} days`);
+      if (pideConteoBN) return { familia: "deuda", texto: es
+        ? `${selBN.length} ${selBN.length === 1 ? "cliente debe" : "clientes deben"} hace ${corteBN}.`
+        : `${selBN.length} ${selBN.length === 1 ? "client has owed" : "clients have owed"} for ${corteBN}.` };
+      const totalBN = selBN.reduce((t, x) => t + (x.c.balance ?? 0), 0);
+      const listaBN = selBN.map((x) => `${x.c.name}: ${usd(x.c.balance ?? 0)}`).join("; ");
+      return { familia: "deuda", texto: es
+        ? `Los que deben hace ${corteBN} te deben ${usd(totalBN)} entre ${selBN.length}${selBN.length ? `: ${listaBN}` : ""}.`
+        : `Those who have owed for ${corteBN} owe you ${usd(totalBN)} across ${selBN.length}${selBN.length ? `: ${listaBN}` : ""}.` };
+    }
+  }
+  if (!nombrado && (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
+      (toks.includes("clientes") || toks.includes("clients")) && (toks.includes("trabajos") || toks.includes("jobs")) &&
+      (hasPhrase(toks, "sin pagar") || toks.includes("unpaid") || toks.includes("deben") || toks.includes("debe") || toks.includes("owe") || toks.includes("owes"))) {
+    const NUMTRAB = new Map<string, number>([["un", 1], ["uno", 1], ["one", 1], ["dos", 2], ["two", 2], ["tres", 3], ["three", 3], ["cuatro", 4], ["four", 4]]);
+    const digTrab = toks.find((t) => /^\d+$/.test(t));
+    const palabraTrab = toks.find((t) => NUMTRAB.has(t));
+    const nTrab = digTrab !== undefined ? parseInt(digTrab, 10) : (palabraTrab !== undefined ? (NUMTRAB.get(palabraTrab) as number) : null);
+    const conTrab = deudores(L).filter((c) => (c.unpaidJobs ?? 0) > 0);
+    const esMasTrab = hasPhrase(toks, "o mas") || hasPhrase(toks, "or more") || toks.includes("mas") && nTrab !== null && hasPhrase(toks, "tres o mas") || hasPhrase(toks, "three or more");
+    if (nTrab === null) return { familia: "deuda", texto: es
+      ? `${conTrab.length} ${conTrab.length === 1 ? "cliente tiene" : "clientes tienen"} trabajos sin pagar.`
+      : `${conTrab.length} ${conTrab.length === 1 ? "client has" : "clients have"} unpaid jobs.` };
+    const selTrab = esMasTrab ? conTrab.filter((c) => (c.unpaidJobs ?? 0) >= nTrab) : conTrab.filter((c) => (c.unpaidJobs ?? 0) === nTrab);
+    const nombresTrab = selTrab.map((c) => c.name).join(", ");
+    return { familia: "deuda", texto: es
+      ? `${selTrab.length} ${selTrab.length === 1 ? "cliente debe" : "clientes deben"} ${esMasTrab ? `${nTrab} o más` : nTrab} ${nTrab === 1 && !esMasTrab ? "trabajo" : "trabajos"} sin pagar${selTrab.length ? `: ${nombresTrab}` : ""}.`
+      : `${selTrab.length} ${selTrab.length === 1 ? "client owes" : "clients owe"} ${esMasTrab ? `${nTrab} or more` : nTrab} unpaid ${nTrab === 1 && !esMasTrab ? "job" : "jobs"}${selTrab.length ? `: ${nombresTrab}` : ""}.` };
+  }
+  // El conteo de huecos de contacto
+  // (cacería 3BM): preguntado por su
+  // conteo, el hueco de un dato salía en
+  // la lista entera de la falta, sin
+  // contar. Aquí cada hueco cuenta los
+  // suyos y los nombra.
+  if (!nombrado && (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
+      (toks.includes("telefono") || toks.includes("phone") || toks.includes("direccion") || toks.includes("address")) &&
+      (toks.includes("no") || toks.includes("sin") || toks.includes("not") || toks.includes("without") || toks.includes("ningun") || toks.includes("ninguno"))) {
+    const esTelBM = toks.includes("telefono") || toks.includes("phone");
+    const sinDatoBM = activos(L).filter((c) => esTelBM ? !c.phone : !c.address);
+    const nombresBM = sinDatoBM.map((c) => c.name).join(", ");
+    return { familia: "falta", texto: es
+      ? `${sinDatoBM.length} ${sinDatoBM.length === 1 ? "cliente" : "clientes"} no ${sinDatoBM.length === 1 ? "tiene" : "tienen"} ${esTelBM ? "teléfono" : "dirección"} anotado${sinDatoBM.length ? `: ${nombresBM}` : ""}.`
+      : `${sinDatoBM.length} ${sinDatoBM.length === 1 ? "client" : "clients"} ${sinDatoBM.length === 1 ? "has" : "have"} no ${esTelBM ? "phone" : "address"} noted${sinDatoBM.length ? `: ${nombresBM}` : ""}.` };
+  }
   // La deuda con filtro de monto trae su
   // total (cacería 3BK): preguntada por su
   // cuánto, la deuda de los de más de una
