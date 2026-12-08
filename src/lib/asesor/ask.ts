@@ -3505,6 +3505,7 @@ function respTiempoRelativo(L: Lectura, lang: Lang, toks: string[]): Respuesta |
   // palabra de pago, de propina ni de deuda que la
   // lleve a otra cuenta.
   const pideVinieron = (tiene("quien") || tiene("quienes") || tiene("who")) &&
+    !frase("mas trabajo") && !frase("most work") && !frase("more work") &&
     !tiene("pago") && !tiene("pagaron") && !tiene("paid") && !tiene("propina") && !tiene("propinas") && !tiene("tip") && !tiene("tips") &&
     !tiene("debe") && !tiene("deben") && !tiene("owe") && !tiene("owes") && !tiene("owed") && !tiene("owing") &&
     !tiene("vendra") && !tiene("vendran") && !tiene("viene") && !tiene("vienen") && !tiene("comes") && !tiene("come") && !tiene("agendado") && !tiene("booked") && !tiene("tiene") && !tiene("tienen") &&
@@ -3649,6 +3650,7 @@ function respTiempoRelativo(L: Lectura, lang: Lang, toks: string[]): Respuesta |
     // los hechos del mes, por cliente distinto, en
     // el orden en que aparecen.
     if ((tiene("quien") || tiene("quienes") || tiene("who")) &&
+        !frase("mas trabajo") && !frase("most work") && !frase("more work") &&
         !tiene("pago") && !tiene("pagaron") && !tiene("paid") && !tiene("propina") && !tiene("propinas") && !tiene("tip") && !tiene("tips") &&
         !tiene("debe") && !tiene("deben") && !tiene("owe") && !tiene("owes")) {
       const vistosV = new Set<string>();
@@ -7592,6 +7594,52 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
   }
+  // El cliente con más trabajo de un mes
+  // nombrado (cacería 3BD): su brazo vive en
+  // la suma compuesta, pero las formas con
+  // «hice» y la inglesa caían antes en la
+  // lista de los que vinieron o en el total
+  // del mes. Se compone aquí, con la misma
+  // cuenta: la suma de los hechos del mes
+  // por cliente.
+  if (!nombrado && (hasPhrase(toks, "mas trabajo") || hasPhrase(toks, "most work") || hasPhrase(toks, "more work")) &&
+      (toks.some((t) => MES_TOK[t] !== undefined) || hasPhrase(toks, "este mes") || hasPhrase(toks, "this month")) &&
+      !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("pago") && !toks.includes("pagos") && !toks.includes("paid")) {
+    const mesMT = mesRelativo(L, lang, toks);
+    const ymMT = mesMT ? mesMT.ym : L.hoy.slice(0, 7);
+    const sumasMT = new Map<string, number>();
+    for (const h of L.hechos) if (h.fecha.startsWith(ymMT)) sumasMT.set(h.nombre, (sumasMT.get(h.nombre) ?? 0) + h.monto);
+    if (sumasMT.size) {
+      const [nombreMT, totalMT] = [...sumasMT.entries()].sort((a, b) => b[1] - a[1])[0];
+      const tokMesMT = toks.find((t) => MES_TOK[t] !== undefined);
+      const nombreMesMT = mesMT ? mesMT.nombre : (tokMesMT !== undefined ? (es ? MESES_ES[MES_TOK[tokMesMT]] : MESES_EN[MES_TOK[tokMesMT]]) : (es ? "este mes" : "this month"));
+      return { familia: "hecho", texto: es
+        ? `Quien más trabajo hizo en ${nombreMesMT} fue ${nombreMT}: ${usd(totalMT)} de trabajo hecho.`
+        : `The one who did the most work in ${nombreMesMT} was ${nombreMT}: ${usd(totalMT)} of work done.` };
+    }
+  }
+  // El cliente más antiguo por su primer
+  // trabajo (cacería 3AX): la falta asentada
+  // decía que el libro no guarda la fecha del
+  // primer trabajo, y la lectura sí la guarda
+  // por cliente. Cuando la trae, el más antiguo
+  // se nombra por ella, con su base dicha;
+  // cuando no la trae, la falta sigue.
+  if (!nombrado && (((toks.includes("antiguo") || toks.includes("antigua") || toks.includes("oldest")) &&
+      (toks.includes("cliente") || toks.includes("client") || toks.includes("quien") || toks.includes("quienes") || toks.includes("who"))) ||
+      hasPhrase(toks, "lleva mas tiempo") || hasPhrase(toks, "mas tiempo conmigo") || hasPhrase(toks, "been with me the longest") || hasPhrase(toks, "longest with me")) &&
+      !toks.includes("deuda") && !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("sin")) {
+    const conPrimero = L.porCliente.filter((p) => p.primerHecho);
+    if (conPrimero.length) {
+      const minPrim = conPrimero.map((p) => p.primerHecho!).sort()[0];
+      const viejos = conPrimero.filter((p) => p.primerHecho === minPrim)
+        .map((p) => L.clientes.find((c) => c.id === p.id)?.name).filter((n): n is string => !!n);
+      const conAnoPrim = minPrim.slice(0, 4) !== L.hoy.slice(0, 4) ? (es ? `${fecha(minPrim, lang)} de ${minPrim.slice(0, 4)}` : `${fecha(minPrim, lang)}, ${minPrim.slice(0, 4)}`) : fecha(minPrim, lang);
+      if (viejos.length) return { familia: "cliente", texto: es
+        ? `Por su primer trabajo anotado, ${viejos.length > 1 ? "los clientes más antiguos son" : "tu cliente más antiguo es"} ${viejos.join(", ")}: su primer trabajo es del ${conAnoPrim}.`
+        : `By their first noted job, your ${viejos.length > 1 ? "oldest clients are" : "oldest client is"} ${viejos.join(", ")}: their first job is from ${conAnoPrim}.` };
+    }
+  }
   // Los días de un mes por su conteo (cacería
   // 3BC): los días con pagos de un mes nombrado
   // contestaban con los del mes en curso, y los
@@ -9921,6 +9969,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       // verbo de cuenta, la llamada también se abre
       // para esa forma, cercada como en su función.
       ((toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
+        !hasPhrase(toks, "mas trabajo") && !hasPhrase(toks, "most work") && !hasPhrase(toks, "more work") &&
         !toks.includes("pago") && !toks.includes("pagaron") && !toks.includes("paid") && !toks.includes("propina") && !toks.includes("propinas") && !toks.includes("tip") && !toks.includes("tips") &&
         !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("owes") && !toks.includes("owed") && !toks.includes("owing") &&
         !toks.includes("vendra") && !toks.includes("vendran") && !toks.includes("viene") && !toks.includes("vienen") && !toks.includes("comes") && !toks.includes("come") && !toks.includes("agendado") && !toks.includes("booked") && !toks.includes("tiene") && !toks.includes("tienen") &&
