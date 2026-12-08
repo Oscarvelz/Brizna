@@ -7620,6 +7620,59 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
   }
+  // Las propinas de la semana antepasada,
+  // el que más propina dejó en un mes y el
+  // conteo de pagadores de un mes (cacería
+  // 3BI): la antepasada caía en el cobrado
+  // de su semana, el de más propina en el
+  // cobrado de su mes, y los pagadores del
+  // mes no se contaban en ninguna cuenta.
+  if (!nombrado && (toks.includes("propina") || toks.includes("propinas") || toks.includes("tip") || toks.includes("tips") || toks.includes("tipped")) &&
+      (toks.includes("antepasada") || hasPhrase(toks, "week before last"))) {
+    const dowHoyBI = new Date(L.hoy + "T12:00:00Z").getUTCDay();
+    const lunesBI = isoDesde(L.hoy, -(((dowHoyBI + 6) % 7)));
+    const desdeBI = isoDesde(lunesBI, -14), hastaBI = isoDesde(lunesBI, -8);
+    const conPropBI = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && (p.propina ?? 0) > 0 && p.fecha >= desdeBI && p.fecha <= hastaBI);
+    const sumaBI = conPropBI.reduce((t, p) => t + (p.propina ?? 0), 0);
+    return { familia: "cobrado", texto: es
+      ? `De propina van ${usd(sumaBI)} la semana antepasada, en ${conPropBI.length} ${conPropBI.length === 1 ? "pago" : "pagos"} con propina, declarado aparte de lo cobrado por trabajo.`
+      : `Tips come to ${usd(sumaBI)} the week before last, in ${conPropBI.length} ${conPropBI.length === 1 ? "payment" : "payments"} with a tip, declared apart from what was collected for work.` };
+  }
+  if (!nombrado && (toks.includes("quien") || toks.includes("who")) && (toks.includes("mas") || toks.includes("most")) &&
+      (toks.includes("propina") || toks.includes("propinas") || toks.includes("tip") || toks.includes("tips") || toks.includes("propino") || toks.includes("tipped")) &&
+      (mesRelativo(L, lang, toks) !== null || hasPhrase(toks, "este mes") || hasPhrase(toks, "this month") || toks.some((t) => MES_TOK[t] === parseInt(L.hoy.slice(5, 7), 10) - 1))) {
+    const mesBI = mesRelativo(L, lang, toks);
+    const ymBI = mesBI ? mesBI.ym : L.hoy.slice(0, 7);
+    const conPropMesBI = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && (p.propina ?? 0) > 0 && p.fecha.startsWith(ymBI));
+    if (conPropMesBI.length) {
+      const maxBI = Math.max(...conPropMesBI.map((p) => p.propina ?? 0));
+      const duenosBI = conPropMesBI.filter((p) => (p.propina ?? 0) === maxBI);
+      const nombresBI = [...new Set(duenosBI.map((p) => p.nombre))];
+      const nombreMesBI = mesBI ? mesBI.nombre : (es ? "este mes" : "this month");
+      return { familia: "cobrado", texto: es
+        ? (nombresBI.length > 1
+          ? `La propina más grande de ${nombreMesBI} fue de ${usd(maxBI)}, y la dejaron ${nombresBI.length} clientes: ${nombresBI.join(", ")}.`
+          : `La propina más grande de ${nombreMesBI} la dejó ${nombresBI[0]}: ${usd(maxBI)}.`)
+        : (nombresBI.length > 1
+          ? `The biggest tip of ${nombreMesBI} was ${usd(maxBI)}, and ${nombresBI.length} clients left it: ${nombresBI.join(", ")}.`
+          : `The biggest tip of ${nombreMesBI} was left by ${nombresBI[0]}: ${usd(maxBI)}.`) };
+    }
+  }
+  if (!nombrado && (toks.includes("cuantos") || toks.includes("cuantas") || toks.includes("conteo") || toks.includes("cuenta") || hasPhrase(toks, "how many")) &&
+      (toks.includes("clientes") || toks.includes("clients") || toks.includes("pagadores") || toks.includes("payers")) &&
+      (toks.includes("pagaron") || toks.includes("pagos") || toks.includes("paid")) &&
+      (mesRelativo(L, lang, toks) !== null || hasPhrase(toks, "este mes") || hasPhrase(toks, "this month") || toks.some((t) => MES_TOK[t] === parseInt(L.hoy.slice(5, 7), 10) - 1)) &&
+      !toks.includes("nunca") && !toks.includes("never")) {
+    const mesBI = mesRelativo(L, lang, toks);
+    const ymBI = mesBI ? mesBI.ym : L.hoy.slice(0, 7);
+    if (ymBI) {
+      const pagadoresBI = new Set(L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.fecha.startsWith(ymBI)).map((p) => p.nombre));
+      const nombreMesBI = mesBI ? mesBI.nombre : (es ? "este mes" : "this month");
+      if (pagadoresBI.size) return { familia: "cobrado", texto: es
+        ? `En ${nombreMesBI} pagaron ${pagadoresBI.size} clientes.`
+        : `In ${nombreMesBI}, ${pagadoresBI.size} clients paid.` };
+    }
+  }
   // Los alcances del año y la deuda de los
   // de una vez (cacería 3BH): el conteo de
   // clientes del año caía en la falta de las
