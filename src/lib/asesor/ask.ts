@@ -965,6 +965,18 @@ function respCobrado(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     if (toks.includes("quien") || toks.includes("who") || toks.includes("grande") || toks.includes("largest") || toks.includes("biggest") || toks.includes("mayor")) {
       const mayorP = [...conPropina].sort((a, b) => b.propina - a.propina)[0];
       if (mayorP) {
+        // El empate en la propina mayor se
+        // declara con todas sus dueñas
+        // (cacería 3BF): diciembre empata a
+        // $15 entre dos pagos del mismo día.
+        const empatadasP = conPropina.filter((p) => p.propina === mayorP.propina);
+        if (empatadasP.length > 1) {
+          const restoEmp = empatadasP.slice(1).map((p) => `${p.nombre}: ${usd(p.propina)}, el ${fecha(p.fecha, lang)}`).join("; ");
+          const restoEmpEn = empatadasP.slice(1).map((p) => `${p.nombre}: ${usd(p.propina)}, on ${fecha(p.fecha, lang)}`).join("; ");
+          return { familia: "cobrado", texto: es
+            ? `La propina más grande de ${ventanaTxt(v, lang)} fue de ${mayorP.nombre}: ${usd(mayorP.propina)}, el ${fecha(mayorP.fecha, lang)}, empatada con ${restoEmp}.`
+            : `The largest tip of ${ventanaTxt(v, lang)} was from ${mayorP.nombre}: ${usd(mayorP.propina)}, on ${fecha(mayorP.fecha, lang)}, tied with ${restoEmpEn}.` };
+        }
         return { familia: "cobrado", texto: es
           ? `La propina más grande de ${ventanaTxt(v, lang)} fue de ${mayorP.nombre}: ${usd(mayorP.propina)}, el ${fecha(mayorP.fecha, lang)}.`
           : `The largest tip of ${ventanaTxt(v, lang)} was from ${mayorP.nombre}: ${usd(mayorP.propina)}, on ${fecha(mayorP.fecha, lang)}.` };
@@ -3626,8 +3638,13 @@ function respTiempoRelativo(L: Lectura, lang: Lang, toks: string[]): Respuesta |
         (tiene("grande") || tiene("mayor") || tiene("biggest") || tiene("largest"))) {
       const delMesP = L.pagos.filter((p) => (p.clase === "paid" || p.clase === "prepaid") && p.propina > 0 && p.fecha.startsWith(mes.ym));
       const mayorPM = delMesP.sort((a, b) => b.propina - a.propina)[0];
+      // El empate se declara también aquí
+      // (cacería 3BF), como en la ventana.
+      const empatPM = mayorPM ? delMesP.filter((p) => p.propina === mayorPM.propina) : [];
       return { familia: "cobrado", texto: mayorPM
-        ? (es ? `La propina más grande de ${mes.nombre} fue de ${mayorPM.nombre}: ${usd(mayorPM.propina)}, el ${fecha(mayorPM.fecha, lang)}.` : `The biggest tip in ${mes.nombre} was from ${mayorPM.nombre}: ${usd(mayorPM.propina)}, on ${fecha(mayorPM.fecha, lang)}.`)
+        ? (empatPM.length > 1
+          ? (es ? `La propina más grande de ${mes.nombre} fue de ${mayorPM.nombre}: ${usd(mayorPM.propina)}, el ${fecha(mayorPM.fecha, lang)}, empatada con ${empatPM.slice(1).map((p) => `${p.nombre}: ${usd(p.propina)}, el ${fecha(p.fecha, lang)}`).join("; ")}.` : `The biggest tip in ${mes.nombre} was from ${mayorPM.nombre}: ${usd(mayorPM.propina)}, on ${fecha(mayorPM.fecha, lang)}, tied with ${empatPM.slice(1).map((p) => `${p.nombre}: ${usd(p.propina)}, on ${fecha(p.fecha, lang)}`).join("; ")}.`)
+          : (es ? `La propina más grande de ${mes.nombre} fue de ${mayorPM.nombre}: ${usd(mayorPM.propina)}, el ${fecha(mayorPM.fecha, lang)}.` : `The biggest tip in ${mes.nombre} was from ${mayorPM.nombre}: ${usd(mayorPM.propina)}, on ${fecha(mayorPM.fecha, lang)}.`))
         : (es ? `En ${mes.nombre} no hay ninguna propina anotada.` : `In ${mes.nombre} there is no noted tip.`) };
     }
     // El total de propina de un mes nombrado (cacería
@@ -7598,6 +7615,43 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     return { familia: "hecho", texto: hs.length
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
+  }
+  // Las caras de menos del trabajo y de la
+  // deuda (cacería 3BF): la que menos trabajo
+  // tiene en un mes no se nombraba, y el
+  // deudor más chico caía en la lista entera
+  // en sus formas de «chico». La de menos
+  // trabajo sale de la suma de los hechos del
+  // mes por cliente, por su mínimo; el deudor
+  // más chico, del saldo menor.
+  if (!nombrado && (hasPhrase(toks, "menos trabajo") || hasPhrase(toks, "least work")) &&
+      (toks.some((t) => MES_TOK[t] !== undefined) || hasPhrase(toks, "este mes") || hasPhrase(toks, "this month")) &&
+      !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("pago") && !toks.includes("pagos") && !toks.includes("paid")) {
+    const mesMen = mesRelativo(L, lang, toks);
+    const ymMen = mesMen ? mesMen.ym : L.hoy.slice(0, 7);
+    const sumasMen = new Map<string, number>();
+    for (const h of L.hechos) if (h.fecha.startsWith(ymMen)) sumasMen.set(h.nombre, (sumasMen.get(h.nombre) ?? 0) + h.monto);
+    if (sumasMen.size) {
+      const minMen = Math.min(...sumasMen.values());
+      const nombresMen = [...sumasMen.entries()].filter(([, t]) => t === minMen).map(([n]) => n);
+      const tokMesMen = toks.find((t) => MES_TOK[t] !== undefined);
+      const nombreMesMen = mesMen ? mesMen.nombre : (tokMesMen !== undefined ? (es ? MESES_ES[MES_TOK[tokMesMen]] : MESES_EN[MES_TOK[tokMesMen]]) : (es ? "este mes" : "this month"));
+      return { familia: "hecho", texto: es
+        ? `Quien menos trabajo hizo en ${nombreMesMen} fue ${nombresMen.join(", ")}: ${usd(minMen)} de trabajo hecho.`
+        : `The one who did the least work in ${nombreMesMen} was ${nombresMen.join(", ")}: ${usd(minMen)} of work done.` };
+    }
+  }
+  if (!nombrado && (toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
+      (toks.includes("chico") || toks.includes("chica") || toks.includes("smallest")) &&
+      (toks.includes("deudor") || toks.includes("deudores") || toks.includes("deuda") || toks.includes("debe") || toks.includes("deben") || toks.includes("debtor") || toks.includes("debtors") || toks.includes("owe") || toks.includes("owes"))) {
+    const deuds = deudores(L);
+    if (deuds.length) {
+      const minD = Math.min(...deuds.map((c) => c.balance ?? 0));
+      const chicos = deuds.filter((c) => (c.balance ?? 0) === minD);
+      return { familia: "deuda", texto: es
+        ? `Quien menos te debe es ${chicos.map((c) => nombreCorto(c)).join(", ")}: ${usd(minD)}${chicos[0].unpaidSince ? `, desde el ${fecha(chicos[0].unpaidSince, lang)}` : ""}.`
+        : `The one who owes you the least is ${chicos.map((c) => nombreCorto(c)).join(", ")}: ${usd(minD)}${chicos[0].unpaidSince ? `, since ${fecha(chicos[0].unpaidSince, lang)}` : ""}.` };
+    }
   }
   // Las cabezas del año y del mes pasado, y
   // el conteo de trabajos de hoy (cacería
