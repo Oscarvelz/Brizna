@@ -7421,7 +7421,12 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       !toks.includes("veces") && !toks.includes("times") &&
       !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("owes") &&
       !hasPhrase(toks, "has to pay") && !hasPhrase(toks, "have to pay") &&
-      !toks.includes("will") && !hasPhrase(toks, "next month")) {
+      !toks.includes("will") && !hasPhrase(toks, "next month") &&
+      // Con un mes nombrado en el pasado, la
+      // cabeza de ese mes se compone en su
+      // despacho (cacería 3BE), no en el ranking
+      // del año.
+      mesRelativo(L, lang, toks) === null) {
     return respCobrado(L, lang, toks);
   }
   // La propina de un día (cacería 3AJ): preguntada
@@ -7611,9 +7616,20 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       const maxV = Math.max(...conValor.map((p) => p.valor12 ?? 0));
       const cabezas = conValor.filter((p) => (p.valor12 ?? 0) === maxV)
         .map((p) => L.clientes.find((c) => c.id === p.id)?.name).filter((n): n is string => !!n);
-      if (cabezas.length) return { familia: "hecho", texto: es
+      if (cabezas.length) return { familia: "fieles", texto: es
         ? `Quien más trabajo hizo este año fue ${cabezas.join(", ")}: ${usd(maxV)} de trabajo en los últimos 12 meses.`
         : `The one who did the most work this year was ${cabezas.join(", ")}: ${usd(maxV)} of work in the last 12 months.` };
+    }
+    // Sin valor de 12 meses en la lectura, la
+    // cabeza del año sale de los hechos del
+    // año anotados, con esa base dicha.
+    const sumasAno = new Map<string, number>();
+    for (const h of L.hechos) if (h.fecha.startsWith(L.hoy.slice(0, 4))) sumasAno.set(h.nombre, (sumasAno.get(h.nombre) ?? 0) + h.monto);
+    if (sumasAno.size) {
+      const [nombreAno, totalAno] = [...sumasAno.entries()].sort((a, b) => b[1] - a[1])[0];
+      return { familia: "hecho", texto: es
+        ? `Quien más trabajo hizo este año fue ${nombreAno}: ${usd(totalAno)} de trabajo anotado este año.`
+        : `The one who did the most work this year was ${nombreAno}: ${usd(totalAno)} of noted work this year.` };
     }
   }
   if (!nombrado && (toks.includes("quien") || toks.includes("quienes") || toks.includes("who")) &&
