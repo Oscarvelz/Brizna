@@ -7428,7 +7428,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // deuda. Lo borrado sigue en su frontera.
   const nomNotas = clienteNombrado(L, toks);
   const tieneNotas = !!(nomNotas && ((nomNotas.notes ?? "").trim() || (nomNotas.richNotes ?? "").replace(/<[^>]*>/g, "").trim() || (nomNotas.cue ?? "").trim() || (nomNotas.standingExtras ?? []).length));
-  if (!tieneNotas && (toks.includes("nota") || toks.includes("notas") || toks.includes("note") || toks.includes("notes") || toks.includes("anote")) &&
+  if (!tieneNotas && !hasPhrase(toks, "sin notas") && !hasPhrase(toks, "no notes") && !hasPhrase(toks, "how many") && !toks.includes("cuantas") && !toks.includes("cuantos") && (toks.includes("nota") || toks.includes("notas") || toks.includes("note") || toks.includes("notes") || toks.includes("anote")) &&
       !toks.includes("borraste") && !toks.includes("borraron") && !toks.includes("borrado") && !toks.includes("borrada") && !toks.includes("borrados") && !toks.includes("deleted") && !toks.includes("erased") &&
       (toks.includes("dice") || toks.includes("say") || toks.includes("says") || toks.includes("anote") || toks.includes("escribi") || toks.includes("escribio") || toks.includes("write") || toks.includes("wrote") || toks.includes("hice") || toks.includes("made") || toks.includes("make") || toks.includes("makes") || toks.includes("guardadas") || toks.includes("guardados") || toks.includes("guardan") || toks.includes("guarda") || toks.includes("saved") || toks.includes("kept") || toks.includes("reciente") || toks.includes("recent") || toks.includes("ultima") || toks.includes("ultimo") || toks.includes("last") || toks.includes("buscar") || toks.includes("search") || toks.includes("leerme") || toks.includes("leer") || toks.includes("read") || toks.includes("trae") || toks.includes("traen") || toks.includes("carry") || toks.includes("menciona") || toks.includes("mencionan") || toks.includes("mention") || toks.includes("mentions") || toks.includes("donde") || toks.includes("where") || toks.includes("tengo") || toks.includes("have") || toks.includes("sobre") || toks.includes("about") || toks.includes("palabra") || toks.includes("word") || toks.includes("habla") || toks.includes("talk") || toks.includes("vieja") || toks.includes("viejo") || toks.includes("oldest") || toks.includes("hay") || toks.includes("dictarme") || toks.includes("dictate"))) {
     return { familia: "desconocido", texto: nomNotas
@@ -7653,7 +7653,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     const hayPreguntaW = idxPreguntaW === 0 || (idxPreguntaW === 1 && toks[idxPreguntaW] !== "que") ||
       // Un movimiento hipotético es lectura, no una
       // orden de escritura (cacería 3BT).
-      toks.includes("si") || toks.includes("if") || hasPhrase(toks, "sin cambiar") || hasPhrase(toks, "without changing");
+      toks.includes("si") || toks.includes("if") || hasPhrase(toks, "sin cambiar") || hasPhrase(toks, "without changing") || hasPhrase(toks, "sin extras");
     if (!hayPreguntaW) {
       const verboW = ["anota", "anotame", "apunta", "apuntame", "agrega", "agregale", "agregame", "anade", "saca", "sacalo", "sacala", "pon", "ponle", "ponla", "subele", "sube", "bajale", "baja", "cambiale", "archiva", "archivalo", "reactiva", "bloquea", "bloquealo", "recuerda", "recuerdame", "recordame", "corrige", "corrigelo", "deshaz", "escribe", "escribeme", "quita", "quitale", "marca", "marcalo", "pasa", "pasale"].some((w) => toks.includes(w)) ||
         ["write", "note", "add", "remove", "set", "update", "archive", "remind", "block", "raise", "lower"].includes(toks[0]) || hasPhrase(toks, "write down");
@@ -7749,6 +7749,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   }
   const rAno = respOlasAno(L, lang, toks, clienteNombrado(L, toks));
   if (rAno) return rAno;
+  const rSalud = respOlasSalud(L, lang, toks, clienteNombrado(L, toks));
+  if (rSalud) return rSalud;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -12928,7 +12930,7 @@ function respOlasAno(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow
         ? `Mañana se mueven ${manana.length} cortes por ${usd(suma(manana))}: ${lista(manana)}.${orden[0]?.lastCutDate ? ` Quien menos puede esperar es ${orden[0].name}, con ${diasEntre(orden[0].lastCutDate, L.hoy)} días sin corte.` : ""} Ninguna fecha nueva está puesta; avisarles y moverlos es tuyo, yo no mando mensajes.`
         : `Tomorrow ${manana.length} cuts for ${usd(suma(manana))} would move: ${lista(manana)}.${orden[0]?.lastCutDate ? ` The one who can least wait is ${orden[0].name}, ${diasEntre(orden[0].lastCutDate, L.hoy)} days without a cut.` : ""} No new date is booked; telling them and moving them is yours, I do not send messages.` };
     }
-    if (t("ayudante", "helper", "me cubre", "alguien me cubre")) {
+    if (t("ayudante", "ayudantes", "helper", "me cubre", "alguien me cubre")) {
       return { familia: "hoy", texto: es
         ? `La lectura no tiene equipo ni ayudantes, así que no hay reparto que darte. Lo que habría que cubrir${isoDia ? ` desde el ${fecha(isoDia, lang)}` : ""} son ${tramo.length} cortes puestos por ${usd(suma(tramo))}: ${lista(tramo)}. Quién los hace y con qué acuerdo no vive en el libro.`
         : `The reading has no team or helpers, so there is no split to give you. What would need covering${isoDia ? ` from ${fecha(isoDia, lang)}` : ""} is ${tramo.length} booked cuts for ${usd(suma(tramo))}: ${lista(tramo)}. Who does them and on what terms does not live in the book.` };
@@ -12955,7 +12957,7 @@ function respOlasAno(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow
   }
   // Lo que el jardinero le dice a su gente: cifras
   // exactas, límite dicho y la puerta real de la ficha.
-  if (t("mensaje", "mensajes", "le digo", "les digo", "le escribo", "les escribo", "escribirles", "escribo hoy", "confirmo", "confirmaciones", "confirmar", "cobrarle", "que le pongo", "what do i tell", "who do i write", "who do i confirm", "who do i tell", "when do i write", "aviso de", "le aviso", "dormidos", "precio nuevo", "subirle", "credito que", "pendientes cuales", "le explico", "la subida", "write to", "empiezo a escribir", "should i write") &&
+  if (t("mensaje", "mensajes", "le digo", "les digo", "le escribo", "les escribo", "escribirles", "escribo hoy", "confirmo", "confirmaciones", "confirmar", "cobrarle", "sin pelear", "que le pongo", "what do i tell", "who do i write", "who do i confirm", "who do i tell", "when do i write", "aviso de", "le aviso", "dormidos", "precio nuevo", "subirle", "credito que", "pendientes cuales", "le explico", "la subida", "write to", "empiezo a escribir", "should i write") &&
       !t("me confirmo", "puedes mandar", "can you send", "deberia cobrarle", "debo cobrarle", "cliente nuevo", "deberia subirle", "cobrarle mas", "sin cobrarle", "puedes enviar", "can you send", "enviarle", "send ana", "mandale", "escribele tu")) {
     const puerta = es ? "Yo no mando mensajes; desde la ficha la app abre WhatsApp o SMS con tu texto." : "I do not send messages; from the file the app opens WhatsApp or SMS with your text.";
     const manana = puestos.filter((c) => c.nextCutDate === isoDesde(L.hoy, 1));
@@ -13049,6 +13051,174 @@ function respOlasAno(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow
     return { familia: "hoy", texto: es
       ? `${isoDia ? `El ${fecha(isoDia, lang)} lleva ${diaPuestos.length} cortes puestos por ${usd(suma(diaPuestos))}${diaPuestos.length ? `: ${lista(diaPuestos)}` : ""}. ` : flojos[0] ? `El día escrito más flojo es el ${fecha(flojos[0].d, lang)} con ${flojos[0].cs.length} cortes. ` : ""}Candidatos por ritmo, sin pausa ni temporada: ${pasados.slice(0, 8).map((x) => `${x.c.name} (${x.pasado} días pasados${x.c.nextCutDate ? ", ya puesto" : ", sin fecha"}, ${usd(x.c.pricePerCut)})`).join("; ")}. En total ${sinF.length} sin fecha y ${pasados.length} pasados de ritmo. ${noCap}`
       : `${isoDia ? `${fecha(isoDia, lang)} carries ${diaPuestos.length} cuts booked for ${usd(suma(diaPuestos))}${diaPuestos.length ? `: ${lista(diaPuestos)}` : ""}. ` : flojos[0] ? `The lightest written day is ${fecha(flojos[0].d, lang)} with ${flojos[0].cs.length} cuts. ` : ""}Candidates by rhythm, no pause or season: ${pasados.slice(0, 8).map((x) => `${x.c.name} (${x.pasado} days past${x.c.nextCutDate ? ", already booked" : ", no date"}, ${usd(x.c.pricePerCut)})`).join("; ")}. In all ${sinF.length} with no date and ${pasados.length} past rhythm. ${noCap}` };
+  }
+  return null;
+}
+
+// Las olas 3CC a 3CG (2026-12-11): la salud del libro,
+// los extras, crecer por la calle, el dinero de la casa
+// y el descanso, con los días excluidos y las vacaciones
+// ya viajando en la lectura.
+function respOlasSalud(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const deu = deudores(L);
+  const deuda = deu.reduce((s, c) => s + c.balance, 0);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy)
+    .sort((a, b) => a.nextCutDate!.localeCompare(b.nextCutDate!));
+  const suma = (cs: ClientRow[]) => cs.reduce((s, c) => s + (c.pricePerCut ?? 0), 0);
+  const hDesde = L.hechos.map((h) => h.fecha).sort()[0];
+  const ventana = es ? `Ventana del libro que viaja: trabajo desde el ${hDesde ? fecha(hDesde, lang) : "sin trabajos"}.` : `Traveling book window: work from ${hDesde ? fecha(hDesde, lang) : "no jobs"}.`;
+
+  // Salud del libro.
+  const sinTel = act.filter((c) => !c.phone);
+  const sinDir = act.filter((c) => !c.address);
+  const conNotas = act.filter((c) => (c.notes ?? "").trim() || (c.richNotes ?? "").replace(/<[^>]*>/g, "").trim());
+  const conHora = act.filter((c) => c.arrivalTime);
+  const medidos = medidosTodos(L);
+  if (!nombrado && t("salud del libro", "salud de mi libro", "huecos del libro", "que arreglo primero", "healthy is my book", "me falta en el libro", "arreglo primero")) {
+    const cerca = puestos.filter((c) => !c.phone || !c.address);
+    return { familia: "cliente", texto: es
+      ? `La salud del libro: ${act.length} activos, ${sinTel.length} sin teléfono (${sinTel.map((c) => c.name).join(", ") || "ninguno"}), ${sinDir.length} sin dirección (${sinDir.map((c) => c.name).join(", ") || "ninguno"}), ${act.length - conNotas.length} sin notas, solo ${conHora.length} con hora de llegada y ${act.length - medidos.length} sin tiempo medido.${cerca.length ? ` Primero se arregla lo puesto que viene: ${cerca.map((c) => `${c.name} el ${fecha(c.nextCutDate!, lang)}${!c.address ? " sin dirección" : " sin teléfono"}`).join("; ")}.` : ""} Yo señalo; arreglar es tuyo en cada ficha.`
+      : `The book's health: ${act.length} active, ${sinTel.length} with no phone (${sinTel.map((c) => c.name).join(", ") || "none"}), ${sinDir.length} with no address (${sinDir.map((c) => c.name).join(", ") || "none"}), ${act.length - conNotas.length} with no notes, only ${conHora.length} with an arrival time and ${act.length - medidos.length} with no measured time.${cerca.length ? ` Fix first what is booked and coming: ${cerca.map((c) => `${c.name} on ${fecha(c.nextCutDate!, lang)}${!c.address ? " with no address" : " with no phone"}`).join("; ")}.` : ""} I point; fixing is yours on each file.` };
+  }
+  if (!nombrado && t("no les puedo avisar", "sin telefono quienes", "telefonos que me faltan", "no tiene telefono", "no phone number", "sin telefono cuantos", "va sin telefono")) {
+    return { familia: "falta", texto: es
+      ? `Sin teléfono van ${sinTel.length}: ${sinTel.map((c) => `${c.name}${c.nextCutDate ? `, puesto el ${fecha(c.nextCutDate, lang)}` : ", sin fecha"}`).join("; ") || "ninguno"}. A esos no les puedes avisar por la ficha.`
+      : `With no phone: ${sinTel.length}: ${sinTel.map((c) => `${c.name}${c.nextCutDate ? `, booked ${fecha(c.nextCutDate, lang)}` : ", no date"}`).join("; ") || "none"}. Those you cannot reach from the file.` };
+  }
+  if (!nombrado && t("sin notas", "no tiene notas", "fichas vacias", "notas de casa", "no notes", "sin notas cuantos")) {
+    return { familia: "cliente", texto: es
+      ? `${act.length - conNotas.length} de tus ${act.length} activos van sin notas. Con notas de casa hay ${conNotas.length}: ${conNotas.map((c) => c.name).join(", ") || "ninguno"}.`
+      : `${act.length - conNotas.length} of your ${act.length} active clients have no notes. With house notes: ${conNotas.length}: ${conNotas.map((c) => c.name).join(", ") || "none"}.` };
+  }
+  if (!nombrado && t("sin hora", "horas anotadas", "agenda sin horas", "no arrival time", "sin hora de llegada")) {
+    const sin = puestos.filter((c) => !c.arrivalTime);
+    return { familia: "hoy", texto: es
+      ? `Hora de llegada anotada solo tienen ${conHora.length} clientes${conHora.length ? ` (${conHora.map((c) => `${c.name} ${c.arrivalTime!.slice(0, 5)}`).join(", ")})` : ""}. De los ${puestos.length} cortes puestos, ${sin.length} van sin hora.`
+      : `Only ${conHora.length} clients carry an arrival time${conHora.length ? ` (${conHora.map((c) => `${c.name} ${c.arrivalTime!.slice(0, 5)}`).join(", ")})` : ""}. Of the ${puestos.length} booked cuts, ${sin.length} have no time.` };
+  }
+  if (!nombrado && t("sin tiempo medido", "no le he medido", "medidos cuantos", "no measured time", "tiempos que me faltan", "sin medida")) {
+    return { familia: "cliente", texto: es
+      ? `Medidos de verdad hay ${medidos.length}: ${medidos.map((m) => m.c.name).join(", ") || "ninguno"}. Sin tiempo medido van ${act.length - medidos.length} de tus ${act.length} activos, y por eso la capacidad de un día no se puede fingir.`
+      : `Truly measured: ${medidos.length}: ${medidos.map((m) => m.c.name).join(", ") || "none"}. With no measured time: ${act.length - medidos.length} of your ${act.length} active clients, which is why a day's capacity cannot be faked.` };
+  }
+  if (t("duplicado", "duplicados", "tocayos", "duplicate", "son la misma", "son uno")) {
+    const porNombre = new Map<string, ClientRow[]>();
+    for (const c of act) porNombre.set(c.name.split(" ")[0], [...(porNombre.get(c.name.split(" ")[0]) ?? []), c]);
+    const pares = [...porNombre.entries()].filter(([, cs]) => cs.length > 1);
+    const exactos = act.filter((c, i) => act.some((d, j) => j > i && norm(d.name) === norm(c.name)));
+    return { familia: "cliente", texto: es
+      ? `${exactos.length ? `Hay nombres completos repetidos: ${exactos.map((c) => c.name).join(", ")}. ` : "Ningún duplicado probado: ningún nombre completo se repite. "}Tocayos sí hay ${pares.length} nombres de pila repetidos${pares.length ? `, como ${pares.slice(0, 5).map(([n, cs]) => `${n} (${cs.map((c) => c.name).join(" y ")})`).join("; ")}` : ""}. Los apellidos y las direcciones los separan.`
+      : `${exactos.length ? `Full names do repeat: ${exactos.map((c) => c.name).join(", ")}. ` : "No proven duplicate: no full name repeats. "}First names repeated: ${pares.length}${pares.length ? `, like ${pares.slice(0, 5).map(([n, cs]) => `${n} (${cs.map((c) => c.name).join(" and ")})`).join("; ")}` : ""}. Surnames and addresses separate them.` };
+  }
+  if (!nombrado && t("precios raros", "se ven raros", "look off", "muy bajos contra", "clientes de 35", "treinta y cinco", "de 30 y", "los de 35")) {
+    const medio = mediana(act.map((c) => c.pricePerCut ?? 0));
+    const raros = [...act].sort((a, b) => (a.pricePerCut ?? 0) - (b.pricePerCut ?? 0)).filter((c) => (c.pricePerCut ?? 0) <= medio / 2);
+    return { familia: "precios", texto: es
+      ? `Contra el medio de ${usd(medio)} por corte, raros por bajos van ${raros.length}: ${raros.map((c) => `${c.name} ${usd(c.pricePerCut)}`).join(", ") || "ninguno"}. Raro no es error probado; puede ser casa chica o precio viejo, y eso lo sabes tú.`
+      : `Against the ${usd(medio)} middle a cut, oddly low: ${raros.length}: ${raros.map((c) => `${c.name} ${usd(c.pricePerCut)}`).join(", ") || "none"}. Odd is not a proven error; it may be a small house or an old price, and that you know.` };
+  }
+  // Los extras de la temporada.
+  const extras = L.hechos.filter((h) => h.clase === "extra");
+  const compradores = new Map<string, { n: number; total: number }>();
+  for (const h of extras) { const x = compradores.get(h.nombre) ?? { n: 0, total: 0 }; x.n++; x.total += h.monto; compradores.set(h.nombre, x); }
+  const fijos = act.filter((c) => (c.standingExtras ?? []).length);
+  const extrasTxt = es
+    ? `${extras.length} extras por ${usd(extras.reduce((s, h) => s + h.monto, 0))} en ${compradores.size} casas`
+    : `${extras.length} extras for ${usd(extras.reduce((s, h) => s + h.monto, 0))} across ${compradores.size} houses`;
+  if (t("poda", "hojas", "mulch", "fertilizante") && !t("hoy", "toca")) {
+    return { familia: "extras", texto: es
+      ? `El nombre del servicio no viaja en la lectura: el trabajo hecho trae clase, monto y fecha, y extra es clase sin nombre. Lo anotado es ${extrasTxt}, de ${usd(Math.min(...extras.map((h) => h.monto)))} a ${usd(Math.max(...extras.map((h) => h.monto)))}. ${ventana} Cuánta poda o cuántas hojas fueron no te lo invento.`
+      : `The service name does not travel in the reading: done work carries kind, amount and date, and extra is a kind with no name. What is noted is ${extrasTxt}. ${ventana} How much was pruning or leaves I will not invent.` };
+  }
+  if (t("extra fijo", "extras fijos", "standing extras", "fijos cuales")) {
+    const manana = puestos.filter((c) => c.nextCutDate === isoDesde(L.hoy, 1) && (c.standingExtras ?? []).length);
+    if (nombrado) return { familia: "extras", texto: es
+      ? `${(nombrado.standingExtras ?? []).length ? `El extra fijo de ${nombrado.name} es: ${nombrado.standingExtras!.join(", ")}.` : `${nombrado.name} no trae extra fijo en su ficha.`}${nombrado.nextCutDate ? ` Su próximo corte va el ${fecha(nombrado.nextCutDate, lang)}.` : ""}`
+      : `${(nombrado.standingExtras ?? []).length ? `${nombrado.name}'s standing extra is: ${nombrado.standingExtras!.join(", ")}.` : `${nombrado.name} carries no standing extra.`}${nombrado.nextCutDate ? ` Their next cut is ${fecha(nombrado.nextCutDate, lang)}.` : ""}` };
+    return { familia: "extras", texto: es
+      ? `Extras fijos de ficha hay ${fijos.length}: ${fijos.map((c) => `${c.name}, ${c.standingExtras!.join(", ")}`).join("; ") || "ninguno"}.${manana.length ? ` Mañana toca el de ${manana.map((c) => c.name).join(" y ")}.` : " Mañana no toca ninguno."}`
+      : `Standing extras on file: ${fijos.length}: ${fijos.map((c) => `${c.name}, ${c.standingExtras!.join(", ")}`).join("; ") || "none"}.${manana.length ? ` Tomorrow brings ${manana.map((c) => c.name).join(" and ")}'s.` : " Tomorrow brings none."}` };
+  }
+  if (t("compra extras", "compradores de extras", "pagado extras", "extras en cuantas", "extras en que casas", "buys extras", "repite extras", "repitio extra", "repeats extras", "quien repite", "ofrezco", "sin extra", "nunca me ha comprado", "offer an extra", "plan de extras", "extras plan", "vendo mas extras", "vender extras", "extras en numeros", "parte de mi dinero", "que parte son", "share is extras", "segunda pata", "sin extras cuanto", "sin extras", "extras contra cortes", "extras cuanto del total", "dinero de extras", "cuanto de mi trabajo son extras", "work is extras", "extra cuanto deja", "extras cuantos", "extras lleva", "lleva extra", "meto un extra", "extra con el corte", "extra manana", "extra para quien", "gets an extra")) {
+    if (nombrado && !t("manana", "tomorrow")) {
+      const suyos = extras.filter((h) => h.nombre === nombrado.name);
+      return { familia: "extras", texto: es
+        ? `${nombrado.name} lleva ${suyos.length} extras en la ventana${suyos.length ? ` por ${usd(suyos.reduce((s, h) => s + h.monto, 0))}: ${suyos.map((h) => `${usd(h.monto)} el ${fecha(h.fecha, lang)}`).join(", ")}` : ""}. ${ventana} Ningún extra futuro está puesto en la lectura.`
+        : `${nombrado.name} carries ${suyos.length} extras in the window${suyos.length ? ` for ${usd(suyos.reduce((s, h) => s + h.monto, 0))}: ${suyos.map((h) => `${usd(h.monto)} on ${fecha(h.fecha, lang)}`).join(", ")}` : ""}. ${ventana} No future extra is booked in the reading.` };
+    }
+    if (t("manana", "tomorrow")) {
+      const man = puestos.filter((c) => c.nextCutDate === isoDesde(L.hoy, 1));
+      return { familia: "extras", texto: es
+        ? `Mañana van ${man.length} cortes: ${man.map((c) => `${c.name}${(c.standingExtras ?? []).length ? ` con fijo (${c.standingExtras!.join(", ")})` : " sin fijo"}${c.balance > 0 ? `, debiendo ${usd(c.balance)}` : ""}`).join("; ")}. Meter un extra más es tu decisión con eso delante.`
+        : `Tomorrow has ${man.length} cuts: ${man.map((c) => `${c.name}${(c.standingExtras ?? []).length ? ` with a standing extra (${c.standingExtras!.join(", ")})` : " with none"}${c.balance > 0 ? `, owing ${usd(c.balance)}` : ""}`).join("; ")}. Adding another extra is your call with that in front of you.` };
+    }
+    const sinExtra = act.filter((c) => !compradores.has(c.name));
+    const repiten = [...compradores.entries()].filter(([, x]) => x.n > 1);
+    const hechoT = L.hechos.reduce((s, h) => s + h.monto, 0);
+    return { familia: "extras", texto: es
+      ? `En la ventana: ${extrasTxt}, de ${usd(hechoT)} de trabajo hecho. Compradores: ${[...compradores.entries()].map(([n, x]) => `${n} ${x.n > 1 ? `(${x.n} veces, ${usd(x.total)})` : usd(x.total)}`).join(", ")}.${repiten.length ? ` Repiten ${repiten.map(([n]) => n).join(" y ")}.` : ""} Sin extra hecho van ${sinExtra.length} activos, y fijos de ficha hay ${fijos.length}. Ofrecer a quien debe en serio es tu decisión, no un candidato solo, y el servicio hecho no trae nombre en la lectura. ${ventana}`
+      : `In the window: ${extrasTxt}, out of ${usd(hechoT)} of work done. Buyers: ${[...compradores.entries()].map(([n, x]) => `${n} ${x.n > 1 ? `(${x.n} times, ${usd(x.total)})` : usd(x.total)}`).join(", ")}.${repiten.length ? ` Repeating: ${repiten.map(([n]) => n).join(" and ")}.` : ""} With no extra done: ${sinExtra.length} active clients, and standing extras: ${fijos.length}. Offering to someone high risk is your decision, not an automatic candidate, and the service done carries no name in the reading. ${ventana}` };
+  }
+  // Crecer por la calle.
+  const calleDe = (c: ClientRow) => (c.address ?? "").replace(/^\s*\d+[A-Za-z]?\s+/, "").trim();
+  const porCalle = new Map<string, ClientRow[]>();
+  for (const c of act) { const k = calleDe(c); if (k) porCalle.set(k, [...(porCalle.get(k) ?? []), c]); }
+  const calles = [...porCalle.entries()].map(([n, cs]) => ({ n, cs, vuelta: suma(cs), deudaC: cs.reduce((s, c) => s + Math.max(0, c.balance), 0), sinF: cs.filter((c) => !c.nextCutDate).length }))
+    .sort((a, b) => b.vuelta - a.vuelta);
+  const callesTxt = calles.map((x) => es ? `${x.n}: ${x.cs.length} clientes, ${usd(x.vuelta)} la vuelta, ${usd(x.deudaC)} de deuda, ${x.sinF} sin fecha` : `${x.n}: ${x.cs.length} clients, ${usd(x.vuelta)} a round, ${usd(x.deudaC)} of debt, ${x.sinF} with no date`).join("; ");
+  if (t("referido", "referidos", "me trajo", "referred", "de donde salieron")) {
+    return { familia: "cliente", texto: es
+      ? `La fuente del cliente no vive en la lectura: no hay referidos ni quién trajo a quién que pueda contarte. Lo que sí hay es la calle: ${callesTxt}.`
+      : `Where a client came from does not live in the reading: there are no referrals to count. What there is is the street: ${callesTxt}.` };
+  }
+  if (nombrado && t("vecinos", "cerca de", "near")) {
+    const calle = calleDe(nombrado);
+    const num = Number(/^(\d+)/.exec(nombrado.address ?? "")?.[1] ?? 0);
+    const otros = (porCalle.get(calle) ?? []).filter((c) => c.id !== nombrado.id)
+      .sort((a, b) => Math.abs(Number(/^(\d+)/.exec(a.address ?? "")?.[1] ?? 0) - num) - Math.abs(Number(/^(\d+)/.exec(b.address ?? "")?.[1] ?? 0) - num));
+    return { familia: "cliente", texto: es
+      ? `Casas tuyas en ${calle}, cercanas por número a ${nombrado.name} (${nombrado.address}): ${otros.slice(0, 6).map((c) => `${c.name} (${c.address})`).join(", ") || "ninguna más"}. La lectura da números de la misma calle, no vecindad real ni casas que no son clientes.`
+      : `Your houses on ${calle}, nearest by number to ${nombrado.name} (${nombrado.address}): ${otros.slice(0, 6).map((c) => `${c.name} (${c.address})`).join(", ") || "no others"}. The reading gives numbers on the same street, not real neighbors or houses that are not clients.` };
+  }
+  if (!nombrado && t("calle me deja", "calle deja", "calles en clientes", "calle mas fuerte", "calle fuerte", "calles por vuelta", "street makes", "calle me debe", "calles por deuda", "calle que mas debe", "street owes", "deuda de palm", "palm cuanto", "tocar puertas", "toco puertas", "busco clientes", "calle para crecer", "look for clients", "crecer en que calle", "calle va floja", "calle floja", "mas debil", "weakest", "como va contra", "cedar como va", "plan para crecer", "plan de crecimiento", "growth plan", "calles en numeros", "crezco sin manejar", "crecer como", "nuevo en palm", "nuevo en oak", "aguanta otro", "oak o palm", "contra palm", "new client on", "casas mias cerca")) {
+    const fuerte = calles[0];
+    const debe = [...calles].sort((a, b) => b.deudaC - a.deudaC)[0];
+    return { familia: "cliente", texto: es
+      ? `Tus calles: ${callesTxt}.${sinDir.length ? ` ${sinDir.map((c) => c.name).join(" y ")} van sin dirección y no entran.` : ""}${fuerte ? ` La más fuerte en vuelta es ${fuerte.n}` : ""}${debe ? ` y la que más debe, ${debe.n} con ${usd(debe.deudaC)}` : ""}. Floja depende del criterio: menos clientes no es menos dinero. Ninguna casa ajena se nombra, no hay referidos ni distancias en la lectura, y la capacidad de otra casa tampoco; dónde tocar lo decides tú con estos números.`
+      : `Your streets: ${callesTxt}.${sinDir.length ? ` ${sinDir.map((c) => c.name).join(" and ")} have no address and do not enter.` : ""}${fuerte ? ` Strongest by round is ${fuerte.n}` : ""}${debe ? ` and the one owing most, ${debe.n} at ${usd(debe.deudaC)}` : ""}. Weak depends on the criterion: fewer clients is not less money. No house that is not yours gets named, there are no referrals or distances in the reading, and no capacity for another house either; where to knock is your call with these numbers.` };
+  }
+  // El dinero de la casa.
+  if (!nombrado && t("necesito al mes", "contra mi meta",  "meta tengo puesta", "para vivir", "need a month", "mi meta como va", "mejor semana cual", "semana mas floja", "semanas cerradas", "semana floja", "no entra nada", "aguanto sin cobrar", "aguanto cuanto", "semana en cero", "nothing comes in", "colchon", "cushion", "seguro por cobrar", "deuda en mano", "por cobrar seguro", "temporada baja", "low season", "invierno cuantos", "invierno con", "dinero de mi casa", "dinero de la casa", "estoy de dinero", "money picture", "cuadro del mes completo", "propinas cuanto dejan", "tips add", "propinas del mes y")) {
+    const serie = L.cifras.weekSeries ?? [];
+    const cerradas = serie.slice(1, -1);
+    const mejor = cerradas.length ? Math.max(...cerradas.map((x) => x.collected)) : 0;
+    const peor = cerradas.length ? Math.min(...cerradas.map((x) => x.collected)) : 0;
+    const temp = act.filter((c) => c.seasonStart);
+    const propinas = L.pagos.reduce((s, p) => s + (p.propina ?? 0), 0);
+    const mes = L.hoy.slice(0, 7);
+    const cobradoMes = L.pagos.filter((p) => p.fecha.slice(0, 7) === mes).reduce((s, p) => s + p.monto, 0);
+    return { familia: "cobrado", texto: es
+      ? `${L.metasPuestas ? "Hay metas semanales puestas en la app, pero su cifra no viaja en esta lectura y meta del mes no hay" : "No hay meta puesta: ni semanal en la app ni del mes"}, así que un «necesito» único no existe sin tus gastos, que tampoco viven aquí. Cobrado este mes hasta hoy: ${usd(cobradoMes)}. Semanas cerradas de la serie, con la primera y la viva parciales fuera: la mejor cobró ${usd(mejor)} y la más floja ${usd(peor)}. Puesto en agenda: ${puestos.length} cortes por ${usd(suma(puestos))}. La deuda viva de ${usd(deuda)} no es colchón ni dinero en mano: ${deu.filter((c) => !c.nextCutDate).length} deudores van sin fecha y ${deu.filter((c) => c.payTier === "serio").length} en serio. Propinas en la ventana: ${usd(propinas)}. En temporada baja salen ${temp.length} clientes por ${usd(suma(temp))} la vuelta de ficha. ${ventana} Sin gastos ni banco, cuánto aguanta la casa no lo sabe el libro.`
+      : `${L.metasPuestas ? "Weekly goals are set in the app, but their figure does not travel in this reading and there is no month goal" : "No goal is set: not weekly in the app and not for the month"}, so a single need does not exist without your expenses, which do not live here either. Collected this month so far: ${usd(cobradoMes)}. Closed weeks in the series, first and live partials out: the best collected ${usd(mejor)} and the lightest ${usd(peor)}. Booked: ${puestos.length} cuts for ${usd(suma(puestos))}. The live debt of ${usd(deuda)} is no cushion and no money in hand: ${deu.filter((c) => !c.nextCutDate).length} debtors have no date and ${deu.filter((c) => c.payTier === "serio").length} are high risk. Tips in the window: ${usd(propinas)}. In low season ${temp.length} clients leave for ${usd(suma(temp))} a round on file. ${ventana} With no expenses and no bank, how long the house holds the book does not know.` };
+  }
+
+  // El descanso, con lo guardado ya viajando.
+  if (!nombrado && !t("conviene descansar", "conviene") && t("dias seguidos", "racha", "sin descansar", "days in a row", "proximo dia libre", "dia libre cuando", "day off", "fin de semana como", "fin de semana cuanto", "my weekend", "sabado y domingo", "domingo lleno", "dias trabajados", "dias con trabajo", "dias he trabajado", "dias de trabajo llevo", "days have i worked", "suelto el domingo", "soltar el domingo", "domingo libre", "sunday off", "descanso", "descansar", "rest in numbers", "semana cargada", "carga puesta", "how loaded", "trabajo todo", "veinte cortes en", "del 15 al 21")) {
+    const dias = [...new Set(puestos.map((c) => c.nextCutDate!))].sort();
+    let racha = 0;
+    for (let d = L.hoy; dias.includes(d); d = isoDesde(d, 1)) racha++;
+    const libre = isoDesde(L.hoy, racha);
+    const excl = L.diasExcluidos ?? [];
+    const nombres = es ? ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"] : ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const dom = puestos.find((c) => dowDe(c.nextCutDate!) === 0)?.nextCutDate;
+    const domCs = dom ? puestos.filter((c) => c.nextCutDate === dom) : [];
+    const diasHechos = new Set(L.hechos.map((h) => h.fecha)).size;
+    return { familia: "hoy", texto: es
+      ? `La racha puesta es de ${racha} días seguidos desde hoy${dias.length ? `, con agenda escrita hasta el ${fecha(dias[dias.length - 1], lang)}` : ""}: ${puestos.length} cortes por ${usd(suma(puestos))}. El próximo día sin nada puesto es el ${fecha(libre, lang)}, y libre de agenda no es descanso acordado.${dom ? ` El domingo ${fecha(dom, lang)} lleva ${domCs.length} cortes por ${usd(suma(domCs))}; soltarlo mueve eso y la decisión es tuya.` : ""} Días con trabajo hecho en la ventana: ${diasHechos}. ${excl.length ? `Tu descanso guardado en Brizna: ${excl.map((d) => nombres[d]).join(", ")} excluidos, y la agenda automática los respeta.` : "En Brizna no tienes días de semana excluidos guardados."}${L.vacaciones ? ` Vacaciones guardadas del ${fecha(L.vacaciones.desde, lang)} al ${fecha(L.vacaciones.hasta, lang)}.` : ""} ${ventana} Jornada y capacidad no viven en la lectura.`
+      : `The booked stretch is ${racha} days in a row from today${dias.length ? `, with the schedule written through ${fecha(dias[dias.length - 1], lang)}` : ""}: ${puestos.length} cuts for ${usd(suma(puestos))}. The next day with nothing booked is ${fecha(libre, lang)}, and empty on the schedule is not agreed rest.${dom ? ` Sunday ${fecha(dom, lang)} carries ${domCs.length} cuts for ${usd(suma(domCs))}; taking it off moves that and the decision is yours.` : ""} Days with work done in the window: ${diasHechos}. ${excl.length ? `Your rest saved in Brizna: ${excl.map((d) => nombres[d]).join(", ")} excluded, and the automatic schedule respects them.` : "In Brizna you have no excluded weekdays saved."}${L.vacaciones ? ` Saved vacation from ${fecha(L.vacaciones.desde, lang)} to ${fecha(L.vacaciones.hasta, lang)}.` : ""} ${ventana} Workday and capacity do not live in the reading.` };
   }
   return null;
 }
