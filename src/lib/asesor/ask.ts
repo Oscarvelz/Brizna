@@ -7809,6 +7809,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rVista) return rVista;
   const rLib = respOlasLibreta(L, lang, toks, clienteNombrado(L, toks));
   if (rLib) return rLib;
+  const rCampo = respOlasCampo(L, lang, toks, clienteNombrado(L, toks));
+  if (rCampo) return rCampo;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14203,6 +14205,23 @@ function respOlasLibreta(L: Lectura, lang: Lang, toks: string[], nombrado: Clien
     return { familia: "desconocido", texto: es
       ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: «Ver en la app» dibuja un marco que entra en 200 ms y se apaga en 2,8 segundos; una página de la libreta se ata a un cliente y su enlace viaja al fusionar; el borrador sobrevive al cierre en el aparato y viaja en la copia; la nota lleva su foto dentro, aparte de la del trabajo; y el sello del escenario apaga toda salida y vive solo en memoria, al arrancar en frío siempre se abre el libro real. ${base}`
       : `That lives on its own screen and this reading does not carry it, without denying it: the highlight frame, linked notes, drafts, note photos, and the stage seal. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3IT a 3IW (2026-12-11).
+function respOlasCampo(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("sin senal que pasa con lo marcado", "cola del campo que es", "tope de 200 en la cola", "fallo de la cola se ve", "al volver la senal que pasa", "cola contra nube", "no signal what happens", "offline queue", "signal back flush", "boton corregir que hace", "solo lo seguro aplica", "lo dudoso queda intacto", "sin conexion corrige", "corregir contra traducir", "correct button what", "doubtful word untouched", "correct against translate", "nombrar con arroba en la nota", "nombre largo manda", "30 menciones por nota", "mencion contra enlace de pagina", "mention with at in note", "long name wins", "mention against page link", "palabra con puntitos que es", "puntitos de pantalla abre que", "puntitos de flujo que hace", "rasgo con puntitos abre", "puntitos contra signo de pregunta", "dotted word what", "trait dotted no open", "dotted against question mark")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: sin señal lo marcado entra en cola con tope de 200 y los fallos quedan visibles, y al volver la señal la cola se vacía sola; el botón Corregir aplica solo lo seguro y lo dudoso queda intacto, sin conexión con su pulido local; con @ nombras a un cliente dentro del texto de la nota, hasta 30, el nombre más largo manda, aparte del enlace de página; y la palabra con puntitos pregunta «¿Ir a…?» en tres clases, pantalla, flujo y rasgo. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: the offline queue, the Correct button, @mentions, and dotted words. ${base}` };
   }
   return null;
 }
