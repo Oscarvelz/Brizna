@@ -7799,6 +7799,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rCasa) return rCasa;
   const rPant = respOlasPantalla(L, lang, toks, clienteNombrado(L, toks));
   if (rPant) return rPant;
+  const rEsp = respOlasEspejo(L, lang, toks, clienteNombrado(L, toks));
+  if (rEsp) return rEsp;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14101,6 +14103,30 @@ function respOlasPantalla(L: Lectura, lang: Lang, toks: string[], nombrado: Clie
     return { familia: "hoy", texto: es
       ? `Ayer, ${fecha(ayer, lang)}: ${hechosAyer.length} trabajos por ${usd(hechosAyer.reduce((s, h) => s + h.monto, 0))} y ${pagosAyer.length} pagos por ${usd(pagosAyer.reduce((s, p) => s + p.monto, 0))}; pendientes vencidos ${vencidos.length}. Hoy quedan ${hoy.length} pendientes${hoy.length ? ` (${hoy.map((c) => c.name).join(", ")})` : ""}. Brizna pregunta por lo de ayer al abrir, con su ajuste. ${base}`
       : `Yesterday: ${hechosAyer.length} jobs, ${pagosAyer.length} payments; overdue ${vencidos.length}. Today ${hoy.length} still open. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3HR a 3HZ (2026-12-11).
+function respOlasEspejo(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("fotos de casas cuantas", "casas con foto", "pie de mis fotos", "antes y despues de alguna", "foto si ana soto reclama", "foto de ficha contra trabajo", "tres fotos cuales", "house photos how many", "photo captions", "before and after", "file photo against job", "traducir mi mensaje donde", "traductor de brizna", "corregir mi texto como", "dictar el mensaje como", "microfono de brizna", "translate my message", "fix my text", "dictate the message", "avisos del telefono puestos", "notificaciones de brizna", "tema de mi pantalla", "modo tableta como", "presentaciones de brizna", "aviso contra recordatorio", "phone alerts on", "screen theme", "tablet mode", "huella de brizna puesta", "desbloqueo con huella", "datos de ejemplo donde", "este libro es real o ejemplo", "fingerprint on", "face unlock", "sample data", "real or sample", "temporada para todos puesta", "ritmo de invierno global", "temporada todos", "global contra ficha", "season for everyone", "archivados cuantos", "archivo de fichas en numeros", "auto archivo cuando", "archivo contra vetado", "archived how many", "auto archive when", "deshacer un pago como", "perdonado se deshace", "deshacer contra perdonar", "undo a payment", "waived undo", "temas de brizna cuantos", "colores con nombre", "amoled de brizna", "tema contra idioma", "themes how many", "garden theme", "ventana flotante del asesor", "plegar en burbuja", "tamano de la ventana", "cerrar sin perder lo hablado", "flotante contra completa", "floating window", "fold into bubble", "close without losing")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: las fotos de la ficha con su pie son una cosa, la del trabajo otra y la de la libreta otra; el compositor traduce, corrige y dicta y abre WhatsApp o mensajes, pero desde aquí no traduzco ni mando; los avisos, temas por nombre, huella y ejemplo viven en Ajustes, y el ejemplo nunca es libro real; la temporada para todos es aparte de la de cada ficha; archivar, vetar y pausar son tres cosas, y deshacer un pago vive en Cobros sin fingir deshecho; el Asesor también vive en ventana flotante y burbuja. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: three kinds of photos, the composer, alerts and themes, fingerprint and sample, the global season, archive against blacklist, undo in Collections, and the floating window. ${base}` };
+  }
+
+  if (!nombrado && t("whatsapp o texto para", "canal de cada cliente", "mensaje sin telefono")) {
+    const sinTel = act.filter((c) => !c.phone);
+    return { familia: "cliente", texto: es
+      ? `Sin teléfono anotado: ${sinTel.length}${sinTel.length ? ` (${sinTel.map((c) => c.name).join(", ")})` : ""}; sin teléfono no sale mensaje, aunque su ficha y su deuda sí viven aquí. ${base}`
+      : `No phone noted: ${sinTel.length}; no message goes out without a phone. ${base}` };
   }
   return null;
 }
