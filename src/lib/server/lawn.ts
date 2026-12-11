@@ -8437,6 +8437,11 @@ export type Lectura = {
   cargaSemanal: { dow: number; n: number }[];
   /** Hay metas semanales puestas (la misma regla del Asesor: algún día de trabajo con meta mayor que cero). */
   metasPuestas: boolean;
+  /** El descanso guardado: días de semana excluidos y
+   *  vacaciones de los ajustes, que la agenda automática
+   *  respeta (cacería 3CG: existían y no viajaban). */
+  diasExcluidos?: number[];
+  vacaciones?: { desde: string; hasta: string } | null;
   /** Lo de hoy: trabajos pendientes de hoy y lo ya hecho hoy, sin mezclar. */
   deHoy: {
     pendientes: { clienteId: number; nombre: string; monto: number; clase: string }[];
@@ -8573,6 +8578,10 @@ export const getLectura = createServerFn({ method: "GET" })
       meses: data.monthRows.map((r) => ({ ym: r.ym, valor: money(r.v) })),
       cargaSemanal: data.loadRows.map((r) => ({ dow: intId(r.dow), n: intId(r.n) })),
       metasPuestas,
+      diasExcluidos: [...excludedDays],
+      vacaciones: data.prefs?.vacationStart && data.prefs?.vacationEnd
+        ? { desde: data.prefs.vacationStart, hasta: data.prefs.vacationEnd }
+        : null,
       deHoy: {
         pendientes: hoyRows
           .filter((j) => j.status === "pending")
