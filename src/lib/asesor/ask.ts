@@ -7789,6 +7789,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rOlaSemana) return rOlaSemana;
   const rPuerta = respOlasPuerta(L, lang, toks, clienteNombrado(L, toks));
   if (rPuerta) return rPuerta;
+  const rSenal = respOlasSenal(L, lang, toks, clienteNombrado(L, toks));
+  if (rSenal) return rSenal;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -13858,6 +13860,49 @@ function respOlasPuerta(L: Lectura, lang: Lang, toks0: string[], nombrado: Clien
   // Día con mensajes, llenado y contra.
   if (!nombrado && t("mensajes del", "mensajes 17", "mensajes 18", "mensajes 19", "mensajes 21", "messages for", "confirmar el lunes", "confirmar el viernes", "confirmar el sabado", "llenar el 21", "fill the", "cabe otro", "ultimo dia escrito", "fin de agenda", "vale trabajar", "worth working", "mover el sabado", "lunes 21 como va", "viernes 18 como va", "sabado 19 como va", "jueves 17 como va", "deuda del 18", "deuda del 19", "deuda del 21", "cobrar el viernes", "cobrar el sabado", "collect friday", "extras el sabado")) {
     return respOlasSemana(L, lang, [...tk, "puerta", "a", "puerta"], null);
+  }
+  return null;
+}
+
+// Las olas 3FY a 3GG (2026-12-11): mañana y mitad de día,
+// y el grupo por su señal: calle, apellido o precio exacto.
+function respOlasSenal(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const suma = (cs: ClientRow[]) => cs.reduce((s, c) => s + (c.pricePerCut ?? 0), 0);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+
+  // Salir y mitad de día.
+  if (!nombrado && t("salgo ya", "antes de salir", "leaving now", "ruta de hoy entera", "que me queda hoy", "que queda hoy", "what is left today", "mitad del dia", "pendiente de hoy", "hecho hoy hasta ahora", "cobrado hasta ahora", "collected so far", "cabe otra casa hoy", "fit another today", "dia flojo hoy", "light day today", "me da tiempo hoy", "time left today", "caja a mitad", "mensajes a mitad", "messages midday", "notas de hoy", "notes today", "quien va primero hoy", "first house today", "que quema hoy", "what burns today", "despues de hoy")) {
+    const hoy = puestos.filter((c) => c.nextCutDate === L.hoy).sort((a, b) => (a.arrivalTime ?? "99").localeCompare(b.arrivalTime ?? "99") || (a.address ?? "").localeCompare(b.address ?? "", undefined, { numeric: true }));
+    const hechosHoy = L.hechos.filter((h) => h.fecha === L.hoy);
+    const pagosHoy = L.pagos.filter((p) => p.fecha === L.hoy);
+    const pasados = act.filter((c) => !c.servicePaused && !c.seasonStart && c.lastCutDate && !(c.nextCutDate && c.nextCutDate >= L.hoy)).map((c) => ({ c, p: diasEntre(c.lastCutDate!, L.hoy) - (c.frequencyDays ?? 14) })).filter((x) => x.p > 0).sort((a, b) => b.p - a.p);
+    return { familia: "hoy", texto: es
+      ? `Hoy quedan puestas ${hoy.length} casas por ${usd(suma(hoy))}, en orden de hora y número: ${hoy.map((c) => `${c.name}${c.arrivalTime ? ` ${c.arrivalTime}` : ""}${c.address ? ` ${c.address}` : ""} ${usd(c.pricePerCut)}${c.balance > 0 ? ` más ${usd(c.balance)} viejos` : ""}${c.notes ? `, nota: ${c.notes}` : ""}`).join("; ") || "ninguna"}. Anotado hoy: hecho ${usd(hechosHoy.reduce((s, h) => s + h.monto, 0))} en ${hechosHoy.length}, cobrado ${usd(pagosHoy.reduce((s, p) => s + p.monto, 0))} en ${pagosHoy.length}. Si todo se hace y pagan lo viejo, ${usd(suma(hoy) + hoy.reduce((s, c) => s + Math.max(0, c.balance), 0))} en escenario. Candidato para meter: ${pasados[0] ? `${pasados[0].c.name}, ${pasados[0].p} días pasados` : "ninguno"}, sin capacidad fingida.`
+      : `Today still booked: ${hoy.length} houses for ${usd(suma(hoy))}, by time and number: ${hoy.map((c) => `${c.name} ${usd(c.pricePerCut)}${c.balance > 0 ? ` plus ${usd(c.balance)} old` : ""}`).join("; ") || "none"}. Noted today: done ${usd(hechosHoy.reduce((s, h) => s + h.monto, 0))}, collected ${usd(pagosHoy.reduce((s, p) => s + p.monto, 0))}.` };
+  }
+
+  // Grupo por señal, solo con compuesto de grupo.
+  if (t("como va", "como van", "en numeros", "numeros", "sin fecha quienes", "esta semana", "contra", "against", "soltar", "crecer en", "grow on", "precios de", "riesgo en", "deuda de", "calle entera", "apellido", "los de", "subir los de", "cuarenta", "forty", "street numbers", "no date", "this week", "messages to", "mensajes a los", "cual paz", "cual soto", "which paz", "which soto")) {
+    let grupo: ClientRow[] = []; let nombre = "";
+    const precio = t("menos de", "mas de", "less than", "more than") ? undefined : toks.find((x, i) => /^\d{2,3}$/.test(x) && (toks[i - 1] === "de" || toks[i - 1] === "los" || t("cuarenta", "forty")));
+    const calles = [...new Set(act.map((c) => norm((c.address ?? "").replace(/^\s*\d+[A-Za-z]?\s+/, "")).split(" ")[0]).filter(Boolean))];
+    const calle = calles.find((k) => k && toks.includes(k));
+    const apellidos = [...new Set(act.map((c) => norm(c.name).split(" ").slice(-1)[0]))].filter((k) => act.filter((c) => norm(c.name).split(" ").slice(-1)[0] === k).length >= 2);
+    const apellido = apellidos.find((k) => toks.includes(k) && (t("los", "apellido", "cual", "which", "the", "contra", "against") || !nombrado));
+    if (t("cuarenta", "forty") || precio) { const p = t("cuarenta", "forty") ? 40 : Number(precio); grupo = act.filter((c) => c.pricePerCut === p); nombre = es ? `los de ${usd(p)}` : `the ${usd(p)} clients`; }
+    else if (calle) { grupo = act.filter((c) => norm(c.address ?? "").split(" ").includes(calle)); nombre = calle[0].toUpperCase() + calle.slice(1); }
+    else if (apellido && !nombrado) { grupo = act.filter((c) => norm(c.name).split(" ").slice(-1)[0] === apellido); nombre = apellido[0].toUpperCase() + apellido.slice(1); }
+    if (grupo.length >= 2) {
+      const gPuestos = grupo.filter((c) => puestos.includes(c));
+      const gDeu = grupo.filter((c) => c.balance > 0);
+      const extras = L.hechos.filter((h) => h.clase === "extra" && grupo.some((c) => c.name === h.nombre));
+      return { familia: "cliente", texto: es
+        ? `${nombre} en números: ${grupo.length} activos (${grupo.map((c) => c.name).join(", ")}), vuelta de ${usd(suma(grupo))}, deuda ${usd(gDeu.reduce((s, c) => s + c.balance, 0))}${gDeu.length ? ` entre ${gDeu.map((c) => `${c.name} ${usd(c.balance)}`).join(", ")}` : ""}. Puestos ${gPuestos.length}${gPuestos.length ? ` (${gPuestos.map((c) => `${c.name} el ${fecha(c.nextCutDate!, lang)}`).join(", ")})` : ""}, sin fecha ${grupo.length - gPuestos.length}. Precios de ${usd(Math.min(...grupo.map((c) => c.pricePerCut ?? 0)))} a ${usd(Math.max(...grupo.map((c) => c.pricePerCut ?? 0)))}, extras anotados ${extras.length} por ${usd(extras.reduce((s, h) => s + h.monto, 0))}${grupo.some((c) => c.servicePaused) ? `, en pausa ${grupo.filter((c) => c.servicePaused).map((c) => c.name).join(", ")}` : ""}${grupo.some((c) => c.seasonStart) ? `, de temporada ${grupo.filter((c) => c.seasonStart).map((c) => c.name).join(", ")}` : ""}${grupo.some((c) => c.balance < 0) ? `, crédito ${grupo.filter((c) => c.balance < 0).map((c) => `${c.name} ${usd(-c.balance)}`).join(", ")}` : ""}. El apellido no prueba familia y la calle no da distancias.`
+        : `${nombre} in numbers: ${grupo.length} active (${grupo.map((c) => c.name).join(", ")}), round of ${usd(suma(grupo))}, debt ${usd(gDeu.reduce((s, c) => s + c.balance, 0))}. Booked ${gPuestos.length}, no date ${grupo.length - gPuestos.length}. Prices ${usd(Math.min(...grupo.map((c) => c.pricePerCut ?? 0)))} to ${usd(Math.max(...grupo.map((c) => c.pricePerCut ?? 0)))}. A surname does not prove family and a street gives no distances.` };
+    }
   }
   return null;
 }
