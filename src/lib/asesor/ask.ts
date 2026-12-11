@@ -1546,7 +1546,7 @@ function respPrecios(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const prom = precios.length ? r2(precios.reduce((t, n) => t + n, 0) / precios.length) : 0;
   // Los extremos y el reparto se responden en su nombre: el más alto y el
   // más bajo son clientes con nombre, no solo la mediana.
-  const quiereAlto = hasPhrase(toks, "mas alto") || hasPhrase(toks, "precio mas alto") || hasPhrase(toks, "mas caro") || hasPhrase(toks, "highest") || hasPhrase(toks, "most expensive") || hasPhrase(toks, "lo mas que cobro") || hasPhrase(toks, "the most i charge") || hasPhrase(toks, "cobro mas") || hasPhrase(toks, "cobra mas") || hasPhrase(toks, "charge the most") || hasPhrase(toks, "charges the most") || hasPhrase(toks, "charge most") || hasPhrase(toks, "paga mas") || hasPhrase(toks, "paga mejor") || hasPhrase(toks, "pays the most") || hasPhrase(toks, "pays most") || hasPhrase(toks, "pays the best") || hasPhrase(toks, "pays best") || hasPhrase(toks, "pays me the most") || hasPhrase(toks, "pays me most") || hasPhrase(toks, "pays me the best");
+  const quiereAlto = hasPhrase(toks, "mas alto") || hasPhrase(toks, "precio mas alto") || hasPhrase(toks, "mas caro") || hasPhrase(toks, "highest") || hasPhrase(toks, "most expensive") || hasPhrase(toks, "lo mas que cobro") || hasPhrase(toks, "the most i charge") || hasPhrase(toks, "cobro mas") || hasPhrase(toks, "cobra mas") || hasPhrase(toks, "charge the most") || hasPhrase(toks, "charges the most") || hasPhrase(toks, "charge most") || hasPhrase(toks, "paga mas") || hasPhrase(toks, "paga mejor") || hasPhrase(toks, "pays the most") || hasPhrase(toks, "pays most") || hasPhrase(toks, "pays the best") || hasPhrase(toks, "pays best") || hasPhrase(toks, "pays me the most") || hasPhrase(toks, "pays me most") || hasPhrase(toks, "pays me the best") || toks.includes("maximo") || toks.includes("maximum");
   const quiereBajo = hasPhrase(toks, "mas bajo") || hasPhrase(toks, "precio mas bajo") || hasPhrase(toks, "mas barato") || hasPhrase(toks, "lowest") || hasPhrase(toks, "cheapest") || hasPhrase(toks, "cobro menos") || hasPhrase(toks, "cobra menos") || hasPhrase(toks, "charge the least") || hasPhrase(toks, "charges the least") || hasPhrase(toks, "charge least") || hasPhrase(toks, "lo menos que cobro") || hasPhrase(toks, "the least i charge") || hasPhrase(toks, "paga menos") || hasPhrase(toks, "pays the least") || hasPhrase(toks, "pays least") || hasPhrase(toks, "pays me the least") || hasPhrase(toks, "pays me least");
   // La marca explícita de un extremo veta la genérica del
   // otro: «cobra más barato» trae «cobra mas» dentro, y sin
@@ -7658,6 +7658,127 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       ? (es ? `Un trabajo vale en promedio ${usd(r2(promT))}: salen de ${usd(hs.reduce((s, h) => s + h.monto, 0))} entre ${hs.length} trabajos anotados.` : `A job is worth ${usd(r2(promT))} on average: from ${usd(hs.reduce((s, h) => s + h.monto, 0))} across ${hs.length} noted jobs.`)
       : (es ? "No hay trabajos anotados para sacar el promedio." : "There are no noted jobs to average.") };
   }
+  // Conducta de pago y precio máximo
+  // (cacería 3BS). «Paga mejor» ya estaba
+  // asentado como precio por corte en la
+  // regla 50, así que esa lectura se
+  // conserva y se declara junto a la otra
+  // medible, el total pagado. El libro no
+  // historifica puntualidad ni tardanza:
+  // el mejor pagador no se inventa y el que
+  // paga tarde baja a la deuda viva más
+  // antigua, con su falta declarada.
+  const esTardeBS = !nombrado && (hasPhrase(toks, "paga mas tarde") || hasPhrase(toks, "pagan mas tarde") ||
+    hasPhrase(toks, "tarda mas en pagar") || hasPhrase(toks, "tardan mas en pagar") ||
+    hasPhrase(toks, "mas se tarda en pagar") || hasPhrase(toks, "longest to pay") ||
+    hasPhrase(toks, "latest payer") || ((toks.includes("perseguir") || toks.includes("chase")) &&
+      (toks.includes("pague") || toks.includes("pagar") || toks.includes("pay"))));
+  if (esTardeBS) {
+    const conFechaBS = deudores(L).filter((c) => c.unpaidSince)
+      .sort((a, b) => (a.unpaidSince! < b.unpaidSince! ? -1 : a.unpaidSince! > b.unpaidSince! ? 1 : (b.balance ?? 0) - (a.balance ?? 0)));
+    const cBS = conFechaBS[0];
+    if (!cBS) return { familia: "deuda", texto: es ? "No guardo un historial de tardanza, y hoy nadie lleva una deuda viva con fecha de inicio." : "I do not keep a lateness history, and today no one carries a live debt with a start date." };
+    const diasBS = diasEntre(cBS.unpaidSince!, L.hoy);
+    const fechaBS = es ? `${fecha(cBS.unpaidSince!, lang)} de ${cBS.unpaidSince!.slice(0, 4)}` : `${fecha(cBS.unpaidSince!, lang)}, ${cBS.unpaidSince!.slice(0, 4)}`;
+    const persigueBS = toks.includes("perseguir") || toks.includes("chase");
+    return { familia: "deuda", texto: es
+      ? (persigueBS
+        ? `Por la edad de la deuda, a quien hay que perseguir primero es a ${nombreCorto(cBS)}: debe ${usd(cBS.balance ?? 0)} desde el ${fechaBS} (${diasBS} días). No guardo un historial de tardanza; esta es la deuda viva más antigua.`
+        : `No guardo un historial de tardanza. La deuda viva más antigua hoy es la de ${nombreCorto(cBS)}: ${usd(cBS.balance ?? 0)} desde el ${fechaBS} (${diasBS} días).`)
+      : (persigueBS
+        ? `By the age of the debt, the one to chase first is ${nombreCorto(cBS)}: ${usd(cBS.balance ?? 0)} owed since ${fechaBS} (${diasBS} days). I do not keep a lateness history; this is the oldest live debt.`
+        : `I do not keep a lateness history. The oldest live debt today is ${nombreCorto(cBS)}'s: ${usd(cBS.balance ?? 0)} since ${fechaBS} (${diasBS} days).`) };
+  }
+  if (!nombrado && (toks.includes("maximo") || toks.includes("maximum")) &&
+      (toks.includes("cobro") || toks.includes("cobras") || toks.includes("precio") || toks.includes("charge") || toks.includes("price"))) {
+    return respPrecios(L, lang, toks);
+  }
+  const sinHoraNiCorteBS = !toks.includes("hora") && !toks.includes("hour") && !toks.includes("hourly") && !toks.includes("corte") && !toks.includes("cut");
+  const esMejorPrecioBS = !nombrado && sinHoraNiCorteBS &&
+    (hasPhrase(toks, "paga mejor") || hasPhrase(toks, "pays the best") || hasPhrase(toks, "pays best") || hasPhrase(toks, "pays me the best") || hasPhrase(toks, "pays me best"));
+  const esMejorPagadorBS = !nombrado && (hasPhrase(toks, "mejor pagador") || hasPhrase(toks, "mejor pagadora") || hasPhrase(toks, "best payer"));
+  const esTotalPagadoBS = !nombrado && sinHoraNiCorteBS &&
+    (hasPhrase(toks, "pays me the most") || hasPhrase(toks, "pays me most") || hasPhrase(toks, "me paga mas"));
+  if (esMejorPrecioBS || esMejorPagadorBS || esTotalPagadoBS) {
+    const totalesBS = new Map<string, number>();
+    for (const p of L.pagos) {
+      if (p.clase === "paid" || p.clase === "prepaid") totalesBS.set(p.nombre, (totalesBS.get(p.nombre) ?? 0) + p.monto);
+    }
+    const cimaBS = totalesBS.size ? Math.max(...totalesBS.values()) : 0;
+    const nombresBS = [...totalesBS.entries()].filter(([, n]) => n === cimaBS).map(([n]) => n).join(", ");
+    if (esMejorPrecioBS) {
+      const baseBS = respPrecios(L, lang, toks);
+      if (!nombresBS) return baseBS;
+      return { familia: "precios", texto: baseBS.texto + (es
+        ? ` Si por «mejor» hablas del total pagado, quien más te ha pagado es ${nombresBS}: ${usd(cimaBS)} en pagos anotados.`
+        : ` If by "best" you mean the total paid, the one who has paid you the most is ${nombresBS}: ${usd(cimaBS)} in noted payments.`) };
+    }
+    if (!nombresBS) return { familia: "cobrado", texto: es ? "Todavía no hay pagos anotados para nombrar a quien más te ha pagado." : "There are no noted payments yet to name who has paid you the most." };
+    return { familia: "cobrado", texto: esMejorPagadorBS
+      ? (es
+        ? `El libro no guarda un historial de puntualidad, así que no puedo declarar un mejor pagador por conducta. Lo que sí mide es el total pagado: ${nombresBS}, ${usd(cimaBS)} en pagos anotados.`
+        : `The book does not keep a punctuality history, so I cannot name a best payer by behavior. What it does measure is the total paid: ${nombresBS}, ${usd(cimaBS)} in noted payments.`)
+      : (es
+        ? `Quien más te ha pagado en total es ${nombresBS}: ${usd(cimaBS)} en pagos anotados.`
+        : `The one who has paid you the most in total is ${nombresBS}: ${usd(cimaBS)} in noted payments.`) };
+  }
+  // Las listas de un mes por su clase y
+  // por sus pagos (cacerías 3AN y 3AM):
+  // las listas vivían solo en el mes en
+  // curso y solo en los únicos, y los
+  // pagos no se listaban en ningún
+  // alcance. Aquí un mes nombrado o el
+  // mes en curso listan sus cortes y sus
+  // únicos como ya listaban sus extras, y
+  // sus pagos con su total.
+  if (!nombrado && !toks.includes("cuantos") && !toks.includes("cuantas") && !hasPhrase(toks, "how many") && !toks.includes("conteo") &&
+      !toks.some((t) => /^(?:[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?$/.test(t)) &&
+      (mesRelativo(L, lang, toks) !== null || hasPhrase(toks, "este mes") || hasPhrase(toks, "this month") || toks.some((t) => MES_TOK[t] !== undefined && MES_TOK[t] === parseInt(L.hoy.slice(5, 7), 10) - 1))) {
+    const mesAN = mesRelativo(L, lang, toks);
+    const ymAN = mesAN ? mesAN.ym : L.hoy.slice(0, 7);
+    const nombreAN = mesAN ? mesAN.nombre : (es ? MESES_ES[parseInt(L.hoy.slice(5, 7), 10) - 1] : MESES_EN[parseInt(L.hoy.slice(5, 7), 10) - 1]);
+    const iniAN = `${ymAN}-01`;
+    const finAN = isoMesesDesde(iniAN, 1);
+    const hayCortesAN = toks.includes("cortes") || toks.includes("cuts");
+    const hayUnicosAN = toks.includes("unicos") || hasPhrase(toks, "one time");
+    const esClaseAN = hayCortesAN !== hayUnicosAN;
+    const esPagosAN = toks.includes("pagos") || toks.includes("payments");
+    if (esClaseAN && !esPagosAN && (toks.includes("hice") || toks.includes("hiciste") || toks.includes("did") || toks.includes("son") || toks.includes("cuales") || toks.includes("lista") || toks.includes("list") || toks.includes("trae") || toks.includes("salieron") || toks.includes("quedaron") || toks.includes("que") || toks.includes("what") || toks.includes("which"))) {
+      const claseAN = hayUnicosAN ? "one_time" : "cut";
+      const listaAN = L.hechos.filter((h) => h.fecha >= iniAN && h.fecha < finAN && h.clase === claseAN);
+      const totalAN = listaAN.reduce((t, h) => t + h.monto, 0);
+      const nomClaseAN = claseAN === "cut" ? (es ? "cortes" : "cuts") : (es ? "únicos" : "one-time jobs");
+      const itemsAN = listaAN.map((h) => `${h.nombre} (${usd(h.monto)}, ${es ? "el" : "on"} ${fecha(h.fecha, lang)})`).join("; ");
+      return { familia: "hecho", texto: listaAN.length
+        ? (es ? `En ${nombreAN} hiciste ${listaAN.length} ${nomClaseAN} por ${usd(totalAN)}: ${itemsAN}.` : `In ${nombreAN} you did ${listaAN.length} ${nomClaseAN} for ${usd(totalAN)}: ${itemsAN}.`)
+        : (es ? `En ${nombreAN} no hiciste ningún ${claseAN === "cut" ? "corte" : "único"} anotado.` : `In ${nombreAN} you did no noted ${claseAN === "cut" ? "cut" : "one-time job"}.`) };
+    }
+    if (esPagosAN && (toks.includes("lista") || toks.includes("list") || toks.includes("cuales") || toks.includes("which") || toks.includes("fueron") || toks.includes("entraron") || toks.includes("entro") || toks.includes("came") || toks.includes("trae") || toks.includes("que") || toks.includes("what"))) {
+      const listaAN2 = L.pagos.filter((p) => p.fecha >= iniAN && p.fecha < finAN);
+      const totalAN2 = listaAN2.reduce((t, p) => t + p.monto, 0);
+      const itemsAN2 = listaAN2.map((p) => `${p.nombre} (${usd(p.monto)}, ${es ? "el" : "on"} ${fecha(p.fecha, lang)})`).join("; ");
+      return { familia: "cobrado", texto: listaAN2.length
+        ? (es ? `En ${nombreAN} entraron ${listaAN2.length} pagos por ${usd(totalAN2)}: ${itemsAN2}.` : `In ${nombreAN} ${listaAN2.length} payments came in for ${usd(totalAN2)}: ${itemsAN2}.`)
+        : (es ? `En ${nombreAN} no entró ningún pago anotado.` : `In ${nombreAN} no noted payment came in.`) };
+    }
+  }
+  // La lista de pagos de la semana pasada
+  // (cacería 3AN): pedida por su lista, sale
+  // la lista de esa semana con su total.
+  if (!nombrado && (hasPhrase(toks, "semana pasada") || hasPhrase(toks, "last week")) &&
+      (toks.includes("pagos") || toks.includes("payments") || toks.includes("pago") || toks.includes("payment")) &&
+      (toks.includes("lista") || toks.includes("list") || toks.includes("cuales") || toks.includes("which") || toks.includes("fueron") || toks.includes("entraron") || toks.includes("came") || toks.includes("que")) &&
+      !toks.includes("cuantos") && !toks.includes("cuantas") && !hasPhrase(toks, "how many") && !toks.includes("propina") && !toks.includes("propinas") && !toks.includes("tip") && !toks.includes("tips")) {
+    const lunesAN = isoDesde(L.hoy, -((dowDe(L.hoy) + 6) % 7));
+    const iniAN3 = isoDesde(lunesAN, -7);
+    const finAN3 = isoDesde(lunesAN, -1);
+    const listaAN3 = L.pagos.filter((p) => p.fecha >= iniAN3 && p.fecha <= finAN3);
+    const totalAN3 = listaAN3.reduce((t, p) => t + p.monto, 0);
+    const itemsAN3 = listaAN3.map((p) => `${p.nombre} (${usd(p.monto)}, ${es ? "el" : "on"} ${fecha(p.fecha, lang)})`).join("; ");
+    return { familia: "cobrado", texto: listaAN3.length
+      ? (es ? `La semana pasada entraron ${listaAN3.length} pagos por ${usd(totalAN3)}: ${itemsAN3}.` : `Last week ${listaAN3.length} payments came in for ${usd(totalAN3)}: ${itemsAN3}.`)
+      : (es ? "La semana pasada no entró ningún pago anotado." : "Last week no noted payment came in.") };
+  }
   // El día libre (cacería 3BQ): su única
   // puerta asentada contesta cuándo se
   // tiene, y las demás formas caían. Aquí
@@ -7668,9 +7789,13 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // alcance declarado: solo trae puestos
   // los días que la agenda alcanza.
   if (!nombrado && (toks.includes("libre") || toks.includes("free") || toks.includes("off") || toks.includes("vacio") || toks.includes("vacia") || toks.includes("empty") ||
-      ((toks.includes("cuando") || toks.includes("cuantos") || hasPhrase(toks, "que dia") || hasPhrase(toks, "what day")) && (hasPhrase(toks, "no tengo") || hasPhrase(toks, "sin cortes") || toks.includes("nada"))) ||
-      (toks.includes("hay") && hasPhrase(toks, "sin cortes")) || (hasPhrase(toks, "what day") && toks.includes("off")) || (toks.includes("day") && toks.includes("off"))) &&
-      !toks.includes("hice") && !toks.includes("hizo")) {
+      ((toks.includes("cuando") || toks.includes("cuantos") || hasPhrase(toks, "que dia") || hasPhrase(toks, "what day")) && (toks.includes("dia") || toks.includes("day")) && (hasPhrase(toks, "no tengo") || hasPhrase(toks, "sin cortes") || toks.includes("nada"))) ||
+      ((toks.includes("cuando") || toks.includes("when")) && hasPhrase(toks, "no tengo") && toks.includes("nada")) ||
+      (toks.includes("hay") && hasPhrase(toks, "sin cortes")) || (toks.includes("day") && toks.includes("off"))) &&
+      !toks.includes("hice") && !toks.includes("hizo") && !toks.includes("tiempo") && !toks.includes("time") && !toks.includes("horas") && !toks.includes("hours") &&
+      !hasPhrase(toks, "written off") && !hasPhrase(toks, "set aside") && !toks.includes("written") && !toks.includes("apartados") && !toks.includes("apartadas") &&
+      !((toks.includes("semana") || toks.includes("week")) && (toks.includes("mas") || toks.includes("most")) && (toks.includes("libre") || toks.includes("libres") || toks.includes("free"))) &&
+      !toks.some((t) => DIA_TOK[t] !== undefined)) {
     const esProxBQ = hasPhrase(toks, "semana que viene") || hasPhrase(toks, "next week") || hasPhrase(toks, "la que viene");
     if (esProxBQ) {
       const lunesBQ = isoDesde(L.hoy, -((dowDe(L.hoy) + 6) % 7) + 7);
@@ -8175,10 +8300,12 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // por cliente. Cuando la trae, el más antiguo
   // se nombra por ella, con su base dicha;
   // cuando no la trae, la falta sigue.
-  if (!nombrado && (((toks.includes("antiguo") || toks.includes("antigua") || toks.includes("oldest")) &&
+  if (!nombrado && (((toks.includes("antiguo") || toks.includes("antigua") || toks.includes("oldest") || toks.includes("viejo") || toks.includes("vieja")) &&
       (toks.includes("cliente") || toks.includes("client") || toks.includes("quien") || toks.includes("quienes") || toks.includes("who"))) ||
-      hasPhrase(toks, "lleva mas tiempo") || hasPhrase(toks, "mas tiempo conmigo") || hasPhrase(toks, "been with me the longest") || hasPhrase(toks, "longest with me")) &&
-      !toks.includes("deuda") && !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("owes") && !toks.includes("debt") && !toks.includes("debts") && !toks.includes("sin")) {
+      hasPhrase(toks, "lleva mas tiempo") || hasPhrase(toks, "mas tiempo conmigo") || hasPhrase(toks, "been with me the longest") || hasPhrase(toks, "longest with me") ||
+      hasPhrase(toks, "lleva mas anos") || hasPhrase(toks, "mas anos conmigo") || hasPhrase(toks, "mas anos de cliente") || hasPhrase(toks, "de mas anos") || hasPhrase(toks, "client the longest") || hasPhrase(toks, "been my client the longest")) &&
+      !toks.includes("deuda") && !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("owes") && !toks.includes("debt") && !toks.includes("debts") && !toks.includes("sin") &&
+      !toks.includes("saldo") && !toks.includes("saldos") && !toks.includes("balance") && !toks.includes("balances")) {
     const conPrimero = L.porCliente.filter((p) => p.primerHecho);
     if (conPrimero.length) {
       const minPrim = conPrimero.map((p) => p.primerHecho!).sort()[0];
@@ -8188,6 +8315,27 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       if (viejos.length) return { familia: "cliente", texto: es
         ? `Por su primer trabajo anotado, ${viejos.length > 1 ? "los clientes más antiguos son" : "tu cliente más antiguo es"} ${viejos.join(", ")}: su primer trabajo es del ${conAnoPrim}.`
         : `By their first noted job, your ${viejos.length > 1 ? "oldest clients are" : "oldest client is"} ${viejos.join(", ")}: their first job is from ${conAnoPrim}.` };
+    }
+  }
+  // El cliente más nuevo por su primer trabajo (hallazgo de la
+  // 3BR, cura asentada en el acta de reanudación del 2026-12-08):
+  // el brazo espejo del más antiguo. El libro no trae el alta,
+  // así que el extremo nuevo se lee por el primerHecho mayor,
+  // con su base dicha; sin esa lectura, la forma no se inventa.
+  if (!nombrado && (((toks.includes("nuevo") || toks.includes("nueva") || toks.includes("newest")) &&
+      (toks.includes("cliente") || toks.includes("client") || toks.includes("clientes") || toks.includes("clients") || toks.includes("quien") || toks.includes("quienes") || toks.includes("who"))) ||
+      hasPhrase(toks, "empezo ultimo") || hasPhrase(toks, "ultimo que empezo") || hasPhrase(toks, "ultimo en empezar") || hasPhrase(toks, "empezo hace menos tiempo") || hasPhrase(toks, "empezo hace poco") || hasPhrase(toks, "lleva menos tiempo") || hasPhrase(toks, "started with me last") || hasPhrase(toks, "started last")) &&
+      !toks.includes("deuda") && !toks.includes("debe") && !toks.includes("deben") && !toks.includes("owe") && !toks.includes("owes") && !toks.includes("debt") && !toks.includes("debts") && !toks.includes("sin") &&
+      !toks.includes("saldo") && !toks.includes("saldos") && !toks.includes("balance") && !toks.includes("balances")) {
+    const conPrimeroN = L.porCliente.filter((p) => p.primerHecho);
+    if (conPrimeroN.length) {
+      const maxPrim = conPrimeroN.map((p) => p.primerHecho!).sort().slice(-1)[0];
+      const nuevos = conPrimeroN.filter((p) => p.primerHecho === maxPrim)
+        .map((p) => L.clientes.find((c) => c.id === p.id)?.name).filter((n): n is string => !!n);
+      const conAnoPrimN = maxPrim.slice(0, 4) !== L.hoy.slice(0, 4) ? (es ? `${fecha(maxPrim, lang)} de ${maxPrim.slice(0, 4)}` : `${fecha(maxPrim, lang)}, ${maxPrim.slice(0, 4)}`) : fecha(maxPrim, lang);
+      if (nuevos.length) return { familia: "cliente", texto: es
+        ? `Por su primer trabajo anotado, ${nuevos.length > 1 ? "los clientes más nuevos son" : "tu cliente más nuevo es"} ${nuevos.join(", ")}: su primer trabajo es del ${conAnoPrimN}.`
+        : `By their first noted job, your ${nuevos.length > 1 ? "newest clients are" : "newest client is"} ${nuevos.join(", ")}: their first job is from ${conAnoPrimN}.` };
     }
   }
   // Los días de un mes por su conteo (cacería
@@ -11520,6 +11668,14 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // consejo de a quién meter y de qué día descansar, el hueco de
   // otro, la duración del hueco (no lleva horas) y la fecha
   // concreta (la carga es por día de semana, no por fecha).
+  // El superlativo de semana («¿qué semana tengo más libre?»,
+  // «which week am I most free?») se abstiene aunque la puerta
+  // de huecos no lo oiga entero: la carga es por día de semana,
+  // no comparando semanas (reg-c3bu2, HU30/HU30e).
+  if ((hasPhrase(toks, "que semana") || hasPhrase(toks, "which week")) &&
+      (toks.includes("libre") || toks.includes("libres") || toks.includes("free"))) {
+    return { familia: "desconocido", texto: es ? "La carga la llevo por día de la semana, no comparando semanas entre sí: no sé qué semana viene más libre." : "I keep the load by weekday, not comparing weeks against each other: I do not know which coming week is freest.", ejemplos: EJEMPLOS.slice(0, 4) };
+  }
   if (anyGate(toks, GATES.huecos)) {
     if (hasPhrase(toks, "que semana") || hasPhrase(toks, "which week")) {
       return { familia: "desconocido", texto: es ? "La carga la llevo por día de la semana, no comparando semanas entre sí: no sé qué semana viene más libre." : "I keep the load by weekday, not comparing weeks against each other: I do not know which coming week is freest.", ejemplos: EJEMPLOS.slice(0, 4) };
