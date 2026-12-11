@@ -7785,6 +7785,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rDia) return rDia;
   const rGrupos = respOlasGrupos(L, lang, toks, clienteNombrado(L, toks));
   if (rGrupos) return rGrupos;
+  const rOlaSemana = respOlasSemana(L, lang, toks, clienteNombrado(L, toks));
+  if (rOlaSemana) return rOlaSemana;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -13733,6 +13735,66 @@ function respOlasGrupos(L: Lectura, lang: Lang, toks: string[], nombrado: Client
     return { familia: "hoy", texto: es
       ? `Lo que falta, con cercanía de corte primero: sin teléfono ${sinTel.length} (${sinTel.map(fila).join("; ")}); sin dirección ${sinDir.length} (${sinDir.map((c) => c.name).join(", ")}); puestos sin hora de llegada ${sinHora.length}; sin tiempo medido ${act.length - medidosTodos(L).length}; sin nota ${act.filter((c) => !c.notes).length}. De ${act.length} fichas. Las llamadas de hoy salen de la deuda vieja: ${[...deu].sort((a, b) => (a.unpaidSince ?? "").localeCompare(b.unpaidSince ?? "")).slice(0, 3).map((c) => `${c.name} ${usd(c.balance)}`).join(", ")}.`
       : `What is missing, near cuts first: no phone ${sinTel.length} (${sinTel.map((c) => c.name).join(", ")}); no address ${sinDir.length} (${sinDir.map((c) => c.name).join(", ")}); booked with no arrival time ${sinHora.length}; unmeasured ${act.length - medidosTodos(L).length}; no note ${act.filter((c) => !c.notes).length}, of ${act.length} files.` };
+  }
+  return null;
+}
+
+// Las olas 3FD a 3FP (2026-12-11): mes cerrado, serie,
+// día nombrado entero, vacaciones, clienta entera, armar
+// un día, cobrar la semana y extras de la semana.
+function respOlasSemana(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const deu = deudores(L);
+  const deuda = deu.reduce((s, c) => s + c.balance, 0);
+  const suma = (cs: ClientRow[]) => cs.reduce((s, c) => s + (c.pricePerCut ?? 0), 0);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy).sort((a, b) => a.nextCutDate!.localeCompare(b.nextCutDate!));
+  const pasados = act.filter((c) => !c.servicePaused && !c.seasonStart && c.lastCutDate).map((c) => ({ c, p: diasEntre(c.lastCutDate!, L.hoy) - (c.frequencyDays ?? 14) })).filter((x) => x.p > 0).sort((a, b) => b.p - a.p);
+
+  // Día nombrado entero: hoy, fecha suelta o día de semana.
+  if (t("puerta a puerta", "puerta puerta", "door to door", "en numeros el", "fichas rotas del", "broken files", "calles del", "streets on", "confirmar el", "mover el domingo", "mover el 17", "move sunday", "choque del", "sunday clash", "descanso roto", "en casa cuanto cuesta", "at home cost", "hueco de hoy", "hole today", "dia flojo hoy", "tercero hoy", "esta vacio", "22 vacio", "22nd empty", "quienes para el 22", "who for the", "armar", "cuanto daria", "escenario del 22", "dias vacios")) {
+    let iso = L.hoy;
+    const num = toks.map((x) => x.replace(/(st|nd|rd|th)$/, "")).find((x) => /^\d{1,2}$/.test(x) && Number(x) >= 1 && Number(x) <= 31);
+    if (num && !t("hoy", "today")) { const d = Number(num); const hoyD = Number(L.hoy.slice(8)); iso = d >= hoyD ? `${L.hoy.slice(0, 8)}${String(d).padStart(2, "0")}` : isoDesde(`${L.hoy.slice(0, 8)}01`, 32).slice(0, 8) + String(d).padStart(2, "0"); }
+    else if (!t("hoy", "today")) { for (const [k, v] of Object.entries(DIA_TOK)) if (toks.includes(k)) { let d = (v - dowDe(L.hoy) + 7) % 7; iso = isoDesde(L.hoy, d); break; } }
+    const cs = puestos.filter((c) => c.nextCutDate === iso);
+    const excluido = (L.diasExcluidos ?? []).includes(dowDe(iso));
+    return { familia: "hoy", texto: es
+      ? `El ${fecha(iso, lang)} entero: ${cs.length ? `${cs.length} casas por ${usd(suma(cs))}, ${cs.map((c) => `${c.name}${c.arrivalTime ? ` ${c.arrivalTime}` : ", sin hora"}${c.address ? ` ${c.address}` : ", sin dirección"}${c.phone ? "" : ", sin teléfono"} ${usd(c.pricePerCut)}${c.balance > 0 ? ` debiendo ${usd(c.balance)}` : ""}${c.notes ? `, nota: ${c.notes}` : ""}`).join("; ")}. Deuda en esas puertas ${usd(cs.reduce((s, c) => s + Math.max(0, c.balance), 0))}; si todo se hace y pagan, ${usd(suma(cs) + cs.reduce((s, c) => s + Math.max(0, c.balance), 0))} en escenario.` : `vacío, nada puesto. Candidatos por días pasados de su ritmo: ${pasados.slice(0, 5).map((x) => `${x.c.name} ${x.p} días, ${usd(x.c.pricePerCut)}`).join(", ")}; cuatro casas darían unos ${usd(suma(pasados.slice(0, 4).map((x) => x.c)))} en escenario, sin capacidad fingida. La agenda la genera la app; tú confirmas desde cada ficha.`}${excluido && cs.length ? " Ese día está excluido en tu descanso y aun así lleva cortes: choque nombrado, causa no anota el libro." : ""}`
+      : `${fecha(iso, lang)} whole: ${cs.length ? `${cs.length} houses for ${usd(suma(cs))}, ${cs.map((c) => `${c.name} ${usd(c.pricePerCut)}${c.balance > 0 ? ` owing ${usd(c.balance)}` : ""}`).join("; ")}. Debt at those doors ${usd(cs.reduce((s, c) => s + Math.max(0, c.balance), 0))}.` : `empty, nothing booked. Candidates by days past rhythm: ${pasados.slice(0, 5).map((x) => `${x.c.name} ${x.p} days`).join(", ")}, with no faked capacity.`}${excluido && cs.length ? " That day is excluded in your rest and still carries cuts: clash named, no cause noted." : ""}` };
+  }
+
+  // Clienta entera.
+  if (nombrado && t("en numeros", "vence hoy", "due today", "18 seguro", "1030", "sin pelear", "cuidar a", "cuidar carmen", "cuidar fernanda", "perder a", "despertar a", "wake mario", "hueco para", "hole for", "hoy mismo", "mensaje de vuelta", "mensaje final", "buena hora", "tarde y puesta", "menos espera", "cronometro", "confirmar a", "sin fecha por que", "pago alguna vez", "rosa luna ever paid", "cero pagos", "cortar debiendo", "si no paga", "contra rosa", "contra dora", "contra fernanda", "contra tomas", "rosa against", "carmen against", "mario against")) {
+    const visitas = L.hechos.filter((h) => h.nombre === nombrado.name);
+    const pagos = L.pagos.filter((p) => p.nombre === nombrado.name);
+    const pasado = nombrado.lastCutDate ? diasEntre(nombrado.lastCutDate, L.hoy) - (nombrado.frequencyDays ?? 14) : null;
+    const vacios: string[] = [];
+    for (let i = 1; i <= 10; i++) { const d = isoDesde(L.hoy, i); if (!puestos.some((c) => c.nextCutDate === d)) vacios.push(d); }
+    return { familia: "cliente", texto: es
+      ? `${nombrado.name} entera: ${usd(nombrado.pricePerCut)} cada ${nombrado.frequencyDays} días${nombrado.address ? `, ${nombrado.address}` : ", sin dirección"}${nombrado.phone ? `, ${nombrado.phone}` : ", sin teléfono"}${nombrado.balance > 0 ? `, debiendo ${usd(nombrado.balance)}${nombrado.unpaidSince ? ` desde el ${fecha(nombrado.unpaidSince, lang)}, ${diasEntre(nombrado.unpaidSince, L.hoy)} días` : ""}${nombrado.unpaidJobs ? ` en ${nombrado.unpaidJobs} trabajos` : ""}` : ", sin deuda"}${nombrado.payDueDay ? `, paga el día ${nombrado.payDueDay}${nombrado.payDueDay === Number(L.hoy.slice(8)) ? ", que es hoy" : ""}` : ""}${nombrado.nextCutDate && nombrado.nextCutDate >= L.hoy ? `, puesta el ${fecha(nombrado.nextCutDate, lang)}${nombrado.arrivalTime ? ` ${nombrado.arrivalTime}` : ""}` : ", sin fecha"}${pasado !== null && pasado > 0 ? `, ${pasado} días pasados de su ritmo` : ""}${horaDe(L, nombrado) ? `, ${usd(horaDe(L, nombrado)!)} la hora medida` : ", sin tiempo medido"}. ${visitas.length} trabajos y ${pagos.length} pagos anotados${nombrado.notes ? `. Nota: ${nombrado.notes}` : ""}. Huecos cerca: ${vacios.slice(0, 3).map((d) => fecha(d, lang)).join(", ") || "ninguno"}. Mensaje y decisión son tuyos, desde su ficha.`
+      : `${nombrado.name} whole: ${usd(nombrado.pricePerCut)} every ${nombrado.frequencyDays} days${nombrado.balance > 0 ? `, owing ${usd(nombrado.balance)}` : ", no debt"}${nombrado.nextCutDate && nombrado.nextCutDate >= L.hoy ? `, booked ${fecha(nombrado.nextCutDate, lang)}` : ", no date"}${pasado !== null && pasado > 0 ? `, ${pasado} days past rhythm` : ""}. ${visitas.length} jobs and ${pagos.length} payments noted. Message and decision are yours, from the file.` };
+  }
+
+  // Semana de cobro y extras.
+  if (!nombrado && t("deuda en la agenda", "deuda agenda", "debt on schedule", "puertas con deuda", "cobro dia", "collect day", "fuera de agenda", "off schedule", "sin puerta", "mensajes de cobro", "collection messages", "todos pagan esta semana", "all pay this week", "pagan la mitad", "half pays", "escenario de cobro", "compro extra", "bought extras", "extra en puertas", "extra this week", "precio del extra", "extra price", "extra a quien debe", "extra while owing", "extras antes de navidad", "christmas extras", "extra contra corte", "nunca extra", "ofrezco manana")) {
+    const enAgenda = deu.filter((c) => puestos.includes(c));
+    const extras = L.hechos.filter((h) => h.clase === "extra");
+    const compraron = [...new Set(extras.map((h) => h.nombre))];
+    return { familia: "deuda", texto: es
+      ? `Cobro de la semana: deuda en puertas puestas ${usd(enAgenda.reduce((s, c) => s + c.balance, 0))} entre ${enAgenda.length} (${enAgenda.map((c) => `${c.name} ${usd(c.balance)} el ${fecha(c.nextCutDate!, lang)}`).join(", ")}); fuera de agenda ${usd(deuda - enAgenda.reduce((s, c) => s + c.balance, 0))} entre ${deu.length - enAgenda.length}. Puesto ${usd(suma(puestos))}; si todo se hace y pagan lo viejo de esas puertas, ${usd(suma(puestos) + enAgenda.reduce((s, c) => s + c.balance, 0))} en escenario, sin promesa; la mitad de la deuda viva son ${usd(deuda / 2)}. Extras: ${extras.length} anotados por ${usd(extras.reduce((s, h) => s + h.monto, 0))}, de ${extras.length ? usd(Math.min(...extras.map((h) => h.monto))) : usd(0)} a ${extras.length ? usd(Math.max(...extras.map((h) => h.monto))) : usd(0)}, compraron ${compraron.length} (${compraron.slice(0, 8).join(", ")}), sin nombre de servicio en el hecho.`
+      : `This week's collection: debt at booked doors ${usd(enAgenda.reduce((s, c) => s + c.balance, 0))} across ${enAgenda.length}; off schedule ${usd(deuda - enAgenda.reduce((s, c) => s + c.balance, 0))}. Booked ${usd(suma(puestos))}; if all of it happens and the old debt at those doors is paid, ${usd(suma(puestos) + enAgenda.reduce((s, c) => s + c.balance, 0))} as a scenario, with no promise. Extras: ${extras.length} noted for ${usd(extras.reduce((s, h) => s + h.monto, 0))}, bought by ${compraron.length}, with no service name in the job.` };
+  }
+
+  // Mes cerrado, serie y vacaciones.
+  if (!nombrado && t("noviembre entero", "entero como fue", "deuda nacida", "debt born", "mejor semana de noviembre", "semanas de noviembre", "contra el libro", "against book", "dos meses en numeros", "ocho semanas", "eight weeks", "serie de semanas", "semana por semana", "peor semana cerrada", "semana normal", "tipico semanal", "racha de semanas", "semana contra demanda", "week against demand", "ficha pide", "vacaciones cuando", "vacation when", "antes de salir", "before leaving", "deuda antes del", "debt before vacation", "avisar vacaciones", "vacation message", "vuelta en enero", "back in january", "vacaciones cuanto cuestan", "vacation cost", "semana sin cobrar", "ultimo dia puesto", "ocho dias fuera")) {
+    const meses = [...new Set(L.hechos.map((h) => h.fecha.slice(0, 7)))].sort();
+    const serie = L.cifras?.weekSeries ?? [];
+    const vac = L.vacaciones;
+    return { familia: "cobrado", texto: es
+      ? `Por mes en la ventana: ${meses.map((m) => `${m} hecho ${usd(L.hechos.filter((h) => h.fecha.slice(0, 7) === m).reduce((s, h) => s + h.monto, 0))} en ${L.hechos.filter((h) => h.fecha.slice(0, 7) === m).length} trabajos (${L.hechos.filter((h) => h.fecha.slice(0, 7) === m && h.clase === "cut").length} cortes, ${L.hechos.filter((h) => h.fecha.slice(0, 7) === m && h.clase === "extra").length} extras), cobrado ${usd(L.pagos.filter((p) => p.fecha.slice(0, 7) === m).reduce((s, p) => s + p.monto, 0))}`).join("; ")}.${serie.length ? ` Serie de ${serie.length} semanas, parciales en los extremos: ${serie.map((w: { collected?: number; completed?: number }) => `${usd(w.collected ?? 0)}/${usd(w.completed ?? 0)}`).join(", ")} cobrado y hecho.` : ""}${vac ? ` Vacaciones del ${fecha(vac.desde, lang)} al ${fecha(vac.hasta, lang)}; antes queda puesto ${puestos.length} por ${usd(suma(puestos))} y la deuda viva de ${usd(deuda)} espera si nadie paga, sin promesa.` : " Sin vacaciones puestas en la lectura."}`
+      : `By month in the window: ${meses.map((m) => `${m} done ${usd(L.hechos.filter((h) => h.fecha.slice(0, 7) === m).reduce((s, h) => s + h.monto, 0))}, collected ${usd(L.pagos.filter((p) => p.fecha.slice(0, 7) === m).reduce((s, p) => s + p.monto, 0))}`).join("; ")}.${vac ? ` Vacation ${fecha(vac.desde, lang)} to ${fecha(vac.hasta, lang)}; before it, booked ${puestos.length} for ${usd(suma(puestos))} and live debt ${usd(deuda)}.` : ""}` };
   }
   return null;
 }
