@@ -7795,6 +7795,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rRuta) return rRuta;
   const rFicha = respOlasFicha(L, lang, toks, clienteNombrado(L, toks));
   if (rFicha) return rFicha;
+  const rCasa = respOlasCasa(L, lang, toks, clienteNombrado(L, toks));
+  if (rCasa) return rCasa;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14017,6 +14019,58 @@ function respOlasFicha(L: Lectura, lang: Lang, toks: string[], nombrado: ClientR
     return { familia: "hoy", texto: es
       ? `Dos atrasos con su base: de agenda, ${vencidos.length} puestos cuya fecha ya pasó${vencidos.length ? ` (${vencidos.map((c) => c.name).join(", ")})` : ""}; de ritmo, ${ritmo.length} regulares pasados de su ritmo sin pausa ni temporada. No son lo mismo y ninguno es deuda.`
       : `Two kinds of late, each with its base: schedule, ${vencidos.length} booked jobs whose date passed; rhythm, ${ritmo.length} regulars past their rhythm. Neither is debt.` };
+  }
+  return null;
+}
+
+// Las olas 3GW a 3HH (2026-12-11): la casa entera en palabras.
+function respOlasCasa(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const suma = (cs: ClientRow[]) => cs.reduce((s, c) => s + (c.pricePerCut ?? 0), 0);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos por ${usd(suma(puestos))}, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))} en ${deuda.length}, ventana ${L.hechos.length} trabajos por ${usd(L.hechos.reduce((s, h) => s + h.monto, 0))} y ${L.pagos.length} pagos por ${usd(L.pagos.reduce((s, p) => s + p.monto, 0))}.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("notas de pagos", "notas de pago", "ultimo pago entero", "pagos enteros", "propina con nota", "pago raro", "tres notas", "nota de pago contra", "payment notes", "last payment whole", "tip with a note", "papers with notes", "hora termino de verdad", "horas de termino", "ultima marca", "termine de verdad", "dia real", "acordada contra termino", "termino contra duracion", "what time do i really finish", "real day how long", "finish against duration")) {
+    const ultimo = [...L.pagos].sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+    return { familia: "cobrado", texto: es
+      ? `Tres notas: ficha, trabajo y pago. La del pago vive en cada pago de Cobros y esta lectura no trae su texto. Último pago: ${ultimo ? `${ultimo.nombre} ${usd(ultimo.monto)} el ${fecha(ultimo.fecha, lang)}` : "ninguno"}. Propinas ${L.pagos.filter((p) => p.propina > 0).length} por ${usd(L.pagos.reduce((s, p) => s + p.propina, 0))}. La hora en que marcas hecho vive en el trabajo; la acordada es otra y la duración medida otra. ${base}`
+      : `Three notes: file, job and payment. The payment note lives in Collections; this reading does not carry its text. Done time, booked time and measured duration are three different things. ${base}` };
+  }
+
+  if (!nombrado && t("mi orden de hoy", "orden guardado", "como arrastre", "orden mio contra", "orden de mi lista", "primero de la lista", "reordenar manana", "my saved order", "my order against", "siembra mi agenda", "siembra en numeros", "18 meses", "que regenera", "sembrado contra", "vacaciones en la siembra", "does brizna seed", "seeded against", "corridos por vacaciones", "corridos en numeros", "sellos de vacaciones", "quito las vacaciones", "corrido contra pospuesto", "vacation shifts", "shifted against")) {
+    return { familia: "hoy", texto: es
+      ? `Tu orden guardado vive en cada trabajo del día y Brizna siembra la agenda en el servidor con horizonte de 18 meses, mirando días excluidos y vacaciones; al cambiar la ficha o la temporada resiembra. Lo puesto en esta lectura no es todo el horizonte. Lo corrido por vacaciones queda sellado y al quitarlas solo eso vuelve. ${base}`
+      : `Your saved order lives on each job; Brizna seeds the schedule on the server, 18 months out, around excluded days and vacation. Vacation shifts stay stamped. ${base}` };
+  }
+
+  if (!nombrado && t("mi tablero", "tablero en numeros", "inicio de brizna", "esfuerzo de la semana", "dia por dia hecho", "proximos del tablero", "tablero contra libro", "my dashboard", "dashboard numbers", "week effort", "dashboard against", "filtros de clientes", "filtro debiendo", "filtro riesgo", "por saldo de mayor", "por precio de menor", "trabajos pendientes todos", "hechos todos cuantos", "historia entera", "debiendo por saldo", "filtro que mas duele", "debiendo contra riesgo", "client filters", "by balance", "pending jobs all", "owing by balance")) {
+    const hoy = act.filter((c) => c.nextCutDate === L.hoy);
+    return { familia: "hoy", texto: es
+      ? `Tablero en palabras: hoy ${hoy.length} pendientes por ${usd(suma(hoy))}, hecho hoy ${L.hechos.filter((h) => h.fecha === L.hoy).length}; activos ${act.length}, regulares ${act.filter((c) => c.kind === "regular").length}, de una vez ${act.filter((c) => c.kind !== "regular").length}, archivados y vetados ${L.clientes.length - act.length}. Debiendo por saldo: ${[...deuda].sort((a, b) => b.balance - a.balance).slice(0, 6).map((c) => `${c.name} ${usd(c.balance)}`).join(", ")}. Pendientes todos ${puestos.length}, hechos de la ventana ${L.hechos.length}. ${base}`
+      : `Dashboard in words: today ${hoy.length} pending, active ${act.length}, owing ${deuda.length}, booked ${puestos.length}, window done ${L.hechos.length}. ${base}` };
+  }
+
+  if (!nombrado && t("mi jornada puesta", "jornada en numeros", "umbrales de riesgo", "recordatorios puestos", "ultima copia cuando", "precios rapidos", "mensajes guardados", "jornada contra demanda", "workday settings", "risk thresholds", "last backup", "abonos cuantos", "abonos en numeros", "quien paga a medias", "cuatro modos de cerrar", "abono contra perdon", "abono contra credito", "partial payments numbers", "who pays in part", "partial against waived")) {
+    const parciales = L.pagos.filter((p) => { const c = act.find((x) => x.id === p.clienteId); return c && p.monto > 0 && p.monto < (c.pricePerCut ?? 0); });
+    return { familia: "planes", texto: es
+      ? `Tu jornada, tus umbrales, recordatorios, copia y presets viven en Ajustes; esta lectura no trae sus cifras y no las niego. Cerrar tiene cuatro modos: pagado, debe, abono y automático. Pagos menores que el corte en la ventana: ${parciales.length}${parciales.length ? ` (${parciales.slice(0, 6).map((p) => `${p.nombre} ${usd(p.monto)}`).join(", ")})` : ""}; abono no es perdón ni crédito y el saldo que queda sigue con su reloj. ${base}`
+      : `Your workday, thresholds, reminders and presets live in Settings. Closing has four modes; a partial is not a waiver or credit. ${base}` };
+  }
+
+  if (t("abona 50", "abona 100", "pays 50", "mensaje de abono", "mitad hoy")) {
+    const cifra = toks.includes("100") ? 100 : 50;
+    return { familia: "deuda", texto: es
+      ? `${nombrado ? `${nombrado.name} debe ${usd(nombrado.balance)}; si abona ${usd(cifra)} quedan ${usd(Math.max(0, nombrado.balance - cifra))}, con su reloj.` : `Un abono de ${usd(cifra)} baja el saldo y deja el resto con su reloj.`} ${base}`
+      : `${nombrado ? `${nombrado.name} owes ${usd(nombrado.balance)}; paying ${usd(cifra)} leaves ${usd(Math.max(0, nombrado.balance - cifra))}.` : "A partial lowers the balance."} ${base}` };
+  }
+
+  if (t("clima de brizna", "radar de lluvia", "correr manana por lluvia", "razones de parada", "pronostico contra lluvia", "mensaje de lluvia", "weather in brizna", "shift the day for rain", "forecast against noted", "imprimir mi libro", "hoja de imprimir", "hoja de diciembre", "todo el historial en papel", "hoja para el contador", "hoja de la semana para el camion", "hoja contra libro", "print my book", "december sheet", "full history on paper", "sheet for the accountant", "mi libreta que tiene", "libreta de brizna", "carpetas cuales", "notas fijadas cuales", "papelera de notas", "cuatro notas", "libreta contra ficha", "my notebook", "notes trash", "notebook against")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla de Brizna: Clima con horas, días y radar; la hoja de imprimir por fechas hasta todo el historial, con pagado, perdonado, adelanto y saldo inicial; y la libreta con carpetas, fijadas y papelera, la cuarta nota. Esta lectura no trae pronóstico, papel ni libreta, y no los niego. ${base}`
+      : `That lives on its own Brizna screen: Weather, the print sheet, and the notebook. This reading does not carry them, and I do not deny them. ${base}` };
   }
   return null;
 }
