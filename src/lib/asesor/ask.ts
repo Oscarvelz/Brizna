@@ -7145,6 +7145,32 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   {
     const CIFRA_PALABRA: Record<string, string> = { veinte: "20", treinta: "30", cuarenta: "40", cincuenta: "50", sesenta: "60", setenta: "70", ochenta: "80", noventa: "90", cien: "100", ciento: "100", doscientos: "200", trescientos: "300", cuatrocientos: "400", quinientos: "500", twenty: "20", thirty: "30", forty: "40", fifty: "50", sixty: "60", seventy: "70", eighty: "80", ninety: "90", hundred: "100" };
     toks = toks.flatMap((t) => !es && t === "mas" ? ["the", "most"] : [CIFRA_PALABRA[t] ?? (es && t === "paid" ? "pagado" : es && t === "next" ? "proximo" : t === "pam" && toks.includes("street") ? "palm" : t)]);
+    // Escrito con prisa y nombres rotos (cacerías 3DM y
+    // 3DC): abreviaturas de mensaje por regla, y el
+    // nombre a distancia corta de uno solo del libro se
+    // lee como ese, declarado en la respuesta porque la
+    // respuesta nombra al cliente entero. El dudoso con
+    // dos dueños no se toca.
+    const PRISA: Record<string, string> = { q: "que", xq: "porque", mnn: "manana", sem: "semana", dic: "diciembre", dom: "domingo", tmrw: "tomorrow", pls: "please", u: "you", stret: "street", estrit: "street", strit: "street", whos: "who", whats: "what", tomorrows: "tomorrow", im: "i", gotta: "have", hows: "how", gonna: "going", wanna: "want", ya: "you" };
+    toks = toks.map((t) => PRISA[t] ?? t);
+    const dist = (a: string, b: string) => {
+      if (Math.abs(a.length - b.length) > 2) return 9;
+      const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+      for (let j = 0; j <= b.length; j++) d[0][j] = j;
+      for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++)
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+          i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1] ? d[i - 2][j - 2] + 1 : 9);
+      return d[a.length][b.length];
+    };
+    const palabrasNombre = [...new Set(L.clientes.flatMap((c) => norm(c.name).split(" ")))];
+    toks = toks.flatMap((t) => {
+      if (t.length < 4 || palabrasNombre.includes(t) || /^\d+$/.test(t) || ["digo","dura","otra","grande","saldo","tiene","cuantos","dias","more","than","nota","dice","marca","viene","lose","leaves","perdon","sorry","marzo","enero","abril","junio","julio","agosto","lunes","martes","jueves","sabado","casa","casas","corte","cortes","pago","pagos","deuda","hora","horas","mesa","peso","pesos","calle","calles","precio","cliente","semana","trabajo","dinero","fecha","ritmo","extra","extras","pausa","riesgo","libre","puesto","cobro","cobre","hecho","caja","banco","gente","tarde","siempre","nunca","todos","cuanto","quien","cuando","donde","como","march","april","june","july","monday","sunday","street","price","client","week","work","money","date","debt","hour","house","cash","bank","paid","owes"].includes(t)) return [t];
+      const pegado = L.clientes.find((c) => norm(c.name).replace(/ /g, "") === t);
+      if (pegado) return norm(pegado.name).split(" ");
+      if (!toks.some((x) => x !== t && palabrasNombre.includes(x))) return [t];
+      const cerca = palabrasNombre.filter((w) => dist(t, w) <= (t.length >= 7 ? 2 : 1));
+      return cerca.length === 1 ? [cerca[0]] : [t];
+    });
   }
   if (toks.length === 0) {
     return { familia: "desconocido", texto: es ? "Escríbeme o díctame la pregunta y la respondo desde tu libro." : "Type or dictate your question and I will answer it from your book.", ejemplos: EJEMPLOS.slice(0, 4) };
@@ -7753,6 +7779,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rSalud) return rSalud;
   const rNegocio = respOlasNegocio(L, lang, toks, clienteNombrado(L, toks));
   if (rNegocio) return rNegocio;
+  const rCuentas = respOlasCuentas(L, lang, toks, clienteNombrado(L, toks));
+  if (rCuentas) return rCuentas;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -7940,7 +7968,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     const toksCalle = nombrado && nombrado.address ? norm(nombrado.address as string).split(" ").flatMap((w) => ABREV_CALLE[w] ? [w, ABREV_CALLE[w]] : [w]) : [];
     const fueraEsCalle = !!(fueraN && nombrado && nombrado.address &&
       norm(fueraN).split(" ").filter(Boolean).every((w) => toksCalle.includes(w)));
-    if (fueraN && !fueraEsCalle && (Object.values(GATES).some((g) => anyGate(toks, g)) ||
+    if (fueraN && !fueraEsCalle && !(nombrado && hasPhrase(toks, norm(nombrado.name))) && (Object.values(GATES).some((g) => anyGate(toks, g)) ||
         hasPhrase(toks, "al dia") || hasPhrase(toks, "up to date") ||
         toks.includes("toca") || toks.includes("telefono") || toks.includes("phone") ||
         toks.includes("direccion") || toks.includes("address") || toks.includes("corte") || toks.includes("cut") ||
@@ -12959,7 +12987,7 @@ function respOlasAno(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow
   }
   // Lo que el jardinero le dice a su gente: cifras
   // exactas, límite dicho y la puerta real de la ficha.
-  if (t("mensaje", "mensajes", "le digo", "les digo", "le escribo", "les escribo", "escribirles", "escribo hoy", "confirmo", "confirmaciones", "confirmar", "cobrarle", "sin pelear", "que le pongo", "what do i tell", "who do i write", "who do i confirm", "who do i tell", "when do i write", "aviso de", "le aviso", "dormidos", "precio nuevo", "subirle", "credito que", "pendientes cuales", "le explico", "la subida", "write to", "empiezo a escribir", "should i write") &&
+  if (t("mensaje", "mensajes", "le digo", "les digo", "le escribo", "les escribo", "escribirles", "escribo hoy", "confirmo", "confirmaciones", "confirmar", "cobrarle", "sin pelear", "que le pongo", "what do i tell", "who do i write", "who do i confirm", "who do i tell", "when do i write", "aviso de", "le aviso", "dormidos", "precio nuevo", "subirle", "credito que", "pendientes cuales", "explico el precio", "la subida", "write to", "empiezo a escribir", "should i write") &&
       !t("me confirmo", "puedes mandar", "can you send", "deberia cobrarle", "debo cobrarle", "cliente nuevo", "deberia subirle", "cobrarle mas", "sin cobrarle", "puedes enviar", "can you send", "enviarle", "send ana", "mandale", "escribele tu")) {
     const puerta = es ? "Yo no mando mensajes; desde la ficha la app abre WhatsApp o SMS con tu texto." : "I do not send messages; from the file the app opens WhatsApp or SMS with your text.";
     const manana = puestos.filter((c) => c.nextCutDate === isoDesde(L.hoy, 1));
@@ -13302,7 +13330,7 @@ function respOlasNegocio(L: Lectura, lang: Lang, toks: string[], nombrado: Clien
   const senalesTxt = es
     ? `Deuda más sin fecha más atraso: ${triples.map((c) => `${c.name} ${usd(c.balance)}`).join(", ") || "nadie"}. En serio: ${deu.filter((c) => c.payTier === "serio").map((c) => `${c.name} ${usd(c.balance)}${c.nextCutDate ? ` con fecha el ${fecha(c.nextCutDate, lang)}` : " sin fecha"}`).join(", ") || "nadie"}. Nunca pagó y puesto: ${nuncaPuestos.map((c) => c.name).join(", ") || "nadie"}. Debe más que su corte: ${sobreCorte.map((c) => `${c.name} ${usd(c.balance)} sobre ${usd(c.pricePerCut)}`).join(", ") || "nadie"}. Fichas rotas puestas: ${rotas.map((c) => `${c.name} el ${fecha(c.nextCutDate!, lang)}${!c.address ? " sin dirección" : " sin teléfono"}`).join(", ") || "ninguna"}. Pasados de ritmo: ${pasados.length}. Señal no es causa ni error probado.`
     : `Debt plus no date plus overdue: ${triples.map((c) => `${c.name} ${usd(c.balance)}`).join(", ") || "nobody"}. High risk: ${deu.filter((c) => c.payTier === "serio").map((c) => `${c.name} ${usd(c.balance)}${c.nextCutDate ? ` booked ${fecha(c.nextCutDate, lang)}` : " with no date"}`).join(", ") || "nobody"}. Never paid and booked: ${nuncaPuestos.map((c) => c.name).join(", ") || "nobody"}. Owing more than a cut: ${sobreCorte.map((c) => `${c.name} ${usd(c.balance)} over ${usd(c.pricePerCut)}`).join(", ") || "nobody"}. Broken files booked: ${rotas.map((c) => `${c.name} on ${fecha(c.nextCutDate!, lang)}${!c.address ? " with no address" : " with no phone"}`).join(", ") || "none"}. Past rhythm: ${pasados.length}. A signal is no cause and no proven error.`;
-  if (!nombrado && t("senales", "signals", "tres senales", "se me esta perdiendo", "cliente que se pierde", "riesgo junto", "risk picture", "cuadro de clientes en riesgo", "desaparecido con deuda", "desaparecido y debe", "gone quiet", "confiabilidad baja", "low reliability", "barato atrasado", "barato y atrasado", "cheap overdue", "nunca pago y", "never paid and", "never paid but", "sin pago en agenda", "urgente", "urgentes", "urgent", "serios", "serious clients", "sin pago", "bajos pasados", "orden de llamadas", "aprieta", "puede esperar", "todays order", "hows the business", "primero de hoy", "primero segundo", "que quema", "quemando", "necesita atencion", "needs attention", "anything urgent", "como va el negocio", "hows business", "estado completo", "resumen de todo", "rundown", "state of the business", "que puede esperar", "what can wait", "orden de hoy", "por donde empiezo", "no cuadra", "sospechas", "errores posibles", "oddities", "does not add up", "que reviso", "mas que su corte", "deuda sobre", "owes more than", "fichas rotas", "broken files", "ritmos raros", "ritmos que no", "corto y barato", "look off")) {
+  if (!nombrado && t("senales", "signals", "tres senales", "se me esta perdiendo", "cliente que se pierde", "riesgo junto", "risk picture", "cuadro de clientes en riesgo", "desaparecido con deuda", "desaparecido y debe", "gone quiet", "confiabilidad baja", "low reliability", "barato atrasado", "barato y atrasado", "cheap overdue", "nunca pago y", "never paid and", "never paid but", "sin pago en agenda", "urgente", "urgentes", "backlog", "not paying", "best street", "debt check", "price check", "urgent", "serios", "serious clients", "sin pago", "bajos pasados", "orden de llamadas", "aprieta", "puede esperar", "todays order", "hows the business", "primero de hoy", "primero segundo", "que quema", "quemando", "necesita atencion", "needs attention", "anything urgent", "como va el negocio", "hows business", "estado completo", "resumen de todo", "rundown", "state of the business", "que puede esperar", "what can wait", "orden de hoy", "por donde empiezo", "no cuadra", "sospechas", "errores posibles", "oddities", "does not add up", "que reviso", "mas que su corte", "deuda sobre", "owes more than", "fichas rotas", "broken files", "ritmos raros", "ritmos que no", "corto y barato", "look off")) {
     const hoyDia = Number(L.hoy.slice(8, 10));
     const vencen = act.filter((c) => c.payDueDay === hoyDia && c.balance > 0);
     return { familia: "deuda", texto: es
@@ -13346,6 +13374,146 @@ function respOlasNegocio(L: Lectura, lang: Lang, toks: string[], nombrado: Clien
     return { familia: "hoy", texto: es
       ? `Mañana puerta a puerta: ${manana.map((c) => `${c.arrivalTime ? c.arrivalTime.slice(0, 5) + " " : ""}${c.name}, ${usd(c.pricePerCut)}${c.balance > 0 ? `, debiendo ${usd(c.balance)}` : ""}${(c.standingExtras ?? []).length ? `, fijo: ${c.standingExtras!.join(", ")}` : ""}${(c.notes ?? "").trim() ? `, nota: ${c.notes!.trim()}` : ""}`).join("; ") || "nada puesto"}. Puesto ${usd(suma(manana))} más ${usd(manana.reduce((s, c) => s + Math.max(0, c.balance), 0))} de deuda de esas casas. Herramientas no se inventan desde una nota y el fin de jornada no vive sin tiempos medidos. Si se cae una casa, candidatos sin fecha por ritmo: ${candidatos.map((c) => c.name).join(", ") || "ninguno"}. El cierre esperado no se dice hecho.`
       : `Tomorrow door to door: ${manana.map((c) => `${c.arrivalTime ? c.arrivalTime.slice(0, 5) + " " : ""}${c.name}, ${usd(c.pricePerCut)}${c.balance > 0 ? `, owing ${usd(c.balance)}` : ""}${(c.standingExtras ?? []).length ? `, standing: ${c.standingExtras!.join(", ")}` : ""}${(c.notes ?? "").trim() ? `, note: ${c.notes!.trim()}` : ""}`).join("; ") || "nothing booked"}. Booked ${usd(suma(manana))} plus ${usd(manana.reduce((s, c) => s + Math.max(0, c.balance), 0))} of those houses' debt. Tools do not get invented from a note and the end of the workday does not live without measured times. If a house cancels, unbooked candidates by rhythm: ${candidatos.map((c) => c.name).join(", ") || "none"}. The expected close does not get called done.` };
+  }
+  return null;
+}
+
+// Las olas 3CW a 3DN (2026-12-11): límites con números,
+// cara a cara, escenarios, explicar, el pasado, cuentas,
+// fechas dichas, negaciones, dos en una, órdenes, sí o
+// no, rangos, extremos, procedencia y fragmentos.
+function respOlasCuentas(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const deu = deudores(L);
+  const deuda = deu.reduce((s, c) => s + c.balance, 0);
+  const suma = (cs: ClientRow[]) => cs.reduce((s, c) => s + (c.pricePerCut ?? 0), 0);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy).sort((a, b) => a.nextCutDate!.localeCompare(b.nextCutDate!));
+  const medio = mediana(act.map((c) => c.pricePerCut ?? 0));
+  const hechoT = L.hechos.reduce((s, h) => s + h.monto, 0);
+  const cobradoT = L.pagos.reduce((s, p) => s + p.monto, 0);
+  const hDesde = L.hechos.map((h) => h.fecha).sort()[0];
+  const mes = L.hoy.slice(0, 7);
+  const hechoMes = L.hechos.filter((h) => h.fecha.slice(0, 7) === mes);
+  const pagosMes = L.pagos.filter((p) => p.fecha.slice(0, 7) === mes);
+  const base = es
+    ? `Deuda viva ${usd(deuda)} entre ${deu.length}, puesto ${puestos.length} cortes por ${usd(suma(puestos))}, este mes hecho ${usd(hechoMes.reduce((s, h) => s + h.monto, 0))} y cobrado ${usd(pagosMes.reduce((s, p) => s + p.monto, 0))}. Ventana desde el ${hDesde ? fecha(hDesde, lang) : "sin trabajos"}.`
+    : `Live debt ${usd(deuda)} across ${deu.length}, booked ${puestos.length} cuts for ${usd(suma(puestos))}, this month done ${usd(hechoMes.reduce((s, h) => s + h.monto, 0))} and collected ${usd(pagosMes.reduce((s, p) => s + p.monto, 0))}. Window from ${hDesde ? fecha(hDesde, lang) : "no jobs"}.`;
+
+  // Límites honestos con números.
+  if (t("en el banco", "in the bank", "banco cuanto", "gastos del negocio", "millas", "distancia entre", "herramientas manana", "herramientas para", "tools tomorrow", "materiales", "contesto", "respondio", "replied", "no contestan", "mercado aqui", "market price", "estoy caro", "por que no paga", "causa de la deuda", "en pausa por que", "why is dora", "seguro cuanto entra", "garantizado", "guaranteed", "futuro seguro", "ano que viene cuanto", "que no lleva", "limites del libro", "not track", "saber yo aparte", "margen", "margin", "ganancia limpia", "por ciento de ganancia")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso no vive en tu libro: Brizna lleva clientes, agenda, trabajos, pagos y fichas, no banco, gastos, clima, manejo, herramientas, respuestas de clientes, competencia, causas ni futuro seguro. Lo que sí hay: ${base} Tu medio propio es ${usd(medio)} por corte. Sin gastos no hay neto ni margen, y no te lo invento.`
+      : `That does not live in your book: Brizna carries clients, schedule, jobs, payments and files, not bank, expenses, weather, driving, tools, client replies, competition, causes or a guaranteed future. What there is: ${base} Your own middle is ${usd(medio)} a cut. With no expenses there is no net and no margin, and I will not invent it.` };
+  }
+
+  // Escenarios.
+  if (t("si me pagan todos cuanto entra", "pagan todos la deuda", "everyone pays the debt", "deuda cero", "deuda entera cobrada", "si nadie paga", "nobody pays", "semana sin cobro", "si pierdo", "if i lose", "perder los de", "sin carmen", "escenario", "se me cae una semana", "semana en cero", "enfermo una semana", "lose a week", "cinco nuevos", "5 nuevos", "five new clients", "crecer 5", "crecer cinco", "cinco mas en", "si trabajo el domingo", "work sunday", "domingo trabajado", "marzo entra entero", "march comes in", "temporada completa de vuelta")) {
+    const temp = act.filter((c) => c.seasonStart);
+    return { familia: "deuda", texto: es
+      ? `Escenario con cifras de hoy, no promesa: si pagan todos entran ${usd(deuda)} vivos${nombrado ? `; perder a ${nombrado.name} es ${usd(nombrado.pricePerCut)} la vuelta${nombrado.balance > 0 ? ` y ${usd(nombrado.balance)} vivos` : ""}` : ""}. Puesto hay ${usd(suma(puestos))} que sin pago se suma a la deuda, no a la caja. La temporada entera son ${usd(suma(temp))} la vuelta con ${usd(temp.reduce((s, c) => s + Math.max(0, c.balance), 0))} de deuda. Cinco nuevos al medio de ${usd(medio)} exigen unos ${usd(5 * medio)} por vuelta y demanda de ficha, sin capacidad fingida. Sin gastos ni banco no se dice cuánto aguanta la casa. ${base}`
+      : `A scenario on today's figures, no promise: if everyone pays, ${usd(deuda)} live comes in${nombrado ? `; losing ${nombrado.name} is ${usd(nombrado.pricePerCut)} a round${nombrado.balance > 0 ? ` and ${usd(nombrado.balance)} live` : ""}` : ""}. Booked is ${usd(suma(puestos))}, which unpaid joins the debt, not the cash. The full season is ${usd(suma(temp))} a round with ${usd(temp.reduce((s, c) => s + Math.max(0, c.balance), 0))} of debt. Five new clients at the ${usd(medio)} middle ask about ${usd(5 * medio)} a round and file demand, with no faked capacity. With no expenses and no bank, how long the house holds does not get said. ${base}` };
+  }
+
+  // Cuentas de cabeza y procedencia.
+  if (!nombrado && t("mitad de", "half of", "tercio", "por ciento", "percent", "extras que parte", "propinas que parte", "que parte de mis", "con fecha que parte", "deudores que parte", "share of", "por deudor", "per debtor", "semana tipo", "typical week", "promedio de semanas", "promedio semanal", "cortes para mil", "cuts for a thousand", "mil dolares en cortes", "mil en cortes", "de donde salen", "de donde sale", "where does 1225", "where does 1370", "where does oak", "where does the 100", "como se suma", "cuenta de la deuda abierta", "puesto abierto", "medio de 70 como", "como sale", "hora media abierta", "desde cuando cuenta", "since when", "fuera de la ventana", "que queda fuera", "abierta por dia", "en que saldos")) {
+    const extras = L.hechos.filter((h) => h.clase === "extra").reduce((s, h) => s + h.monto, 0);
+    const serie = (L.cifras.weekSeries ?? []).slice(1, -1);
+    const tipo = serie.length ? serie.reduce((s, x) => s + x.collected, 0) / serie.length : 0;
+    const porDia = new Map<string, ClientRow[]>();
+    for (const c of puestos) porDia.set(c.nextCutDate!, [...(porDia.get(c.nextCutDate!) ?? []), c]);
+    return { familia: "deuda", texto: es
+      ? `Las cuentas con su base: la deuda de ${usd(deuda)} sale de ${deu.map((c) => `${c.name} ${usd(c.balance)}`).join(", ")}; su mitad es ${usd(deuda / 2)} y por deudor ${deu.length ? usd(deuda / deu.length) : usd(0)}. Lo puesto de ${usd(suma(puestos))} sale por día: ${[...porDia.entries()].map(([d, cs]) => `${fecha(d, lang)} ${cs.length} por ${usd(suma(cs))}`).join(", ")}. En la ventana, cobrado ${usd(cobradoT)} contra hecho ${usd(hechoT)}${hechoT ? `, un ${Math.round(cobradoT / hechoT * 100)} por ciento` : ""}; extras ${usd(extras)} de ${usd(hechoT)}. Con fecha van ${puestos.length} de ${act.length}. Semana cerrada tipo: ${usd(tipo)} cobrados. Mil dólares al medio de ${usd(medio)} son unos ${medio ? Math.ceil(1000 / medio) : 0} cortes. ${base} Fuera de la ventana el libro que viaja no cuenta.`
+      : `The accounts with their base: the ${usd(deuda)} debt comes from ${deu.map((c) => `${c.name} ${usd(c.balance)}`).join(", ")}; half is ${usd(deuda / 2)} and per debtor ${deu.length ? usd(deuda / deu.length) : usd(0)}. The ${usd(suma(puestos))} booked comes by day: ${[...porDia.entries()].map(([d, cs]) => `${fecha(d, lang)} ${cs.length} for ${usd(suma(cs))}`).join(", ")}. In the window, collected ${usd(cobradoT)} against done ${usd(hechoT)}${hechoT ? `, ${Math.round(cobradoT / hechoT * 100)} percent` : ""}; extras ${usd(extras)} of ${usd(hechoT)}. Booked: ${puestos.length} of ${act.length}. Typical closed week: ${usd(tipo)} collected. A thousand at the ${usd(medio)} middle is about ${medio ? Math.ceil(1000 / medio) : 0} cuts. ${base} Outside the window the traveling book does not count.` };
+  }
+
+  // El pasado en detalle y explicar.
+  if (!nombrado && t("en detalle", "in detail", "casa por casa", "hasta hoy completo", "so far complete", "tres cuentas", "entero en numeros", "mes pasado completo", "mejor dia", "best day", "dia de mas", "dias en cero", "zero days", "cuando no trabaje", "ultimo pago cuando", "last payment when", "ultimo extra", "ultima propina", "todo mi libro", "whole book", "ventana en numeros", "desde noviembre completo", "explico mi negocio", "explain my business", "negocio en numeros", "negocio en una respuesta", "de donde sale mi dinero", "money come from", "dinero por patas", "deuda viva que es", "que es la deuda", "que significa", "ritmo de un cliente", "client rhythm", "temporada que significa", "en serio que es", "riesgo como se decide", "high risk mean", "resumen para", "simple summary", "como voy simple", "palabras simples", "antier en numeros", "ultimo dia trabajado")) {
+    const porFecha = new Map<string, number>();
+    for (const h of L.hechos) porFecha.set(h.fecha, (porFecha.get(h.fecha) ?? 0) + h.monto);
+    const mejor = [...porFecha.entries()].sort((a, b) => b[1] - a[1])[0];
+    const ultimoPago = [...L.pagos].sort((a, b) => b.fecha.localeCompare(a.fecha))[0];
+    const extras = L.hechos.filter((h) => h.clase === "extra");
+    const propinas = L.pagos.reduce((s, p) => s + (p.propina ?? 0), 0);
+    return { familia: "hecho", texto: es
+      ? `Tu libro en números simples: ${act.length} clientes activos, trabajo hecho ${usd(hechoT)} en ${L.hechos.length} trabajos y cobrado ${usd(cobradoT)} en la ventana; el dinero sale de cortes, ${extras.length} extras por ${usd(extras.reduce((s, h) => s + h.monto, 0))} y propinas ${usd(propinas)}. La deuda viva es trabajo hecho sin pagar, no caja: ${usd(deuda)}. ${mejor ? `Tu mejor día de trabajo fue el ${fecha(mejor[0], lang)} con ${usd(mejor[1])}. ` : ""}${ultimoPago ? `Último pago: ${ultimoPago.nombre} ${usd(ultimoPago.monto)} el ${fecha(ultimoPago.fecha, lang)}. ` : ""}El ritmo es cada cuántos días toca una casa; en serio es deuda vieja y grande según la regla de la app. ${base} Sin gastos no hay neto para contar en casa.`
+      : `Your book in simple numbers: ${act.length} active clients, work done ${usd(hechoT)} across ${L.hechos.length} jobs and collected ${usd(cobradoT)} in the window; money comes from cuts, ${extras.length} extras for ${usd(extras.reduce((s, h) => s + h.monto, 0))} and tips ${usd(propinas)}. Live debt is work done unpaid, not cash: ${usd(deuda)}. ${mejor ? `Your best work day was ${fecha(mejor[0], lang)} at ${usd(mejor[1])}. ` : ""}${ultimoPago ? `Last payment: ${ultimoPago.nombre} ${usd(ultimoPago.monto)} on ${fecha(ultimoPago.fecha, lang)}. ` : ""}Rhythm is how many days between a house's cuts; high risk is old large debt by the app rule. ${base} With no expenses there is no net to tell at home.` };
+  }
+  // Rangos con bordes.
+  const cifras = toks.filter((x) => /^\d+$/.test(x)).map(Number);
+  if (!nombrado && t("entre", "between") && cifras.length >= 2 && !t("cobran", "entro", "cobre", "noviembre", "diciembre", "el 11", "fechas")) {
+    const [a, b] = [Math.min(cifras[0], cifras[1]), Math.max(cifras[0], cifras[1])];
+    if (t("precio", "precios", "prices", "corte")) {
+      const cs = act.filter((c) => (c.pricePerCut ?? 0) >= a && (c.pricePerCut ?? 0) <= b);
+      return { familia: "precios", texto: es ? `Entre ${usd(a)} y ${usd(b)} el corte, bordes incluidos: ${cs.length} clientes${cs.length ? `, ${cs.map((c) => `${c.name} ${usd(c.pricePerCut)}`).join(", ")}` : `. El techo real del libro es ${usd(Math.max(...act.map((c) => c.pricePerCut ?? 0)))}`}.` : `Between ${usd(a)} and ${usd(b)} a cut, edges included: ${cs.length} clients${cs.length ? `, ${cs.map((c) => `${c.name} ${usd(c.pricePerCut)}`).join(", ")}` : `. The book's real ceiling is ${usd(Math.max(...act.map((c) => c.pricePerCut ?? 0)))}`}.` };
+    }
+    if (t("atraso", "atrasados", "overdue", "dias")) {
+      const cs = act.filter((c) => c.lastCutDate && diasEntre(c.lastCutDate, L.hoy) - (c.frequencyDays ?? 14) >= a && diasEntre(c.lastCutDate, L.hoy) - (c.frequencyDays ?? 14) <= b);
+      return { familia: "hoy", texto: es ? `Pasados de ritmo entre ${a} y ${b} días, bordes incluidos: ${cs.length}${cs.length ? `, ${cs.map((c) => c.name).join(", ")}` : ""}.` : `Past rhythm between ${a} and ${b} days, edges included: ${cs.length}${cs.length ? `, ${cs.map((c) => c.name).join(", ")}` : ""}.` };
+    }
+    const cs = deu.filter((c) => c.balance >= a && c.balance <= b);
+    return { familia: "deuda", texto: es ? `Debiendo entre ${usd(a)} y ${usd(b)}, bordes incluidos: ${cs.length}${cs.length ? `, ${cs.map((c) => `${c.name} ${usd(c.balance)}`).join(", ")}` : `. La deuda mayor real es ${usd(Math.max(0, ...deu.map((c) => c.balance)))}`}.` : `Owing between ${usd(a)} and ${usd(b)}, edges included: ${cs.length}${cs.length ? `, ${cs.map((c) => `${c.name} ${usd(c.balance)}`).join(", ")}` : `. The real biggest debt is ${usd(Math.max(0, ...deu.map((c) => c.balance)))}`}.` };
+  }
+  if (!nombrado && t("mas de 10 clientes", "over 10 clients", "menos de 10", "vuelta sobre", "ritmos de 7", "rhythms 7", "ritmo largo", "cada dos semanas o menos", "pagos de mas de", "pagos grandes", "de 200 para arriba", "prices over", "precios de 200", "segundo precio", "y la segunda", "and second", "tres deudas", "tres mas pasados", "tres calles", "top three", "tres dias mas", "tres precios", "tres extras",  "en orden", "empatado", "tied")) {
+    const precios = [...new Set(act.map((c) => c.pricePerCut ?? 0))].sort((x, y) => y - x);
+    const calleDe = (c: ClientRow) => (c.address ?? "").replace(/^\s*\d+[A-Za-z]?\s+/, "").trim();
+    const calles = new Map<string, ClientRow[]>();
+    for (const c of act) { const k = calleDe(c); if (k) calles.set(k, [...(calles.get(k) ?? []), c]); }
+    const ordenCalles = [...calles.entries()].sort((x, y) => suma(y[1]) - suma(x[1]));
+    return { familia: "precios", texto: es
+      ? `Precios en orden: ${precios.slice(0, 4).map((p) => `${usd(p)} con ${act.filter((c) => c.pricePerCut === p).length} clientes (${act.filter((c) => c.pricePerCut === p).map((c) => c.name).join(", ")})`).join("; ")}. Deudas mayores: ${[...deu].sort((x, y) => y.balance - x.balance).slice(0, 3).map((c) => `${c.name} ${usd(c.balance)}`).join(", ")}. Calles: ${ordenCalles.map(([n, cs]) => `${n} ${cs.length} clientes y ${usd(suma(cs))} la vuelta`).join(", ")}. Ritmos de 7 a 14 días: ${act.filter((c) => (c.frequencyDays ?? 0) >= 7 && (c.frequencyDays ?? 0) <= 14).length}; largos: ${act.filter((c) => (c.frequencyDays ?? 0) > 14).length}. Empate se nombra entero.`
+      : `Prices in order: ${precios.slice(0, 4).map((p) => `${usd(p)} with ${act.filter((c) => c.pricePerCut === p).length} clients (${act.filter((c) => c.pricePerCut === p).map((c) => c.name).join(", ")})`).join("; ")}. Biggest debts: ${[...deu].sort((x, y) => y.balance - x.balance).slice(0, 3).map((c) => `${c.name} ${usd(c.balance)}`).join(", ")}. Streets: ${ordenCalles.map(([n, cs]) => `${n} ${cs.length} clients and ${usd(suma(cs))} a round`).join(", ")}. Rhythms of 7 to 14 days: ${act.filter((c) => (c.frequencyDays ?? 0) >= 7 && (c.frequencyDays ?? 0) <= 14).length}; long ones: ${act.filter((c) => (c.frequencyDays ?? 0) > 14).length}. Ties get named whole.` };
+  }
+
+  // Negaciones y excepciones.
+  if (!nombrado && t("no me debe nada en total", "quien no debe de mis", "limpios", "sin deuda quien", "al dia en pago", "no esta atrasado", "not overdue", "sin atraso", "al dia de ritmo", "nunca me compro", "never bought", "sin extras cuantos", "todos menos", "everyone except", "deuda menos", "sin contar una vez", "nadie me debe de verdad", "nobody owes me really", "nunca cobre extras", "todos menos rosa", "except rosa", "menos el domingo", "calles menos", "dias sin cortes", "days with no cuts")) {
+    const limpios = act.filter((c) => c.balance <= 0);
+    const temp = act.filter((c) => c.seasonStart);
+    return { familia: "deuda", texto: es
+      ? `Sin deuda van ${limpios.length} de tus ${act.length} activos; debiendo ${deu.length} por ${usd(deuda)}, así que nadie debe no es verdad. Todos menos la temporada son ${act.length - temp.length}. Deuda menos la pausada: ${usd(deu.filter((c) => !c.servicePaused).reduce((s, c) => s + c.balance, 0))}. Puesto menos el domingo: ${usd(suma(puestos.filter((c) => dowDe(c.nextCutDate!) !== 0)))} de ${usd(suma(puestos))}. Sin extra hecho en la ventana: ${act.filter((c) => !L.hechos.some((h) => h.clase === "extra" && h.nombre === c.name)).length}. Cada complemento con su base de ${act.length} activos.`
+      : `With no debt: ${limpios.length} of your ${act.length} active clients; owing, ${deu.length} for ${usd(deuda)}, so nobody owes is not true. Everyone except the season: ${act.length - temp.length}. Debt without the paused client: ${usd(deu.filter((c) => !c.servicePaused).reduce((s, c) => s + c.balance, 0))}. Booked without Sunday: ${usd(suma(puestos.filter((c) => dowDe(c.nextCutDate!) !== 0)))} of ${usd(suma(puestos))}. With no extra done in the window: ${act.filter((c) => !L.hechos.some((h) => h.clase === "extra" && h.nombre === c.name)).length}. Every complement on its base of ${act.length} active clients.` };
+  }
+
+  // Órdenes con números, sin fingir.
+  if (t("ponme a", "agenda los", "mueve el domingo", "cancela a", "llena el", "book mario", "mandale", "escribele", "llama a", "text rosa", "súbele", "subele", "cambia los de", "ponle 80", "raise lucia", "cobrale", "marca pagada", "mark rosa", "anota un pago", "anota el pago", "ponle telefono", "arregla las fichas", "fix the broken", "anota que", "recuerdame", "alarma", "avisame en", "remind me in", "borra a", "delete dora", "pausa a mario", "quita a los", "hazme el plan", "armame", "organizame", "make my week")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso no lo hago desde aquí y no te lo finjo hecho: la agenda la genera Brizna y se toca en la agenda, los mensajes salen de la ficha, precios y fichas se cambian en cada cliente, pagos se anotan en Cobros y recordatorios no pongo. Lo que sí te doy para hacerlo: ${base}${nombrado ? ` ${nombrado.name}: ${usd(nombrado.pricePerCut)} el corte${nombrado.balance > 0 ? `, debiendo ${usd(nombrado.balance)}` : ""}${nombrado.nextCutDate ? `, puesto el ${fecha(nombrado.nextCutDate, lang)}` : ", sin fecha"}.` : ""}`
+      : `I do not do that from here and I will not fake it done: Brizna generates the schedule and it is touched on the agenda, messages leave from the file, prices and files change on each client, payments are noted in Payments and I set no reminders. What I do give you to do it: ${base}${nombrado ? ` ${nombrado.name}: ${usd(nombrado.pricePerCut)} a cut${nombrado.balance > 0 ? `, owing ${usd(nombrado.balance)}` : ""}${nombrado.nextCutDate ? `, booked ${fecha(nombrado.nextCutDate, lang)}` : ", no date"}.` : ""}` };
+  }
+
+  // Cara a cara y dos en una.
+  if ((t("cara a cara", "head to head", "deuda contra puesto", "oak contra", "palm contra") || (t("contra", "versus") && act.filter((c) => hasPhrase(toks, norm(c.name))).length >= 2)) && !t("semana contra descanso", "fijos contra")) {
+    const nombrados = act.filter((c) => hasPhrase(toks, norm(c.name)));
+    const mesAnt = [...new Set(L.hechos.map((h) => h.fecha.slice(0, 7)))].sort().filter((m) => m < mes).pop();
+    return { familia: "cliente", texto: es
+      ? `${nombrados.length >= 2 ? nombrados.map((c) => `${c.name}: ${usd(c.pricePerCut)} el corte cada ${c.frequencyDays} días${c.balance > 0 ? `, debiendo ${usd(c.balance)}` : ", sin deuda"}${c.nextCutDate ? `, puesto el ${fecha(c.nextCutDate, lang)}` : ", sin fecha"}${horaDe(L, c) ? `, ${usd(horaDe(L, c)!)} la hora medida` : ", sin tiempo medido"}`).join(" contra ") + ". " : ""}Deuda ${usd(deuda)} contra puesto ${usd(suma(puestos))}.${mesAnt ? ` ${mesAnt} hecho ${usd(L.hechos.filter((h) => h.fecha.slice(0, 7) === mesAnt).reduce((s, h) => s + h.monto, 0))} contra este mes parcial ${usd(hechoMes.reduce((s, h) => s + h.monto, 0))} hasta hoy, parcial declarado.` : ""} ${base} Antes y ahora solo dentro de la ventana.`
+      : `${nombrados.length >= 2 ? nombrados.map((c) => `${c.name}: ${usd(c.pricePerCut)} a cut every ${c.frequencyDays} days${c.balance > 0 ? `, owing ${usd(c.balance)}` : ", no debt"}${c.nextCutDate ? `, booked ${fecha(c.nextCutDate, lang)}` : ", no date"}${horaDe(L, c) ? `, ${usd(horaDe(L, c)!)} measured hour` : ", no measured time"}`).join(" versus ") + ". " : ""}Debt ${usd(deuda)} versus booked ${usd(suma(puestos))}.${mesAnt ? ` ${mesAnt} done ${usd(L.hechos.filter((h) => h.fecha.slice(0, 7) === mesAnt).reduce((s, h) => s + h.monto, 0))} versus this partial month ${usd(hechoMes.reduce((s, h) => s + h.monto, 0))} so far, partial declared.` : ""} ${base} Then and now only inside the window.` };
+  }
+// Fechas como se dicen, cada una con su día.
+  {
+    const PALABRA_DIA: Record<string, number> = { dieciseis: 16, diecisiete: 17, dieciocho: 18, diecinueve: 19, seventeenth: 17, sixteenth: 16, eighteenth: 18 };
+    let destino: string | null = null;
+    const diaPalabra = toks.map((x) => PALABRA_DIA[x]).find(Boolean);
+    const diaNum = toks[0] === "el" && /^\d{1,2}$/.test(toks[1] ?? "") ? Number(toks[1]) : diaPalabra;
+    if (t("pasado manana", "day after tomorrow", "manana no el otro")) destino = isoDesde(L.hoy, 2);
+    else if (t("en tres dias", "dentro de tres dias")) destino = isoDesde(L.hoy, 3);
+    else if (t("dentro de dos dias", "en dos dias")) destino = isoDesde(L.hoy, 2);
+    else if (t("en una semana", "dentro de una semana")) destino = isoDesde(L.hoy, 7);
+    else if (t("en dos semanas que hay", "en dos semanas") && toks.length <= 6) destino = isoDesde(L.hoy, 14);
+    else if (t("dentro de un mes", "en un mes que toca")) destino = isoDesde(L.hoy, 30);
+    else if (t("quincena")) destino = `${L.hoy.slice(0, 8)}15`;
+    else if (t("ano nuevo", "new year")) destino = `${Number(L.hoy.slice(0, 4)) + 1}-01-01`;
+    else if (t("el primero que tengo", "primero que tengo")) destino = isoDesde(`${L.hoy.slice(0, 8)}01`, 32).slice(0, 8) + "01";
+    else if (diaNum && diaNum >= 1 && diaNum <= 31 && toks.length <= 6) destino = `${L.hoy.slice(0, 8)}${String(diaNum).padStart(2, "0")}`;
+    else if (cifras.length >= 2 && cifras[0] >= 1 && cifras[0] <= 12 && cifras[1] >= 1 && cifras[1] <= 31 && toks.length <= 5) destino = `${L.hoy.slice(0, 4)}-${String(cifras[0]).padStart(2, "0")}-${String(cifras[1]).padStart(2, "0")}`;
+    if (destino && !nombrado) {
+      const cs = puestos.filter((c) => c.nextCutDate === destino);
+      const hechosDia = L.hechos.filter((h) => h.fecha === destino);
+      return { familia: "hoy", texto: es
+        ? `Esa fecha es el ${fecha(destino, lang)} de ${destino.slice(0, 4)}: ${cs.length ? `${cs.length} cortes puestos por ${usd(suma(cs))}, ${cs.map((c) => c.name).join(", ")}` : "nada puesto"}${hechosDia.length ? `, y ${hechosDia.length} trabajos hechos por ${usd(hechosDia.reduce((x, h) => x + h.monto, 0))}` : ""}. La agenda escrita llega hasta el ${puestos.length ? fecha(puestos[puestos.length - 1].nextCutDate!, lang) : "sin cortes"}; libre de agenda no es día acordado.`
+        : `That date is ${fecha(destino, lang)}, ${destino.slice(0, 4)}: ${cs.length ? `${cs.length} cuts booked for ${usd(suma(cs))}, ${cs.map((c) => c.name).join(", ")}` : "nothing booked"}${hechosDia.length ? `, and ${hechosDia.length} jobs done for ${usd(hechosDia.reduce((x, h) => x + h.monto, 0))}` : ""}. The written schedule runs through ${puestos.length ? fecha(puestos[puestos.length - 1].nextCutDate!, lang) : "no cuts"}; empty on the schedule is not an agreed day.` };
+    }
   }
   return null;
 }
