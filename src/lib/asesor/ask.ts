@@ -7819,6 +7819,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rRegla) return rRegla;
   const rCapa = respOlasCapa(L, lang, toks, clienteNombrado(L, toks));
   if (rCapa) return rCapa;
+  const rP2 = respOlasPuerta2(L, lang, toks, clienteNombrado(L, toks));
+  if (rP2) return rP2;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14299,6 +14301,23 @@ function respOlasCapa(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRo
     return { familia: "desconocido", texto: es
       ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: la copia guarda la capa del equipo, carpetas, aspecto, densidad, borradores y orden de Ajustes, y nunca viajan la sesión, la credencial del candado, la cola ni las fotos de pantalla, y restaurar mezcla sin borrar; las tarjetas de Ajustes tienen su orden de fábrica y el tuyo se guarda y viaja; la pantalla de error tiene dos caras, conexión cortada con volver a entrar, o algo salió mal con recargar, y recargar no pierde el libro; y un vigilante copia solo cada tres minutos en tiempo libre si algo cambió, y al salir copia en el acto, con el sello puesto no copia nada. ${base}`
       : `That lives on its own screen and this reading does not carry it, without denying it: the device layer in the backup, the Settings card order, the error screen, and the automatic backup watcher. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3JP a 3JT (2026-12-11).
+function respOlasPuerta2(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("datos seguros en la nube dice", "ultima sincronizacion cuando", "sincronizar ahora puedo", "sesion ida que pide la tarjeta", "tarjeta contra la copia", "cloud status card", "last sync when", "sync now button", "oferta de huella existe", "oferta una sola vez", "primera vez en el equipo ofrece", "huella puesta y ofrece igual", "oferta contra la regla de 60", "fingerprint offer once", "first time on device", "already set no offer", "chip del clima en hoy", "palabras del cielo cuales", "tocar el chip a donde lleva", "lugar del chip cual", "chip contra pantalla de clima", "weather chip on today", "tap chip opens weather", "toco la direccion y abre mapa", "sin direccion no hay linea", "llegar a la casa con un toque", "direccion se parte en la coma", "mapa contra la ruta del dia", "tap address opens maps", "no address no line", "antes de llamar pregunta", "llamada mensaje y mapa preguntan", "cancelar y no sale", "aguantar el mapa revela", "pregunta contra salir de golpe", "confirm before calling", "cancel stays in app", "long press reveals address")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: la tarjeta de la nube dice la última sincronización y su botón de sincronizar ahora, y sin sesión pide entrar otra vez; la huella se ofrece una sola vez al abrir la cuenta en un equipo, si el teléfono la sostiene y no está puesta; el chip del clima en Hoy dice la palabra del cielo del lugar guardado y tocarlo lleva a Clima, y Brizna sí tiene clima; la dirección de la ficha abre el mapa, sin dirección no hay línea; y los enlaces de llamar, mensajes y mapa preguntan con confirmación antes de salir, y aguantar el mapa revela la dirección escondida. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: the cloud card, the one-time fingerprint offer, the weather chip, the map address, and link confirmation. ${base}` };
   }
   return null;
 }
