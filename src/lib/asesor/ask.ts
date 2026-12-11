@@ -7791,6 +7791,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rPuerta) return rPuerta;
   const rSenal = respOlasSenal(L, lang, toks, clienteNombrado(L, toks));
   if (rSenal) return rSenal;
+  const rRuta = respOlasRuta(L, lang, toks, clienteNombrado(L, toks));
+  if (rRuta) return rRuta;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -13903,6 +13905,53 @@ function respOlasSenal(L: Lectura, lang: Lang, toks: string[], nombrado: ClientR
         ? `${nombre} en números: ${grupo.length} activos (${grupo.map((c) => c.name).join(", ")}), vuelta de ${usd(suma(grupo))}, deuda ${usd(gDeu.reduce((s, c) => s + c.balance, 0))}${gDeu.length ? ` entre ${gDeu.map((c) => `${c.name} ${usd(c.balance)}`).join(", ")}` : ""}. Puestos ${gPuestos.length}${gPuestos.length ? ` (${gPuestos.map((c) => `${c.name} el ${fecha(c.nextCutDate!, lang)}`).join(", ")})` : ""}, sin fecha ${grupo.length - gPuestos.length}. Precios de ${usd(Math.min(...grupo.map((c) => c.pricePerCut ?? 0)))} a ${usd(Math.max(...grupo.map((c) => c.pricePerCut ?? 0)))}, extras anotados ${extras.length} por ${usd(extras.reduce((s, h) => s + h.monto, 0))}${grupo.some((c) => c.servicePaused) ? `, en pausa ${grupo.filter((c) => c.servicePaused).map((c) => c.name).join(", ")}` : ""}${grupo.some((c) => c.seasonStart) ? `, de temporada ${grupo.filter((c) => c.seasonStart).map((c) => c.name).join(", ")}` : ""}${grupo.some((c) => c.balance < 0) ? `, crédito ${grupo.filter((c) => c.balance < 0).map((c) => `${c.name} ${usd(-c.balance)}`).join(", ")}` : ""}. El apellido no prueba familia y la calle no da distancias.`
         : `${nombre} in numbers: ${grupo.length} active (${grupo.map((c) => c.name).join(", ")}), round of ${usd(suma(grupo))}, debt ${usd(gDeu.reduce((s, c) => s + c.balance, 0))}. Booked ${gPuestos.length}, no date ${grupo.length - gPuestos.length}. Prices ${usd(Math.min(...grupo.map((c) => c.pricePerCut ?? 0)))} to ${usd(Math.max(...grupo.map((c) => c.pricePerCut ?? 0)))}. A surname does not prove family and a street gives no distances.` };
     }
+  }
+  return null;
+}
+
+// Las olas 3GH a 3GN (2026-12-11): ritmo como grupo, la
+// ruta que vale, partir, trabajar menos, adelanto, medio
+// de pago y movidos, que ya viajan en la lectura.
+function respOlasRuta(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const deu = deudores(L);
+  const deuda = deu.reduce((s, c) => s + c.balance, 0);
+  const suma = (cs: ClientRow[]) => cs.reduce((s, c) => s + (c.pricePerCut ?? 0), 0);
+  const demanda = (cs: ClientRow[]) => cs.filter((c) => c.kind === "regular" && !c.servicePaused && !c.seasonStart).reduce((s, c) => s + 7 / (c.frequencyDays ?? 14), 0);
+
+  // Medio de pago y movidos.
+  if (t("como me pagan", "medio de pago", "efectivo esta semana", "efectivo de diciembre", "efectivo contra", "efectivo para el contador", "zelle este mes", "zelle de noviembre", "quien paga por zelle", "cheques cuantos", "cheque de quien", "cash against", "zelle this month", "caja de hoy en efectivo", "cash this", "how do they pay", "como paga", "papeles por medio", "papers by method", "llevo encima", "depositar", "cancelados", "cancelaciones", "cancelled jobs", "pospuestos", "posponer", "postponed", "lluvia en el libro", "dias perdidos por lluvia", "rain days", "quien cancela", "who cancels", "reponer lo pospuesto", "make up the postponed", "dinero cancelado")) {
+    const pagos = nombrado ? L.pagos.filter((p) => p.nombre === nombrado.name) : L.pagos;
+    const porMedio = new Map<string, { n: number; s: number }>();
+    for (const p of pagos) { const k = p.metodo?.trim() || (es ? "sin medio anotado" : "no method noted"); const g = porMedio.get(k) ?? { n: 0, s: 0 }; g.n++; g.s += p.monto; porMedio.set(k, g); }
+    const mov = L.movidos ?? [];
+    const canc = mov.filter((m) => m.estado === "cancelled");
+    const posp = mov.filter((m) => m.estado !== "cancelled");
+    return { familia: "cobrado", texto: es
+      ? `${nombrado ? nombrado.name : "El libro"} por medio de pago: ${[...porMedio.entries()].map(([k, g]) => `${k} ${usd(g.s)} en ${g.n}`).join(", ") || "sin pagos anotados"}. Movidos de 90 días: ${canc.length} cancelados por ${usd(canc.reduce((s, m) => s + m.monto, 0))} y ${posp.length} pospuestos${posp.length ? ` (${posp.slice(0, 6).map((m) => `${m.nombre}${m.razon ? ` por ${m.razon}` : ""}`).join(", ")})` : ""}; la razón es la que anotaste, lluvia y citas entre ellas.`
+      : `${nombrado ? nombrado.name : "The book"} by payment method: ${[...porMedio.entries()].map(([k, g]) => `${k} ${usd(g.s)} in ${g.n}`).join(", ") || "no payments noted"}. Moved in 90 days: ${canc.length} cancelled for ${usd(canc.reduce((s, m) => s + m.monto, 0))} and ${posp.length} postponed, with the reason you noted.` };
+  }
+
+  // Ritmo como grupo.
+  if (!nombrado && t("semanales", "weekly clients", "weekly demand", "weekly debt", "cada 7 dias quienes", "pasar semanales", "aflojar semanales", "move weekly", "quincenales contra", "ritmos en orden de demanda")) {
+    const ritmos = [...new Set(act.filter((c) => c.kind === "regular").map((c) => c.frequencyDays ?? 14))].sort((a, b) => a - b);
+    return { familia: "cliente", texto: es
+      ? `Por ritmo: ${ritmos.map((r) => { const g = act.filter((c) => c.kind === "regular" && (c.frequencyDays ?? 14) === r); return `cada ${r} días ${g.length} (${g.map((c) => c.name).join(", ")}), vuelta ${usd(suma(g))}, demanda ${demanda(g).toFixed(1)} por semana, deuda ${usd(g.reduce((s, c) => s + Math.max(0, c.balance), 0))}`; }).join("; ")}. Aflojar un ritmo baja demanda y vuelta a la vez; el precio nuevo lo pones tú.`
+      : `By rhythm: ${ritmos.map((r) => { const g = act.filter((c) => c.kind === "regular" && (c.frequencyDays ?? 14) === r); return `every ${r} days ${g.length}, round ${usd(suma(g))}, demand ${demanda(g).toFixed(1)} a week`; }).join("; ")}.` };
+  }
+
+  // Ruta, partir, menos, adelanto.
+  if (!nombrado && t("vale mi ruta", "vale la ruta", "cartera en numeros", "route worth", "route numbers", "vender contra", "sell the business", "preparar la venta", "prepare the sale", "precio honesto de la ruta", "partir la ruta", "split the route", "dos rutas", "segunda cuadrilla", "second crew", "que mitad", "which half", "trabajar menos", "work less", "cuatro dias a la semana", "four days a week", "soltar diez", "drop ten", "jubilarse", "mes por adelantado", "cobrar adelantado", "mensualidad", "el adelanto a quienes", "quienes primero adelanto", "quienes no adelanto", "texto del adelanto", "prepay", "charge the month", "suscripcion", "caja del primer mes", "ingreso anotado", "que pesa en contra")) {
+    const calles = new Map<string, ClientRow[]>();
+    for (const c of act) { const k = (c.address ?? "").replace(/^\s*\d+[A-Za-z]?\s+/, "").trim() || (es ? "sin dirección" : "no address"); calles.set(k, [...(calles.get(k) ?? []), c]); }
+    const limpios = act.filter((c) => c.kind === "regular" && c.balance <= 0 && !c.servicePaused && !c.seasonStart);
+    const mensual = (cs: ClientRow[]) => cs.reduce((s, c) => s + (c.pricePerCut ?? 0) * 30 / (c.frequencyDays ?? 14), 0);
+    const baratos = [...act].sort((a, b) => (a.pricePerCut ?? 0) - (b.pricePerCut ?? 0)).slice(0, 10);
+    return { familia: "planes", texto: es
+      ? `La cartera en números: ${act.length} activos, vuelta de ${usd(suma(act))}, demanda de unas ${demanda(act).toFixed(1)} casas por semana sin pausa ni temporada; ventana anotada, hecho ${usd(L.hechos.reduce((s, h) => s + h.monto, 0))} y cobrado ${usd(L.pagos.reduce((s, p) => s + p.monto, 0))}. Por calle: ${[...calles.entries()].map(([k, g]) => `${k} ${g.length} por ${usd(suma(g))}, deuda ${usd(g.reduce((s, c) => s + Math.max(0, c.balance), 0))}`).join("; ")}. En contra: deuda ${usd(deuda)}, ${act.filter((c) => c.servicePaused).length} en pausa, ${act.filter((c) => c.seasonStart).length} de temporada, ${act.filter((c) => !(c.nextCutDate && c.nextCutDate >= L.hoy)).length} sin fecha. Soltar los diez más baratos quita ${usd(suma(baratos))} de la vuelta. Mensualidad de los ${limpios.length} limpios regulares: unos ${usd(mensual(limpios))} al mes en escenario, sin aceptación fingida. El libro no sabe gastos, equipo, ayudantes ni mercado: precio de venta y capacidad no se fingen.`
+      : `The book in numbers: ${act.length} active, round of ${usd(suma(act))}, demand of about ${demanda(act).toFixed(1)} houses a week; noted window, done ${usd(L.hechos.reduce((s, h) => s + h.monto, 0))} and collected ${usd(L.pagos.reduce((s, p) => s + p.monto, 0))}. Against it: debt ${usd(deuda)}. Monthly prepay from the ${limpios.length} clean regulars: about ${usd(mensual(limpios))} a month as a scenario. The book knows no expenses, equipment, helpers or market: no sale price or capacity is faked.` };
   }
   return null;
 }

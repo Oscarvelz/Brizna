@@ -8449,7 +8449,9 @@ export type Lectura = {
     hechoConteo: number;
   };
   /** Los pagos del año (la misma lista de Cobros), para nombrar fechas y clases. */
-  pagos: { clienteId: number; nombre: string; monto: number; clase: string; fecha: string; propina: number }[];
+  pagos: { clienteId: number; nombre: string; monto: number; clase: string; fecha: string; propina: number; metodo?: string | null }[];
+  /** Cancelados y pospuestos de 90 días, con su razón real. */
+  movidos?: { nombre: string; monto: number; fecha: string; estado: string; razon: string | null; origen: string | null }[];
   /** Los trabajos terminados de los últimos 90 días, para buscar por fecha exacta. */
   hechos: { nombre: string; monto: number; fecha: string; clase: string }[];
   /** La fecha desde la que la lista de hechos alcanza. */
@@ -8561,6 +8563,17 @@ export const getLectura = createServerFn({ method: "GET" })
         order by j.scheduled_date asc, j.id asc`,
       [uid, today],
     );
+    const movidosRows = await sql.query<{
+      client_name: string; amount: unknown; scheduled_date: unknown; status: string; postpone_reason: string | null; origin_date: unknown;
+    }>(
+      `select c.name as client_name, j.amount, j.scheduled_date, j.status, j.postpone_reason, j.origin_date
+         from jobs j
+         join clients c on c.id = j.client_id
+        where j.user_id = $1 and (j.status = 'cancelled' or j.postpone_reason is not null or j.origin_date is not null)
+          and j.scheduled_date >= ($2::date - interval '90 days')
+        order by j.scheduled_date asc, j.id asc`,
+      [uid, today],
+    );
     const goalsMap = (data.prefs?.weekGoals ?? {}) as Record<string, number>;
     const excludedDays = new Set<number>((data.prefs?.excludedWeekdays ?? []) as number[]);
     const metasPuestas = [1, 2, 3, 4, 5, 6].some((d) => !excludedDays.has(d) && Number(goalsMap[String(d)]) > 0);
@@ -8596,6 +8609,15 @@ export const getLectura = createServerFn({ method: "GET" })
         clase: p.kind,
         fecha: (p.paidAt ?? "").slice(0, 10),
         propina: p.tip,
+        metodo: p.method ?? null,
+      })),
+      movidos: movidosRows.map((j) => ({
+        nombre: j.client_name,
+        monto: money(j.amount),
+        fecha: asIsoDate(j.scheduled_date),
+        estado: j.status,
+        razon: j.postpone_reason?.trim() ? j.postpone_reason.trim() : null,
+        origen: j.origin_date ? asIsoDate(j.origin_date) : null,
       })),
       hechos: hechosRows.map((j) => ({
         nombre: j.client_name,
