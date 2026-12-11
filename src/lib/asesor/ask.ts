@@ -7803,6 +7803,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rEsp) return rEsp;
   const rSal = respOlasSalida(L, lang, toks, clienteNombrado(L, toks));
   if (rSal) return rSal;
+  const rNube = respOlasNube(L, lang, toks, clienteNombrado(L, toks));
+  if (rNube) return rNube;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14146,6 +14148,23 @@ function respOlasSalida(L: Lectura, lang: Lang, toks: string[], nombrado: Client
     return { familia: "desconocido", texto: es
       ? `Eso vive en su puerta y esta lectura no lo trae, sin negarlo: la salida lleva doce secciones y paquetes armados, con casillas para apagar nombres, teléfonos y montos; la nota del negocio con sus tres mejores pasos y sus revisiones merece su propia puerta; imprimir va desde la misma página, en carta, con hoja de ruta para marcar en papel; y la carpeta del aparato guarda copia, PDF y hoja, con su aviso si el aparato está lleno. ${base}`
       : `That lives on its own screen and this reading does not carry it, without denying it: the export package, the business score with its three moves, printing, and the device folder. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3IE a 3II (2026-12-11).
+function respOlasNube(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("buscar en ajustes como", "donde vive cada ajuste", "buscador con errores", "trece tarjetas cuales", "search settings how", "typo in search", "mi libro en la nube", "sincronizar como va", "salir de la cuenta como", "otros equipos con mi libro", "version de brizna cual", "version al pie de ajustes", "nube contra equipo", "my book in the cloud", "sign out how", "app version which", "avisos de android cuantos", "cuatro clases de aviso", "permiso de avisos en android", "bateria frena mis avisos", "widget de hoy que trae", "pago contra riesgo en avisos", "android alerts how many", "today widget", "plan de 30 dias cual", "cuatro deudores del panel", "atrasados del plan quienes", "ventana de 9 dias", "plan contra tu lectura", "30 day plan", "top four debtors", "9 days window", "pantalla ancha que cambia", "dos columnas en tableta", "telefono una columna", "tres columnas a 1500", "ancha contra telefono", "wide screen what changes", "two columns tablet", "phone one column")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: Ajustes se busca con tolerancia a errores y son trece tarjetas; tu libro vive en la nube y en este equipo y la versión se lee al pie de Ajustes; en Android hay cuatro clases de aviso con permiso, batería y hora exacta, el widget de Hoy y un plan de 30 días detrás, mientras esta lectura llega al 21; y la pantalla ancha parte en dos columnas a 880 y en tres a 1500, con el modo tableta. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: searchable Settings, the cloud, Android alerts and their 30-day plan, and the wide screen. ${base}` };
   }
   return null;
 }
