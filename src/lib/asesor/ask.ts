@@ -7807,6 +7807,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rNube) return rNube;
   const rVista = respOlasVista(L, lang, toks, clienteNombrado(L, toks));
   if (rVista) return rVista;
+  const rLib = respOlasLibreta(L, lang, toks, clienteNombrado(L, toks));
+  if (rLib) return rLib;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14184,6 +14186,23 @@ function respOlasVista(L: Lectura, lang: Lang, toks: string[], nombrado: ClientR
     return { familia: "desconocido", texto: es
       ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: cada lista se ve completa, compacta, densa o en rejilla de 2, 3 o 4, guardado por pantalla; la libreta se abre como escritorio con fijadas primero, búsqueda y lista plegable, y lleva su calculadora con el resultado a la nota; las presentaciones guiadas corren sobre un escenario vacío que nunca toca tu libro real; y cada control lleva su burbuja de ayuda con su página en el Manual. ${base}`
       : `That lives on its own screen and this reading does not carry it, without denying it: list densities, the notes desk and calculator, guided presentations on an empty stage, and help bubbles. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3IO a 3IS (2026-12-11).
+function respOlasLibreta(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("ver en la app que hace", "cajita que se ilumina", "marco dura cuanto", "movimiento reducido que cambia", "marco contra salto", "see in the app what", "box lights up", "reduced motion frame", "nota atada a un cliente", "paginas de un cliente cuantas", "enlace al fusionar fichas", "desatar una nota como", "atada contra nota de ficha", "note linked to client", "link on merge", "unlink a note", "borrador sobrevive al cierre", "nota sin guardar se pierde", "borrador viaja en la copia", "borrador contra pagina guardada", "draft survives closing", "draft in the backup", "foto dentro de la nota", "foto en el borrador queda", "nota sin texto con foto vale", "foto de nota contra foto de trabajo", "photo inside the note", "photo in the draft", "sello del escenario que es", "nada sale del aparato", "nube quieta en la presentacion", "arranque en frio abre el real", "sello contra copia automatica", "stage seal what", "nothing leaves device", "cold boot real book")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: «Ver en la app» dibuja un marco que entra en 200 ms y se apaga en 2,8 segundos; una página de la libreta se ata a un cliente y su enlace viaja al fusionar; el borrador sobrevive al cierre en el aparato y viaja en la copia; la nota lleva su foto dentro, aparte de la del trabajo; y el sello del escenario apaga toda salida y vive solo en memoria, al arrancar en frío siempre se abre el libro real. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: the highlight frame, linked notes, drafts, note photos, and the stage seal. ${base}` };
   }
   return null;
 }
