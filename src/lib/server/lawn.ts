@@ -8437,6 +8437,8 @@ export type Lectura = {
   cargaSemanal: { dow: number; n: number }[];
   /** Hay metas semanales puestas (la misma regla del Asesor: algún día de trabajo con meta mayor que cero). */
   metasPuestas: boolean;
+  /** Metas por día de semana con su cifra, 0 domingo. */
+  metas?: Record<string, number>;
   /** El descanso guardado: días de semana excluidos y
    *  vacaciones de los ajustes, que la agenda automática
    *  respeta (cacería 3CG: existían y no viajaban). */
@@ -8591,6 +8593,7 @@ export const getLectura = createServerFn({ method: "GET" })
       meses: data.monthRows.map((r) => ({ ym: r.ym, valor: money(r.v) })),
       cargaSemanal: data.loadRows.map((r) => ({ dow: intId(r.dow), n: intId(r.n) })),
       metasPuestas,
+      metas: goalsMap,
       diasExcluidos: [...excludedDays],
       vacaciones: data.prefs?.vacationStart && data.prefs?.vacationEnd
         ? { desde: data.prefs.vacationStart, hasta: data.prefs.vacationEnd }

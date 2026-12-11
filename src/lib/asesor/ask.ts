@@ -7793,6 +7793,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rSenal) return rSenal;
   const rRuta = respOlasRuta(L, lang, toks, clienteNombrado(L, toks));
   if (rRuta) return rRuta;
+  const rFicha = respOlasFicha(L, lang, toks, clienteNombrado(L, toks));
+  if (rFicha) return rFicha;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -13952,6 +13954,69 @@ function respOlasRuta(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRo
     return { familia: "planes", texto: es
       ? `La cartera en números: ${act.length} activos, vuelta de ${usd(suma(act))}, demanda de unas ${demanda(act).toFixed(1)} casas por semana sin pausa ni temporada; ventana anotada, hecho ${usd(L.hechos.reduce((s, h) => s + h.monto, 0))} y cobrado ${usd(L.pagos.reduce((s, p) => s + p.monto, 0))}. Por calle: ${[...calles.entries()].map(([k, g]) => `${k} ${g.length} por ${usd(suma(g))}, deuda ${usd(g.reduce((s, c) => s + Math.max(0, c.balance), 0))}`).join("; ")}. En contra: deuda ${usd(deuda)}, ${act.filter((c) => c.servicePaused).length} en pausa, ${act.filter((c) => c.seasonStart).length} de temporada, ${act.filter((c) => !(c.nextCutDate && c.nextCutDate >= L.hoy)).length} sin fecha. Soltar los diez más baratos quita ${usd(suma(baratos))} de la vuelta. Mensualidad de los ${limpios.length} limpios regulares: unos ${usd(mensual(limpios))} al mes en escenario, sin aceptación fingida. El libro no sabe gastos, equipo, ayudantes ni mercado: precio de venta y capacidad no se fingen.`
       : `The book in numbers: ${act.length} active, round of ${usd(suma(act))}, demand of about ${demanda(act).toFixed(1)} houses a week; noted window, done ${usd(L.hechos.reduce((s, h) => s + h.monto, 0))} and collected ${usd(L.pagos.reduce((s, p) => s + p.monto, 0))}. Against it: debt ${usd(deuda)}. Monthly prepay from the ${limpios.length} clean regulars: about ${usd(mensual(limpios))} a month as a scenario. The book knows no expenses, equipment, helpers or market: no sale price or capacity is faked.` };
+  }
+  return null;
+}
+
+// Las olas 3GO a 3GV (2026-12-11): la ficha real entera.
+function respOlasFicha(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const suma = (cs: ClientRow[]) => cs.reduce((s, c) => s + (c.pricePerCut ?? 0), 0);
+
+  if (t("perdonado", "perdones", "perdonar", "condonado", "waived", "forgive dora", "deuda de apertura", "opening debt", "entro debiendo", "saldo inicial", "reloj de la deuda", "debt clock", "limpiar el libro")) {
+    const perd = L.pagos.filter((p) => p.clase === "waived");
+    const aper = L.pagos.filter((p) => p.clase === "opening");
+    return { familia: "deuda", texto: es
+      ? `Perdonado anotado: ${usd(perd.reduce((s, p) => s + p.monto, 0))} en ${perd.length}${perd.length ? ` (${perd.map((p) => `${p.nombre} ${usd(p.monto)}`).join(", ")})` : ""}; un perdón no es cobrado ni mueve el último pago. Deuda de apertura: ${usd(aper.reduce((s, p) => s + p.monto, 0))} en ${aper.length}${aper.length ? ` (${aper.map((p) => p.nombre).join(", ")})` : ""}.${nombrado && nombrado.balance > 0 ? ` ${nombrado.name} debe ${usd(nombrado.balance)}${nombrado.unpaidSince ? ` desde el ${fecha(nombrado.unpaidSince, lang)}` : ""}; perdonar la mitad deja ${usd(nombrado.balance / 2)}. Decides tú, desde su ficha.` : ""}`
+      : `Waived noted: ${usd(perd.reduce((s, p) => s + p.monto, 0))} in ${perd.length}; a waiver is not collected money and does not move the last payment. Opening debt: ${usd(aper.reduce((s, p) => s + p.monto, 0))} in ${aper.length}.` };
+  }
+
+  if (t("antiguedad", "cuando entro rosa", "desde cuando tengo", "fecha de entrada", "cliente mas viejo quien", "mas nuevo quien", "entraron este ano cuantos", "quien se fue y cuando", "desactivados", "how long with", "oldest client who", "who left and when", "when did rosa", "precio viejo en casas", "viejos contra nuevos")) {
+    const conFecha = act.filter((c) => c.startDate || c.createdAt).sort((a, b) => (a.startDate ?? a.createdAt).localeCompare(b.startDate ?? b.createdAt));
+    const idos = L.clientes.filter((c) => !c.isActive || c.blacklisted);
+    return { familia: "cliente", texto: es
+      ? conFecha.length
+        ? `Antigüedad por entrada real: la más vieja ${conFecha[0].name}, desde el ${fecha((conFecha[0].startDate ?? conFecha[0].createdAt).slice(0, 10), lang)}; la más nueva ${conFecha[conFecha.length - 1].name}, desde el ${fecha((conFecha[conFecha.length - 1].startDate ?? conFecha[conFecha.length - 1].createdAt).slice(0, 10), lang)}. Entraron este año ${conFecha.filter((c) => (c.startDate ?? c.createdAt).slice(0, 4) === L.hoy.slice(0, 4)).length}. Fuera del libro activo ${idos.length}${idos.length ? ` (${idos.map((c) => c.name).join(", ")})` : ""}.${nombrado ? ` ${nombrado.name} entró el ${fecha(((nombrado.startDate ?? nombrado.createdAt) || L.hoy).slice(0, 10), lang)}.` : ""}`
+        : `Esta lectura no trae la fecha de entrada, aunque la ficha real la guarda; el primer trabajo anotado no es la entrada y no lo confundo. Fuera del libro activo ${idos.length}.`
+      : conFecha.length ? `By real start: oldest ${conFecha[0].name}, newest ${conFecha[conFecha.length - 1].name}. Out of the active book ${idos.length}.` : `This reading does not carry the start date, though the real file keeps it; the first noted job is not the start.` };
+  }
+
+  if (t("fijados", "chincheta", "pinned", "sigo atendiendo", "keep serving", "tres cortes este mes", "three cuts", "marcas de", "revisar mis marcas", "review my marks", "fotos de trabajos", "fotos en numeros", "job photos", "senas de", "casa azul de quien", "casa azul debe algo", "de la cerca", "house cues", "blue house", "sena de", "foto de", "prueba si se queja", "proof for a complaint", "trabajos con titulo")) {
+    const fij = act.filter((c) => c.pinned);
+    const seguir = act.filter((c) => c.keepServing);
+    const triple = act.filter((c) => c.tripleCut);
+    const senas = act.filter((c) => c.cue);
+    return { familia: "cliente", texto: es
+      ? `Marcas del libro: fijados ${fij.length}${fij.length ? ` (${fij.map((c) => c.name).join(", ")})` : ""}; seguir atendiendo aunque deban ${seguir.length}${seguir.length ? ` (${seguir.map((c) => c.name).join(", ")})` : ""}; tres cortes o más este mes ${triple.length}${triple.length ? ` (${triple.map((c) => c.name).join(", ")})` : ""}. Señas anotadas ${senas.length}${senas.length ? ` (${senas.slice(0, 8).map((c) => `${c.cue}: ${c.name}`).join("; ")})` : ""}, sin seña ${act.length - senas.length}. La foto del trabajo vive en su trabajo de la agenda; desde aquí te digo dónde, no la enseño.${nombrado ? ` ${nombrado.name}: ${nombrado.pinned ? "fijada" : "sin chincheta"}${nombrado.cue ? `, seña ${nombrado.cue}` : ", sin seña"}.` : ""}`
+      : `Book marks: pinned ${fij.length}; keep serving ${seguir.length}; three cuts or more this month ${triple.length}. Cues noted ${senas.length}, without ${act.length - senas.length}. A job photo lives on its schedule job.` };
+  }
+
+  if (!nombrado && t("mis metas", "metas en numeros", "meta de hoy cuanto", "meta por dia", "semana contra meta", "poner una meta sensata", "meta de diciembre y de marzo", "meta de marzo", "meta contra demanda", "my goals", "goal for today", "week against goal", "december goal", "hoy llego a la meta", "falta de la meta")) {
+    const metas = Object.entries(L.metas ?? {}).filter(([, v]) => Number(v) > 0);
+    const demanda = act.filter((c) => c.kind === "regular" && !c.servicePaused && !c.seasonStart).reduce((s, c) => s + 7 / (c.frequencyDays ?? 14), 0);
+    const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+    return { familia: "metas", texto: es
+      ? `${metas.length ? `Metas puestas por día: ${metas.map(([d, v]) => `día ${d}, ${v}`).join("; ")}.` : "No hay metas: no tienes ninguna meta puesta en este libro; las metas por día existen en Ajustes."} Tu demanda real es de unas ${demanda.toFixed(1)} casas por semana y lo puesto son ${puestos.length} casas: una meta sensata nace de esa demanda, sin capacidad fingida.`
+      : `${metas.length ? `Goals set by day: ${metas.map(([d, v]) => `day ${d}, ${v}`).join("; ")}.` : "You have no goals set in this book; goals by day live in Settings."} Real demand is about ${demanda.toFixed(1)} houses a week, booked ${puestos.length}.` };
+  }
+
+  if (t("veces al mes", "acuerdos en numeros", "acuerdo de", "cinco veces", "segundo dia", "una vez al mes quienes", "cuts per month", "five times", "second day", "acuerdo contra", "corto del acuerdo", "lo que me ha dado", "dado por casa", "la que mas me ha dado", "menos me ha dado", "fiabilidad en numeros", "reliability numbers", "niveles de pago", "payment tiers", "dado contra deuda", "total cobrado por cliente", "what each house gave", "top house")) {
+    const porVeces = new Map<number, ClientRow[]>();
+    for (const c of act) if (c.cutsPerMonth) porVeces.set(c.cutsPerMonth, [...(porVeces.get(c.cutsPerMonth) ?? []), c]);
+    const dado = [...act].sort((a, b) => (b.collectedTotal ?? 0) - (a.collectedTotal ?? 0));
+    return { familia: "cliente", texto: es
+      ? `${porVeces.size ? `Acuerdo: ${[...porVeces.entries()].sort().map(([n, g]) => `${n} veces al mes ${g.length}${g.some((c) => c.weekday2 !== null && c.weekday2 !== undefined) ? `, con segundo día ${g.filter((c) => c.weekday2 != null).map((c) => c.name).join(", ")}` : ""}`).join("; ")}.` : "Esta lectura no trae las veces al mes, aunque la ficha real las guarda."} Lo dado en la vida de la casa: ${dado.slice(0, 5).map((c) => `${c.name} ${usd(c.collectedTotal ?? 0)}`).join(", ")}; fiabilidad peor ${[...act].sort((a, b) => (a.reliability ?? 100) - (b.reliability ?? 100)).slice(0, 3).map((c) => `${c.name} ${c.reliability ?? "?"}`).join(", ")}, en 100 van ${act.filter((c) => c.reliability === 100).length}. La ventana no es la vida entera.${nombrado ? ` ${nombrado.name}: ${nombrado.cutsPerMonth ?? "?"} veces al mes, dado ${usd(nombrado.collectedTotal ?? 0)}, fiabilidad ${nombrado.reliability ?? "?"}.` : ""}`
+      : `Agreement by cuts a month where it travels; lifetime given: ${dado.slice(0, 5).map((c) => `${c.name} ${usd(c.collectedTotal ?? 0)}`).join(", ")}; at 100 reliability, ${act.filter((c) => c.reliability === 100).length}. The window is not the whole life.` };
+  }
+
+  if (!nombrado && t("puestos que ya pasaron", "pendientes vencidos", "fecha pasada sin marcar", "atrasado de agenda", "late jobs", "overdue schedule", "pendiente contra hecho", "pending against done", "atraso de fecha", "limpiar pendientes", "clean old pending", "si no hago hoy", "vencido contra cancelado", "late against")) {
+    const vencidos = act.filter((c) => c.overdueDate && c.overdueDate < L.hoy);
+    const ritmo = act.filter((c) => c.kind === "regular" && !c.servicePaused && !c.seasonStart && c.lastCutDate && diasEntre(c.lastCutDate, L.hoy) > (c.frequencyDays ?? 14));
+    return { familia: "hoy", texto: es
+      ? `Dos atrasos con su base: de agenda, ${vencidos.length} puestos cuya fecha ya pasó${vencidos.length ? ` (${vencidos.map((c) => c.name).join(", ")})` : ""}; de ritmo, ${ritmo.length} regulares pasados de su ritmo sin pausa ni temporada. No son lo mismo y ninguno es deuda.`
+      : `Two kinds of late, each with its base: schedule, ${vencidos.length} booked jobs whose date passed; rhythm, ${ritmo.length} regulars past their rhythm. Neither is debt.` };
   }
   return null;
 }
