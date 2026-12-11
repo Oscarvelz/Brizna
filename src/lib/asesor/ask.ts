@@ -7811,6 +7811,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rLib) return rLib;
   const rCampo = respOlasCampo(L, lang, toks, clienteNombrado(L, toks));
   if (rCampo) return rCampo;
+  const rBarra = respOlasBarra(L, lang, toks, clienteNombrado(L, toks));
+  if (rBarra) return rBarra;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14222,6 +14224,23 @@ function respOlasCampo(L: Lectura, lang: Lang, toks: string[], nombrado: ClientR
     return { familia: "desconocido", texto: es
       ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: sin señal lo marcado entra en cola con tope de 200 y los fallos quedan visibles, y al volver la señal la cola se vacía sola; el botón Corregir aplica solo lo seguro y lo dudoso queda intacto, sin conexión con su pulido local; con @ nombras a un cliente dentro del texto de la nota, hasta 30, el nombre más largo manda, aparte del enlace de página; y la palabra con puntitos pregunta «¿Ir a…?» en tres clases, pantalla, flujo y rasgo. ${base}`
       : `That lives on its own screen and this reading does not carry it, without denying it: the offline queue, the Correct button, @mentions, and dotted words. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3IX a 3JB (2026-12-11).
+function respOlasBarra(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("barra de deshacer que es", "pila de 20 pasos", "rehacer tras deshacer", "deshacer pide confirmacion", "pila contra deshacer un pago", "undo bar what", "20 steps stack", "redo after undo", "no se pudo guardar que pasa", "aviso rojo de guardado", "lo ultimo solo en memoria", "no cierres la app por que", "se guarda solo al aceptar", "could not save banner", "only in memory", "do not close the app", "sonidos de la app cuales", "tic corto al tocar", "volumen de los sonidos", "silencio total como", "sonido contra aviso del telefono", "app sounds which", "tick and ding", "mute all sounds", "deslizar de lado cambia pantalla", "la pagina sigue el dedo", "que gestos no se roba", "movimiento reducido y el gesto", "gesto contra fila", "swipe sideways screens", "page follows finger", "reduced motion swipe", "atras cierra el dialogo", "un paso por hoja", "dos abiertos atras cierra uno", "sin nada abierto atras que", "atras contra deslizar", "back button closes dialog", "one step per sheet", "back against swipe")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: la barra de deshacer guarda 20 pasos con su nombre y confirmación, aparte de deshacer un pago; si guardar falla, un aviso rojo queda arriba y lo último sigue solo en memoria hasta que el equipo acepte, sin cerrar la app; la app suena con tic y din, con interruptor y volumen en Los avisos; la pantalla se cambia deslizando de lado sin robar el gesto de filas y campos; y el atrás del teléfono cierra el diálogo de arriba, un paso por hoja, y te deja donde estabas. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: the undo bar, the save-failure banner, app sounds, the sideways swipe, and the back button. ${base}` };
   }
   return null;
 }
