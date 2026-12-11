@@ -7821,6 +7821,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rCapa) return rCapa;
   const rP2 = respOlasPuerta2(L, lang, toks, clienteNombrado(L, toks));
   if (rP2) return rP2;
+  const rTar = respOlasTarjeta(L, lang, toks, clienteNombrado(L, toks));
+  if (rTar) return rTar;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14318,6 +14320,23 @@ function respOlasPuerta2(L: Lectura, lang: Lang, toks: string[], nombrado: Clien
     return { familia: "desconocido", texto: es
       ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: la tarjeta de la nube dice la última sincronización y su botón de sincronizar ahora, y sin sesión pide entrar otra vez; la huella se ofrece una sola vez al abrir la cuenta en un equipo, si el teléfono la sostiene y no está puesta; el chip del clima en Hoy dice la palabra del cielo del lugar guardado y tocarlo lleva a Clima, y Brizna sí tiene clima; la dirección de la ficha abre el mapa, sin dirección no hay línea; y los enlaces de llamar, mensajes y mapa preguntan con confirmación antes de salir, y aguantar el mapa revela la dirección escondida. ${base}`
       : `That lives on its own screen and this reading does not carry it, without denying it: the cloud card, the one-time fingerprint offer, the weather chip, the map address, and link confirmation. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3JU a 3JX (2026-12-11).
+function respOlasTarjeta(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("toco una cifra y se explica", "tarjeta de la cifra que trae", "que es y de donde sale dice", "tarjeta lleva al manual", "tocar fuera cierra la tarjeta", "tarjeta contra burbuja de ayuda", "tap a figure explains it", "card door to manual", "tap outside closes", "al abrir pinta con mi tema", "cambio en una ventana avisa", "idioma guardado al abrir", "dos ventanas a la vez que pasa", "entrada contra tema por nombre", "opens with my theme", "change spreads to windows", "saved language at open", "modo automatico como va", "noche desde que hora", "cambio de golpe o suave", "mediodia en automatico que", "automatico contra fijo noche", "automatic mode how", "night from 6 30", "change all at once", "precio sugerido como sale", "regla de la sugerencia cual", "15 por ciento mas es la regla", "solo de un ano o mas", "sugerido cuanto deja al ano", "sugerido contra subir a mano", "suggested price rule", "15 percent rounded cap", "only a year or more", "gain per year")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: tocar una cifra abre su tarjeta breve con qué es y de dónde sale, y su puerta al Manual cuando lleva la fórmula entera; al abrir, Brizna pinta con el tema y el idioma guardados, sin salto, y un cambio de aspecto se avisa entre ventanas; el modo automático pone noche de 18:30 a 6:30 y día el resto, de golpe; y el precio sugerido sale de su regla, 15 por ciento más redondeado a 5, con techo en lo normal, solo para clientes de un año o más que pagan bajo lo normal, con lo que deja al año. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: the figure card, themed entry across windows, automatic mode hours, and the suggested-price rule. ${base}` };
   }
   return null;
 }
