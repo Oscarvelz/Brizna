@@ -1685,6 +1685,14 @@ function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
       : "A client's hour is named with 3 or more measured visits: with fewer there are no firm minutes to divide by, and the hour is not named." };
   }
   const medidos = medidosHora(L);
+  // La base agregada es de regulares, pero nadie medido
+  // se corta en silencio (cacería 3BT): el único con
+  // minutos se nombra como fuera de esa base, no como
+  // si no tuviera visitas.
+  const fueraHora = medidosTodos(L).filter((x) => !medidos.some((m) => m.c.id === x.c.id));
+  const notaBaseHora = fueraHora.length
+    ? (es ? ` Fuera de la base regular queda ${fueraHora.map((x) => `${x.c.name}, medido en ${x.minutos} minutos y cliente de una vez`).join("; ")}.` : ` Outside the regular base is ${fueraHora.map((x) => `${x.c.name}, measured at ${x.minutos} minutes and a one-time client`).join("; ")}.`)
+    : "";
   if (medidos.length === 0) {
     return { familia: "hora", texto: es ? "Todavía no hay visitas con el tiempo medido: la hora solo se calcula con 3 o más visitas medidas por cliente, y aquí nadie las tiene." : "There are no time-measured visits yet: the hour is only computed with 3 or more measured visits per client, and no one here has them." };
   }
@@ -1761,7 +1769,7 @@ function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     });
     return {
       familia: "hora",
-      texto: (es ? "Con tiempo medido están: " : "With measured time there are: ") + lineasM.join("; ") + (es ? ". Nadie más tiene las 3 o más visitas medidas que la hora pide." : ". No one else has the 3 or more measured visits the hour requires."),
+      texto: (es ? "Con tiempo medido están: " : "With measured time there are: ") + lineasM.join("; ") + (fueraHora.length ? "." + notaBaseHora : (es ? ". Nadie más tiene las 3 o más visitas medidas que la hora pide." : ". No one else has the 3 or more measured visits the hour requires.")),
     };
   }
   // Preguntado quién no tiene el tiempo medido, se nombran los dos
@@ -1771,9 +1779,9 @@ function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     const sinMedir = activos(L).filter((c) => c.kind === "regular" && !medidos.some((x) => x.c.id === c.id)).map((c) => nombreCorto(c)).join(", ");
     return {
       familia: "hora",
-      texto: es
-        ? `Con el tiempo medido solo están ${medNombres}. Los demás regulares (${sinMedir}) no tienen minutos medidos: de ellos no hay hora que nombrar.`
-        : `Only ${medNombres} have measured time. The other regulars (${sinMedir}) have no measured minutes: there is no hour to name for them.`,
+      texto: (es
+        ? `Con el tiempo medido en la base regular están ${medNombres}. Los demás regulares (${sinMedir}) no tienen minutos medidos: de ellos no hay hora que nombrar.`
+        : `In the regular base, ${medNombres} have measured time. The other regulars (${sinMedir}) have no measured minutes: there is no hour to name for them.`) + notaBaseHora,
     };
   }
   // Preguntado el más rápido o la hora más baja, se ordena al revés:
@@ -1790,14 +1798,16 @@ function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
         : `The fastest of the measured is ${nombreCorto(f.c)}: about ${f.minutos} minutes per visit (${usd2(f.hora)} per hour).`,
     };
   }
-  if (hasPhrase(toks, "mas baja") || hasPhrase(toks, "lowest") || hasPhrase(toks, "peor la hora") || hasPhrase(toks, "worst")) {
+  if (hasPhrase(toks, "mas baja") || hasPhrase(toks, "lowest") || hasPhrase(toks, "peor la hora") || hasPhrase(toks, "worst") ||
+      ((toks.includes("menos") || toks.includes("least")) &&
+        (toks.includes("hora") || toks.includes("hour") || toks.includes("medidos") || toks.includes("measured") || toks.includes("conviene") || toks.includes("deja") || toks.includes("pays")))) {
     const baja = [...medidos].sort((a, b) => a.hora - b.hora)[0];
     const pB = porCliente(L, baja.c.id);
     return {
       familia: "hora",
-      texto: es
-        ? `La hora más baja de los medidos es la de ${nombreCorto(baja.c)}: ${usd2(baja.hora)} la hora (${usd(baja.c.pricePerCut)} en unos ${pB?.minutos} minutos por visita).`
-        : `The lowest hour among the measured is ${nombreCorto(baja.c)}'s: ${usd2(baja.hora)} per hour (${usd(baja.c.pricePerCut)} in about ${pB?.minutos} minutes per visit).`,
+      texto: (es
+        ? `La hora más baja de los medidos es la de ${nombreCorto(baja.c)}: ${usd2(baja.hora)} la hora (${usd(baja.c.pricePerCut)} en unos ${pB?.minutos} minutos por visita), entre ${medidos.length} regulares medidos.`
+        : `The lowest hour among the measured is ${nombreCorto(baja.c)}'s: ${usd2(baja.hora)} per hour (${usd(baja.c.pricePerCut)} in about ${pB?.minutos} minutes per visit), across ${medidos.length} measured regulars.`) + notaBaseHora,
     };
   }
   // El superlativo de minutos nombra a UNO, como el de la hora: el
@@ -1875,7 +1885,7 @@ function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
     return {
       familia: "hora",
       texto: (es ? "Por el tiempo medido de cada visita: " : "By measured time per visit: ") + lineas.join("; ") +
-        (es ? ". Solo ellos tienen tiempo medido; de los demás no hay minutos que nombrar." : ". Only they have measured time; for the rest there are no minutes to name."),
+        (fueraHora.length ? "." + notaBaseHora : (es ? ". Solo ellos tienen tiempo medido; de los demás no hay minutos que nombrar." : ". Only they have measured time; for the rest there are no minutes to name.")),
     };
   }
   const med = mediana(medidos.map((x) => x.hora));
@@ -1894,9 +1904,9 @@ function respHora(L: Lectura, lang: Lang, toks: string[]): Respuesta {
   const detalle = medidos.map((x) => `${nombreCorto(x.c)} (${usd2(x.hora)})`).join(", ");
   return {
     familia: "hora",
-    texto: es
-      ? `Tu hora del medio es ${usd2(med)}, desde ${medidos.length} ${medidos.length === 1 ? "cliente" : "clientes"} con tiempo medido: ${detalle}. Los demás no entran: sin visitas medidas no hay hora que nombrar.`
-      : `Your middle hour is ${usd2(med)}, from ${medidos.length} ${medidos.length === 1 ? "client" : "clients"} with measured time: ${detalle}. The rest do not count: without measured visits there is no hour to name.`,
+    texto: (es
+      ? `Tu hora del medio es ${usd2(med)}, desde ${medidos.length} ${medidos.length === 1 ? "cliente" : "clientes"} con tiempo medido en la base regular: ${detalle}. ${fueraHora.length ? "Los no medidos no entran: sin visitas medidas no hay hora que nombrar." : "Los demás no entran: sin visitas medidas no hay hora que nombrar."}`
+      : `Your middle hour is ${usd2(med)}, from ${medidos.length} ${medidos.length === 1 ? "client" : "clients"} with measured time in the regular base: ${detalle}. ${fueraHora.length ? "The unmeasured do not count: without measured visits there is no hour to name." : "The rest do not count: without measured visits there is no hour to name."}`) + notaBaseHora,
   };
 }
 
@@ -5218,6 +5228,30 @@ function respTemporada(L: Lectura, lang: Lang, toks: string[] = []): Respuesta {
     }
     if (partesE.length) return { familia: "temporada", texto: partesE.join(" ") };
   }
+  // El regreso de la temporada (cacería 3BT): la
+  // ventana es anual, así que su próxima apertura se
+  // calcula con año; abrir no es tener el primer corte
+  // puesto, y las dos cosas se dicen separadas.
+  if (toks.includes("vuelven") || toks.includes("vuelve") || toks.includes("regresan") || toks.includes("regresa") ||
+      toks.includes("abre") || toks.includes("abren") || toks.includes("termino") || toks.includes("termina") ||
+      toks.includes("return") || toks.includes("returns") || hasPhrase(toks, "open again") || hasPhrase(toks, "opens again") || toks.includes("ended")) {
+    const partesR = est.filter((c) => c.seasonStart && c.seasonEnd).map((c) => {
+      const hoyMD = L.hoy.slice(5);
+      const dentro = c.seasonStart! <= c.seasonEnd!
+        ? hoyMD >= c.seasonStart! && hoyMD <= c.seasonEnd!
+        : hoyMD >= c.seasonStart! || hoyMD <= c.seasonEnd!;
+      const ano = Number(L.hoy.slice(0, 4));
+      const candidata = `${ano}-${c.seasonStart}`;
+      const apertura = candidata > L.hoy ? candidata : `${ano + 1}-${c.seasonStart}`;
+      const cita = c.nextCutDate
+        ? (es ? ` Su próximo corte sí está puesto para el ${fecha(c.nextCutDate, lang)} de ${c.nextCutDate.slice(0, 4)}.` : ` Their next cut is booked for ${fecha(c.nextCutDate, lang)}, ${c.nextCutDate.slice(0, 4)}.`)
+        : (es ? " Todavía no tiene primer corte puesto: la apertura no es una cita." : " No first cut is booked yet: the opening is not an appointment.");
+      return (dentro
+        ? (es ? `La temporada de ${c.name} está abierta ahora, del ${fecha(`${ano}-${c.seasonStart}`, lang)} al ${fecha(`${ano}-${c.seasonEnd}`, lang)}${c.seasonEvery ? `, cada ${c.seasonEvery} días` : ""}.` : `${c.name}'s season is open now, from ${fecha(`${ano}-${c.seasonStart}`, lang)} to ${fecha(`${ano}-${c.seasonEnd}`, lang)}${c.seasonEvery ? `, every ${c.seasonEvery} days` : ""}.`)
+        : (es ? `La temporada de ${c.name} abre otra vez el ${fecha(apertura, lang)} de ${apertura.slice(0, 4)}${c.seasonEvery ? `, cada ${c.seasonEvery} días en su ventana` : ""}.` : `${c.name}'s season opens again on ${fecha(apertura, lang)}, ${apertura.slice(0, 4)}${c.seasonEvery ? `, every ${c.seasonEvery} days in its window` : ""}.`)) + cita;
+    });
+    if (partesR.length) return { familia: "temporada", texto: partesR.join(" ") };
+  }
   const lineas = est.map((c) => {
     const mesI = mesDe(c);
     const est2 = mesI >= 11 || (mesI >= 1 && mesI <= 2) ? (es ? " de invierno" : " of winter")
@@ -7022,18 +7056,23 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
       (toks.includes("puede") || toks.includes("puedes") || toks.includes("can") || toks.includes("could") || toks.includes("responder") || toks.includes("answer") || toks.includes("buscar") || toks.includes("search"))) {
     return respCapacidades(lang);
   }
-  // El texto de las notas no es lectura de esta puerta: la
-  // Lectura no lo trae. Preguntado qué dice una nota, qué se
-  // anotó de alguien, cuándo se escribió o si una nota trae
-  // algo, se declara con su texto propio, antes de que la
-  // ficha del nombrado se robe la pregunta. Lo borrado de
-  // notas es de la frontera de borrado y no entra aquí.
-  if ((toks.includes("nota") || toks.includes("notas") || toks.includes("note") || toks.includes("notes") || toks.includes("anote")) &&
+  // La ficha de un cliente nombrado sí viaja en la
+  // Lectura con sus notas, su aviso y sus extras
+  // permanentes (cacería 3BT: la vieja guardia nació de
+  // un fixture que omitía esos campos y los declaró
+  // fuera de Brizna). Si ese cliente trae contenido, su
+  // lectura vive en el bloque de ficha de más abajo.
+  // Sin contenido, o buscando texto libre en todas las
+  // notas, se declara el límite sin servir precio ni
+  // deuda. Lo borrado sigue en su frontera.
+  const nomNotas = clienteNombrado(L, toks);
+  const tieneNotas = !!(nomNotas && ((nomNotas.notes ?? "").trim() || (nomNotas.richNotes ?? "").replace(/<[^>]*>/g, "").trim() || (nomNotas.cue ?? "").trim() || (nomNotas.standingExtras ?? []).length));
+  if (!tieneNotas && (toks.includes("nota") || toks.includes("notas") || toks.includes("note") || toks.includes("notes") || toks.includes("anote")) &&
       !toks.includes("borraste") && !toks.includes("borraron") && !toks.includes("borrado") && !toks.includes("borrada") && !toks.includes("borrados") && !toks.includes("deleted") && !toks.includes("erased") &&
       (toks.includes("dice") || toks.includes("say") || toks.includes("says") || toks.includes("anote") || toks.includes("escribi") || toks.includes("escribio") || toks.includes("write") || toks.includes("wrote") || toks.includes("hice") || toks.includes("made") || toks.includes("make") || toks.includes("makes") || toks.includes("guardadas") || toks.includes("guardados") || toks.includes("guardan") || toks.includes("guarda") || toks.includes("saved") || toks.includes("kept") || toks.includes("reciente") || toks.includes("recent") || toks.includes("ultima") || toks.includes("ultimo") || toks.includes("last") || toks.includes("buscar") || toks.includes("search") || toks.includes("leerme") || toks.includes("leer") || toks.includes("read") || toks.includes("trae") || toks.includes("traen") || toks.includes("carry") || toks.includes("menciona") || toks.includes("mencionan") || toks.includes("mention") || toks.includes("mentions") || toks.includes("donde") || toks.includes("where") || toks.includes("tengo") || toks.includes("have") || toks.includes("sobre") || toks.includes("about") || toks.includes("palabra") || toks.includes("word") || toks.includes("habla") || toks.includes("talk") || toks.includes("vieja") || toks.includes("viejo") || toks.includes("oldest") || toks.includes("hay") || toks.includes("dictarme") || toks.includes("dictate"))) {
-    return { familia: "desconocido", texto: es
-      ? "Eso no lo sé: no leo el texto de tus notas. Respondo del libro (clientes, trabajos, pagos y fechas); tus notas viven en su sección, fuera de mi lectura."
-      : "That I do not know: I do not read the text of your notes. I answer from the book (clients, jobs, payments and dates); your notes live in their own section, outside my reading.", ejemplos: EJEMPLOS.slice(0, 4) };
+    return { familia: "desconocido", texto: nomNotas
+      ? (es ? `La ficha de ${nomNotas.name} no trae notas, aviso ni extras permanentes que pueda leerte.` : `${nomNotas.name}'s file carries no notes, cue or standing extras I can read to you.`)
+      : (es ? "No busco texto libre en todas las notas a la vez. Pregúntame por las notas de un cliente y te leo lo que trae su ficha." : "I do not search free text across every note at once. Ask me for one client's notes and I will read what their file carries."), ejemplos: EJEMPLOS.slice(0, 4) };
   }
   // El nombre del negocio sí viene en la lectura: es el
   // nombre puesto en los ajustes y el que sale en la portada.
@@ -7250,7 +7289,10 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     const idxPreguntaW = toks.findIndex((t) => ["quien", "cual", "cuando", "donde", "cuanto", "cuanta", "como", "que", "por", "who", "what", "when", "where", "which", "why", "how"].includes(t));
     // El «que» tras un verbo («apunta que…») es
     // complemento, no pregunta: solo veda al frente.
-    const hayPreguntaW = idxPreguntaW === 0 || (idxPreguntaW === 1 && toks[idxPreguntaW] !== "que");
+    const hayPreguntaW = idxPreguntaW === 0 || (idxPreguntaW === 1 && toks[idxPreguntaW] !== "que") ||
+      // Un movimiento hipotético es lectura, no una
+      // orden de escritura (cacería 3BT).
+      toks.includes("si") || toks.includes("if") || hasPhrase(toks, "sin cambiar") || hasPhrase(toks, "without changing");
     if (!hayPreguntaW) {
       const verboW = ["anota", "anotame", "apunta", "apuntame", "agrega", "agregale", "agregame", "anade", "saca", "sacalo", "sacala", "pon", "ponle", "ponla", "subele", "sube", "bajale", "baja", "cambiale", "archiva", "archivalo", "reactiva", "bloquea", "bloquealo", "recuerda", "recuerdame", "recordame", "corrige", "corrigelo", "deshaz", "escribe", "escribeme", "quita", "quitale", "marca", "marcalo", "pasa", "pasale"].some((w) => toks.includes(w)) ||
         ["write", "note", "add", "remove", "set", "update", "archive", "remind", "block", "raise", "lower"].includes(toks[0]) || hasPhrase(toks, "write down");
@@ -7391,7 +7433,7 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // que la ficha de Carmen se robe la pregunta.
   if ((hasPhrase(toks, "misma calle") || hasPhrase(toks, "same street") || hasPhrase(toks, "misma direccion") || hasPhrase(toks, "same address")) &&
       (hasPhrase(toks, "que clientes") || hasPhrase(toks, "which clients") || hasPhrase(toks, "what clients"))) {
-    return { familia: "desconocido", texto: lang === "es" ? "El libro no compara direcciones entre clientes: cada ficha trae la suya tal como está escrita, sin cruzarlas." : "The book does not compare addresses across clients: each file carries its own as written, with no cross-check.", ejemplos: EJEMPLOS.slice(0, 4) };
+    return { familia: "desconocido", texto: lang === "es" ? "Esa forma no la cruzo desde un cliente: dime el nombre de la calle y te nombro los clientes activos que tienes en ella." : "I do not cross that form from one client: give me the street name and I will name the active clients you have on it.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
   const nombrado = clienteNombrado(L, toks);
   // El orden por monto se despacha antes que la
@@ -7604,6 +7646,210 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (!nombrado) {
     const rCT = respContraste(L, lang, toks);
     if (rCT) return rCT;
+  }
+  // El día del jardinero (cacería 3BT): quién quedó sin
+  // fecha, la ruta por la dirección escrita, si cabe
+  // otro, un movimiento sin escribirlo y lo que la ficha
+  // sí trae. Cada lectura declara lo que la Lectura no
+  // tiene (distancia, fin de jornada, pedido fechado) en
+  // vez de servir la agenda o la ficha de al lado.
+  {
+    const textoPlano = (s: string | null | undefined) => (s ?? "")
+      .replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/\s+/g, " ").trim();
+    const notasDe = (c: ClientRow) => {
+      const nota = textoPlano(c.notes);
+      const rica = textoPlano(c.richNotes);
+      const aviso = textoPlano(c.cue);
+      const extras = (c.standingExtras ?? []).map((x) => textoPlano(x)).filter(Boolean);
+      const partes = [
+        nota,
+        rica && rica !== nota ? rica : "",
+        aviso ? (es ? `Aviso: ${aviso}.` : `Cue: ${aviso}.`) : "",
+        extras.length ? (es ? `Siempre: ${extras.join(", ")}.` : `Always: ${extras.join(", ")}.`) : "",
+      ].filter(Boolean);
+      return { nota, rica, aviso, extras, texto: partes.join(" ") };
+    };
+    const calleVista = (c: ClientRow) => (c.address ?? "").replace(/^\s*\d+[A-Za-z]?\s+/, "").trim();
+    const calleClave = (c: ClientRow) => norm(calleVista(c)).split(" ").filter(Boolean)
+      .map((w) => ({ street: "st", avenue: "ave", road: "rd", drive: "dr", lane: "ln", boulevard: "blvd" } as Record<string, string>)[w] ?? w).join(" ");
+    const enFecha = (iso: string) => activos(L).filter((c) => c.nextCutDate === iso);
+    const sumaFecha = (cs: ClientRow[]) => cs.reduce((t, c) => t + (c.pricePerCut ?? 0), 0);
+    const fechaEntera = (iso: string) => es ? `${fecha(iso, lang)} de ${iso.slice(0, 4)}` : `${fecha(iso, lang)}, ${iso.slice(0, 4)}`;
+
+    // Sin fecha: la cuenta asentada se conserva y la
+    // pregunta por quién recibe los nombres, agrupados
+    // por la razón que el libro sí anota.
+    if (!nombrado && (hasPhrase(toks, "sin fecha") || hasPhrase(toks, "sin proximo corte") ||
+        hasPhrase(toks, "no tienen proximo corte") || hasPhrase(toks, "no tiene proximo corte") ||
+        hasPhrase(toks, "no le puse fecha") || hasPhrase(toks, "fuera de la agenda") ||
+        hasPhrase(toks, "no next cut") || hasPhrase(toks, "without a next cut") || hasPhrase(toks, "no date booked"))) {
+      const act = activos(L);
+      const sin = act.filter((c) => !c.nextCutDate);
+      const cabeza = es
+        ? `${sin.length} de tus ${act.length} clientes activos no tienen próximo corte puesto.`
+        : `${sin.length} of your ${act.length} active clients have no next cut booked.`;
+      if ((toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many")) &&
+          !toks.includes("quien") && !toks.includes("quienes") && !toks.includes("who")) {
+        return { familia: "hoy", texto: cabeza };
+      }
+      const pausados = sin.filter((c) => c.servicePaused);
+      const temporada = sin.filter((c) => !c.servicePaused && c.seasonStart);
+      const sinRazon = sin.filter((c) => !c.servicePaused && !c.seasonStart);
+      const grupos = [
+        sinRazon.length ? (es ? `Sin razón anotada (${sinRazon.length}): ${sinRazon.map((c) => c.name).join(", ")}.` : `With no reason noted (${sinRazon.length}): ${sinRazon.map((c) => c.name).join(", ")}.`) : "",
+        pausados.length ? (es ? `En pausa: ${pausados.map((c) => c.name).join(", ")}.` : `Paused: ${pausados.map((c) => c.name).join(", ")}.`) : "",
+        temporada.length ? (es ? `De temporada: ${temporada.map((c) => c.name).join(", ")}.` : `Seasonal: ${temporada.map((c) => c.name).join(", ")}.`) : "",
+      ].filter(Boolean);
+      return { familia: "hoy", texto: [cabeza, ...grupos].join(" ") };
+    }
+
+    // El menor por hora también llega en forma corta.
+    if (!nombrado && (toks.includes("menos") || toks.includes("least")) &&
+        (toks.includes("hora") || toks.includes("hour") || toks.includes("medidos") || toks.includes("measured") || toks.includes("conviene"))) {
+      return respHora(L, lang, toks);
+    }
+
+    // Dos clientes por su calle, o los de hoy por sus
+    // direcciones. La misma calle consta; la distancia y
+    // el manejo no, y no se deducen del número de casa.
+    {
+      const completos = activos(L).filter((c) => hasPhrase(toks, norm(c.name)));
+      const pideRuta = toks.includes("cerca") || toks.includes("near") || toks.includes("manejo") || toks.includes("drive") ||
+        toks.includes("juntas") || toks.includes("juntos") || toks.includes("together") || hasPhrase(toks, "misma calle") || hasPhrase(toks, "same street");
+      const grupoRuta = completos.length === 2 && pideRuta ? completos
+        : (toks.includes("hoy") || toks.includes("today")) && pideRuta ? enFecha(L.hoy) : [];
+      if (grupoRuta.length) {
+        const conDireccion = grupoRuta.filter((c) => c.address);
+        const calles = [...new Set(conDireccion.map(calleClave).filter(Boolean))];
+        const lista = grupoRuta.map((c) => `${c.name}${c.address ? ` (${c.address})` : (es ? " (sin dirección)" : " (no address)")}`).join("; ");
+        const misma = conDireccion.length === grupoRuta.length && calles.length === 1;
+        return { familia: "hoy", texto: es
+          ? `${lista}. ${misma ? `Están por la misma calle, ${calleVista(grupoRuta[0])}.` : "No consta que estén por la misma calle."} La distancia y el tiempo de manejo no se anotan en el libro, así que no te los deduzco del número de casa.`
+          : `${lista}. ${misma ? `They are on the same street, ${calleVista(grupoRuta[0])}.` : "The book does not show them on the same street."} Driving distance and time are not noted in the book, so I will not infer them from the house numbers.` };
+      }
+    }
+
+    // Una calle nombrada es un grupo real de la cartera.
+    if (!nombrado && (toks.includes("clientes") || toks.includes("clients") || toks.includes("quien") || toks.includes("quienes") ||
+        toks.includes("who") || toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many") ||
+        toks.includes("vive") || toks.includes("viven") || toks.includes("live") || toks.includes("tengo") || toks.includes("have") || toks.includes("corto"))) {
+      const porCalle = new Map<string, ClientRow[]>();
+      for (const c of activos(L)) {
+        const k = calleClave(c);
+        if (k) porCalle.set(k, [...(porCalle.get(k) ?? []), c]);
+      }
+      const sufijos = new Set(["st", "ave", "rd", "dr", "ln", "blvd", "street", "avenue", "road", "drive", "lane", "boulevard"]);
+      const hallada = [...porCalle.entries()].find(([k]) => {
+        const propias = k.split(" ").filter((w) => !sufijos.has(w));
+        return propias.length > 0 && propias.every((w) => toks.includes(w));
+      });
+      if (hallada) {
+        const cs = [...hallada[1]].sort((a, b) => (a.address ?? "").localeCompare(b.address ?? "", undefined, { numeric: true }));
+        const calle = calleVista(cs[0]);
+        return { familia: "cliente", texto: es
+          ? `En ${calle} tienes ${cs.length} ${cs.length === 1 ? "cliente activo" : "clientes activos"}: ${cs.map((c) => `${c.name} (${c.address})`).join("; ")}.`
+          : `On ${calle} you have ${cs.length} active ${cs.length === 1 ? "client" : "clients"}: ${cs.map((c) => `${c.name} (${c.address})`).join("; ")}.` };
+      }
+    }
+
+    // Capacidad de un día: carga y llegadas sí; un sí sin
+    // duración de cada corte ni fin de jornada, no.
+    {
+      const esManana = toks.includes("manana") || toks.includes("tomorrow");
+      const esHoyCap = toks.includes("hoy") || toks.includes("today");
+      const pideCapacidad = toks.includes("cabe") || toks.includes("fit") || toks.includes("espacio") || toks.includes("space") ||
+        toks.includes("cargado") || toks.includes("cargada") || toks.includes("loaded") ||
+        ((toks.includes("meter") || toks.includes("meto") || toks.includes("add")) && (toks.includes("mas") || toks.includes("otro") || toks.includes("another") || toks.includes("uno")));
+      if ((esManana || esHoyCap) && pideCapacidad) {
+        const iso = esManana ? isoDesde(L.hoy, 1) : L.hoy;
+        const cs = [...enFecha(iso)].sort((a, b) => (a.arrivalTime ?? "99:99").localeCompare(b.arrivalTime ?? "99:99"));
+        const dia = esManana ? (es ? "Mañana" : "Tomorrow") : (es ? "Hoy" : "Today");
+        if (!cs.length) return { familia: "hoy", texto: es ? `${dia} no tienes cortes puestos. La lectura no trae tu fin de jornada, así que el hueco exacto lo decides tú.` : `${dia} you have no cuts booked. The reading does not carry the end of your workday, so the exact opening is your call.` };
+        const lista = cs.map((c) => `${c.name}${c.arrivalTime ? ` ${c.arrivalTime.slice(0, 5)}` : ""} (${usd(c.pricePerCut)})`).join("; ");
+        const sinDuracion = cs.filter((c) => !(porCliente(L, c.id)?.minutos));
+        const falta = sinDuracion.length
+          ? (es ? `No te puedo decir que cabe otro: ${sinDuracion.length === cs.length ? "ninguno de esos cortes tiene" : `${sinDuracion.map((c) => c.name).join(", ")} no tiene`} duración medida y la lectura no trae tu fin de jornada.` : `I cannot tell you another one fits: ${sinDuracion.length === cs.length ? "none of those cuts has" : `${sinDuracion.map((c) => c.name).join(", ")} has no`} measured duration and the reading does not carry the end of your workday.`)
+          : (es ? "Aun con las duraciones medidas, la lectura no trae tu fin de jornada, así que no te doy un sí inventado." : "Even with measured durations, the reading does not carry the end of your workday, so I will not invent a yes.");
+        return { familia: "hoy", texto: es
+          ? `${dia}, ${fecha(iso, lang)}, tienes ${cs.length} ${cs.length === 1 ? "corte" : "cortes"} por ${usd(sumaFecha(cs))}: ${lista}. ${falta}`
+          : `${dia}, ${fecha(iso, lang)}, you have ${cs.length} ${cs.length === 1 ? "cut" : "cuts"} for ${usd(sumaFecha(cs))}: ${lista}. ${falta}` };
+      }
+    }
+
+    // Mover a un cliente en hipotético se simula desde su
+    // fecha puesta y no escribe nada. Un nombre corto solo
+    // se resuelve cuando la agenda deja un único dueño con
+    // corte puesto; si no, la ambigüedad de siempre manda.
+    {
+      const diaTok = toks.find((t) => DIA_TOK[t] !== undefined);
+      const completos = activos(L).filter((c) => hasPhrase(toks, norm(c.name)));
+      let candidato = completos.length === 1 ? completos[0] : null;
+      if (!candidato) {
+        const duenos = activos(L).filter((c) => toks.includes(tokens(c.name)[0]));
+        const puestos = duenos.filter((c) => c.nextCutDate);
+        if (duenos.length && puestos.length === 1) candidato = puestos[0];
+      }
+      const hipotetico = toks.includes("si") || toks.includes("if") || toks.includes("muevo") || toks.includes("move") ||
+        toks.includes("pasa") || toks.includes("carga") || toks.includes("quedaria") || hasPhrase(toks, "sin cambiar") || hasPhrase(toks, "without changing");
+      if (candidato && diaTok !== undefined && hipotetico) {
+        const delta = ((DIA_TOK[diaTok] - dowDe(L.hoy) + 6) % 7) + 1;
+        const destino = isoDesde(L.hoy, delta);
+        if (!candidato.nextCutDate) {
+          return { familia: "planes", texto: es ? `${candidato.name} no tiene corte puesto que mover al ${fechaEntera(destino)}.` : `${candidato.name} has no booked cut to move to ${fechaEntera(destino)}.`, puente: puenteFicha(candidato, lang) };
+        }
+        if (candidato.nextCutDate === destino) {
+          const cs = enFecha(destino);
+          return { familia: "planes", texto: es ? `${candidato.name} ya está puesto el ${fechaEntera(destino)}: ese día queda en ${cs.length} cortes y ${usd(sumaFecha(cs))}.` : `${candidato.name} is already booked on ${fechaEntera(destino)}: that day stands at ${cs.length} cuts and ${usd(sumaFecha(cs))}.`, puente: puenteFicha(candidato, lang) };
+        }
+        const origen = candidato.nextCutDate;
+        const csOrigen = enFecha(origen).filter((c) => c.id !== candidato!.id);
+        const csDestino = [...enFecha(destino).filter((c) => c.id !== candidato!.id), candidato];
+        return { familia: "planes", texto: es
+          ? `Sin escribir nada: si ${candidato.name} (${usd(candidato.pricePerCut)}) pasara del ${fechaEntera(origen)} al ${fechaEntera(destino)}, el ${fecha(origen, lang)} quedaría en ${csOrigen.length} ${csOrigen.length === 1 ? "corte" : "cortes"} y ${usd(sumaFecha(csOrigen))}, y el ${fecha(destino, lang)} en ${csDestino.length} ${csDestino.length === 1 ? "corte" : "cortes"} y ${usd(sumaFecha(csDestino))}.`
+          : `Without writing anything: if ${candidato.name} (${usd(candidato.pricePerCut)}) moved from ${fechaEntera(origen)} to ${fechaEntera(destino)}, ${fecha(origen, lang)} would stand at ${csOrigen.length} ${csOrigen.length === 1 ? "cut" : "cuts"} and ${usd(sumaFecha(csOrigen))}, and ${fecha(destino, lang)} at ${csDestino.length} ${csDestino.length === 1 ? "cut" : "cuts"} and ${usd(sumaFecha(csDestino))}.`, puente: puenteFicha(candidato, lang) };
+      }
+    }
+
+    // El pedido de un trabajo concreto no viaja en hechos;
+    // la preferencia permanente no se disfraza de pedido.
+    if (nombrado && (toks.includes("pidio") || toks.includes("pedido") || toks.includes("quiso") || toks.includes("asked") || toks.includes("request")) &&
+        (toks.includes("ultimo") || toks.includes("ultima") || toks.includes("trabajo") || toks.includes("vez") || toks.includes("last") || toks.includes("job") || toks.some((t) => MES_TOK[t] !== undefined))) {
+      const hechosC = L.hechos.filter((h) => h.nombre === nombrado.name).sort((a, b) => a.fecha < b.fecha ? 1 : -1);
+      const mesTok = toks.find((t) => MES_TOK[t] !== undefined);
+      const diaNum = toks.map((t) => /^\d{1,2}$/.test(t) ? Number(t) : 0).find((n) => n >= 1 && n <= 31);
+      let trabajo = hechosC[0];
+      if (mesTok !== undefined && diaNum) {
+        const mm = String(MES_TOK[mesTok] + 1).padStart(2, "0");
+        const dd = String(diaNum).padStart(2, "0");
+        trabajo = hechosC.find((h) => h.fecha.slice(5) === `${mm}-${dd}`) ?? trabajo;
+      }
+      const n = notasDe(nombrado);
+      return { familia: "desconocido", texto: es
+        ? `El pedido concreto ${trabajo ? `del trabajo de ${nombrado.name} del ${fechaEntera(trabajo.fecha)} (${usd(trabajo.monto)})` : `de ${nombrado.name}`} no viaja en la lectura de trabajos hechos, así que no te lo invento.${n.texto ? ` Su ficha sí trae esto como nota permanente: ${n.texto} No lo presento como lo que pidió ese día.` : ""}`
+        : `The specific request ${trabajo ? `from ${nombrado.name}'s job on ${fechaEntera(trabajo.fecha)} (${usd(trabajo.monto)})` : `from ${nombrado.name}`} does not travel in the completed-jobs reading, so I will not invent it.${n.texto ? ` Their file does carry this as a standing note: ${n.texto} I will not present it as what they asked for that day.` : ""}`, puente: puenteFicha(nombrado, lang) };
+    }
+
+    // Notas y acceso de la ficha nombrada, leídos tal como
+    // constan y sin convertir una nota en un hecho nuevo.
+    if (nombrado) {
+      const n = notasDe(nombrado);
+      const pideFicha = toks.includes("nota") || toks.includes("notas") || toks.includes("note") || toks.includes("notes") ||
+        toks.includes("perro") || toks.includes("perros") || toks.includes("dog") || toks.includes("dogs") ||
+        toks.includes("entro") || toks.includes("entrar") || toks.includes("enter") || toks.includes("porton") || toks.includes("gate") ||
+        toks.includes("llave") || toks.includes("key") ||
+        ((toks.includes("siempre") || toks.includes("always")) && (toks.includes("hago") || toks.includes("hacemos") || toks.includes("do") || toks.includes("extra") || toks.includes("extras")));
+      if (pideFicha && n.texto) {
+        return { familia: "cliente", texto: es
+          ? `En la ficha de ${nombrado.name} consta: ${n.texto}`
+          : `${nombrado.name}'s file says: ${n.texto}`, puente: puenteFicha(nombrado, lang) };
+      }
+      if ((toks.includes("nota") || toks.includes("notas") || toks.includes("note") || toks.includes("notes")) && !n.texto) {
+        return { familia: "desconocido", texto: es
+          ? `La ficha de ${nombrado.name} no trae notas, aviso ni extras permanentes que pueda leerte.`
+          : `${nombrado.name}'s file carries no notes, cue or standing extras I can read to you.`, puente: puenteFicha(nombrado, lang) };
+      }
+    }
   }
   // La suma compuesta (cacería extrema, clase E): dos
   // ventanas, dos cuentas o dos clientes juntos se
