@@ -7805,6 +7805,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rSal) return rSal;
   const rNube = respOlasNube(L, lang, toks, clienteNombrado(L, toks));
   if (rNube) return rNube;
+  const rVista = respOlasVista(L, lang, toks, clienteNombrado(L, toks));
+  if (rVista) return rVista;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14165,6 +14167,23 @@ function respOlasNube(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRo
     return { familia: "desconocido", texto: es
       ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: Ajustes se busca con tolerancia a errores y son trece tarjetas; tu libro vive en la nube y en este equipo y la versión se lee al pie de Ajustes; en Android hay cuatro clases de aviso con permiso, batería y hora exacta, el widget de Hoy y un plan de 30 días detrás, mientras esta lectura llega al 21; y la pantalla ancha parte en dos columnas a 880 y en tres a 1500, con el modo tableta. ${base}`
       : `That lives on its own screen and this reading does not carry it, without denying it: searchable Settings, the cloud, Android alerts and their 30-day plan, and the wide screen. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3IJ a 3IN (2026-12-11).
+function respOlasVista(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("densidad de la lista cual", "cuatro vistas cuales", "rejilla de 2", "densidad por pantalla", "completa contra densa", "densidad contra ancho", "list density which", "grid 2 3 or 4", "full against dense", "escritorio de notas que es", "fijadas primero en la lista", "buscar notas por titulo", "plegar la lista como", "escritorio contra ficha", "notes desk what", "pinned first list", "fold the list", "calculadora de la libreta", "calculadora de brizna donde", "usar el resultado sin cerrar", "cuenta en la nota como", "calculadora contra libro", "notebook calculator", "insert into note", "calculator against book", "presentaciones guiadas que son", "escenario vacio que es", "mi libro real a salvo", "escenario contra libro real", "guided presentations what", "empty stage", "real book safe", "burbuja de ayuda que es", "signo de pregunta junto", "de la burbuja al manual", "burbuja contra pagina entera", "help bubble what", "bubble to manual", "bubble against page")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: cada lista se ve completa, compacta, densa o en rejilla de 2, 3 o 4, guardado por pantalla; la libreta se abre como escritorio con fijadas primero, búsqueda y lista plegable, y lleva su calculadora con el resultado a la nota; las presentaciones guiadas corren sobre un escenario vacío que nunca toca tu libro real; y cada control lleva su burbuja de ayuda con su página en el Manual. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: list densities, the notes desk and calculator, guided presentations on an empty stage, and help bubbles. ${base}` };
   }
   return null;
 }
