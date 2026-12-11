@@ -7797,6 +7797,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rFicha) return rFicha;
   const rCasa = respOlasCasa(L, lang, toks, clienteNombrado(L, toks));
   if (rCasa) return rCasa;
+  const rPant = respOlasPantalla(L, lang, toks, clienteNombrado(L, toks));
+  if (rPant) return rPant;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14071,6 +14073,34 @@ function respOlasCasa(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRo
     return { familia: "desconocido", texto: es
       ? `Eso vive en su pantalla de Brizna: Clima con horas, días y radar; la hoja de imprimir por fechas hasta todo el historial, con pagado, perdonado, adelanto y saldo inicial; y la libreta con carpetas, fijadas y papelera, la cuarta nota. Esta lectura no trae pronóstico, papel ni libreta, y no los niego. ${base}`
       : `That lives on its own Brizna screen: Weather, the print sheet, and the notebook. This reading does not carry them, and I do not deny them. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3HI a 3HQ (2026-12-11).
+function respOlasPantalla(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("fichas por revisar", "descuadre del libro", "mi libro cuadra", "barrido de cobros", "como cuadra una ficha", "guardado contra esperado", "pagos en grupo como", "does my book balance", "files to review", "stored against expected", "manual que temas", "manual de brizna donde", "como anoto un abono", "como corro un dia", "como pongo mi jornada", "manual contra preguntarte", "manual topics", "how do i note a partial", "how do i set my workday", "repetidos cuantos tengo", "duplicados en numeros", "como uno dos fichas", "traer contactos como", "tocayo contra duplicado", "deshacer una union", "duplicates numbers", "merge two files", "import contacts", "estudio entero en numeros", "dieciseis cifras", "pulso del mes", "cifra de fiabilidad", "cifra que mas duele", "pulso contra esfuerzo", "stats whole", "month pulse", "reliability card", "entrada y salida de hoy", "reloj de hoy", "paradas cuantas llevo", "reloj contra hora medida", "clock in today", "work days how many", "marcas del dia cuantas", "nota de hoy que dice", "dias libres puestos", "marca contra parada", "day marks how many", "cambios de ficha cuantos", "historial en numeros", "precio de antes de quien", "restaurar un cambio", "foto contra ficha viva", "file changes how many", "ultimo respaldo cuando", "respaldo de mi libro donde", "que lleva el respaldo", "restaurar sin perder", "hojas de calculo de brizna", "respaldo contra hoja", "what is in the backup", "backup against sheet")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: Cobros barre las fichas por revisar y no afirmo que el libro cuadra sin ver la deriva; el Manual trae el tema pedido; unir fichas y traer contactos vive en Clientes, y un tocayo no es duplicado probado; Estudio lleva sus dieciséis cifras; el reloj del día, las marcas y notas del día, el historial de cambios con el precio de antes y el respaldo entero viven en la app. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: review sweep, Manual, merging, Stats, clock, day marks, change history and backup. ${base}` };
+  }
+
+  if (!nombrado && t("ayer que hice", "ayer en numeros", "pendiente de ayer alguno", "hoy sin cerrar", "cerrar el dia como", "ayer contra hoy", "yesterday numbers", "today still open", "yesterday against today")) {
+    const ayer = isoDesde(L.hoy, -1);
+    const hechosAyer = L.hechos.filter((h) => h.fecha === ayer);
+    const pagosAyer = L.pagos.filter((p) => p.fecha === ayer);
+    const hoy = act.filter((c) => c.nextCutDate === L.hoy);
+    const vencidos = act.filter((c) => c.overdueDate && c.overdueDate < L.hoy);
+    return { familia: "hoy", texto: es
+      ? `Ayer, ${fecha(ayer, lang)}: ${hechosAyer.length} trabajos por ${usd(hechosAyer.reduce((s, h) => s + h.monto, 0))} y ${pagosAyer.length} pagos por ${usd(pagosAyer.reduce((s, p) => s + p.monto, 0))}; pendientes vencidos ${vencidos.length}. Hoy quedan ${hoy.length} pendientes${hoy.length ? ` (${hoy.map((c) => c.name).join(", ")})` : ""}. Brizna pregunta por lo de ayer al abrir, con su ajuste. ${base}`
+      : `Yesterday: ${hechosAyer.length} jobs, ${pagosAyer.length} payments; overdue ${vencidos.length}. Today ${hoy.length} still open. ${base}` };
   }
   return null;
 }
