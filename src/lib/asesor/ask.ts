@@ -7813,6 +7813,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rCampo) return rCampo;
   const rBarra = respOlasBarra(L, lang, toks, clienteNombrado(L, toks));
   if (rBarra) return rBarra;
+  const rGuardia = respOlasGuardia(L, lang, toks, clienteNombrado(L, toks));
+  if (rGuardia) return rGuardia;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14241,6 +14243,24 @@ function respOlasBarra(L: Lectura, lang: Lang, toks: string[], nombrado: ClientR
     return { familia: "desconocido", texto: es
       ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: la barra de deshacer guarda 20 pasos con su nombre y confirmación, aparte de deshacer un pago; si guardar falla, un aviso rojo queda arriba y lo último sigue solo en memoria hasta que el equipo acepte, sin cerrar la app; la app suena con tic y din, con interruptor y volumen en Los avisos; la pantalla se cambia deslizando de lado sin robar el gesto de filas y campos; y el atrás del teléfono cierra el diálogo de arriba, un paso por hoja, y te deja donde estabas. ${base}`
       : `That lives on its own screen and this reading does not carry it, without denying it: the undo bar, the save-failure banner, app sounds, the sideways swipe, and the back button. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3JC a 3JE (2026-12-11).
+function respOlasGuardia(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const domingo = puestos.filter((c) => { const d = new Date(c.nextCutDate + "T12:00:00"); return d.getDay() === 0; }).length;
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos (${domingo} en domingo), deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("salir con borrador que pasa", "pregunta al salir de la libreta", "guardar al salir como", "descartar al salir que pierde", "sin borrador hay pregunta", "guardia contra papelera", "leave with draft asks", "save on leave", "no draft no question", "dia raro que es", "domingo siempre raro", "moverlo al lunes siguiente", "quedarme en el dia raro", "raro contra vacaciones", "rare day what", "sunday always rare", "move to monday", "dos copias cambiaron que pasa", "conflicto de sincronizacion", "quedarme con la nube", "quedarme con este equipo", "nada se sobrescribe sin tocar", "conflicto contra respaldo", "both copies changed", "keep cloud or device", "nothing overwritten until tap")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: salir de la libreta con borradores bloquea la salida y pregunta guardar, descartar o quedarse, y sin borradores no hay pregunta; poner un corte en domingo o día libre pregunta quedarse o moverlo al lunes siguiente, y el domingo cuenta siempre como raro; y si este equipo y la nube cambiaron los dos, la sincronización pregunta qué copia queda y nada se sobrescribe hasta tocar un botón. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: the exit guard, the rare-day question, and the sync conflict. ${base}` };
   }
   return null;
 }
