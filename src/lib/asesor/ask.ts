@@ -7815,6 +7815,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rBarra) return rBarra;
   const rGuardia = respOlasGuardia(L, lang, toks, clienteNombrado(L, toks));
   if (rGuardia) return rGuardia;
+  const rRegla = respOlasRegla(L, lang, toks, clienteNombrado(L, toks));
+  if (rRegla) return rRegla;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14261,6 +14263,23 @@ function respOlasGuardia(L: Lectura, lang: Lang, toks: string[], nombrado: Clien
     return { familia: "desconocido", texto: es
       ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: salir de la libreta con borradores bloquea la salida y pregunta guardar, descartar o quedarse, y sin borradores no hay pregunta; poner un corte en domingo o día libre pregunta quedarse o moverlo al lunes siguiente, y el domingo cuenta siempre como raro; y si este equipo y la nube cambiaron los dos, la sincronización pregunta qué copia queda y nada se sobrescribe hasta tocar un botón. ${base}`
       : `That lives on its own screen and this reading does not carry it, without denying it: the exit guard, the rare-day question, and the sync conflict. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3JF a 3JK (2026-12-11).
+function respOlasRegla(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("al abrir sale al instante", "marcado viejo que dice", "se refresca solo al abrir", "tope de la foto guardada", "instante contra sin senal", "instant screens on open", "marked stale", "snapshot limits", "marcar hecho pregunta antes", "saltar la pregunta solo hoy", "manana pregunta otra vez", "sin saltar pregunta siempre", "pregunta contra confirmacion del cliente", "done asks first", "skip today only", "asks again tomorrow", "saltar dentro de la pantalla que hace", "volver al punto de donde salte", "atras no sale de la pantalla", "salto contra dialogo", "in page jump back", "back to the spot", "same screen jump", "hoja para saldar el dia", "modo por trabajo en la hoja", "propina en la hoja del dia", "saldar sin cerrar el dia", "hoja contra cobro en grupo", "settle the day sheet", "mode per job", "sheet against bulk pay", "candado con huella como", "60 minutos fuera y pide", "dentro del rato no pide", "sin senal la huella pasa", "huella contra contrasena", "fingerprint lock how", "60 minutes away rule", "offline fingerprint", "cuantas copias quedan guardadas", "las 8 mas nuevas quedan", "una por dia una semana", "copia igual no se guarda", "regla contra respaldo a mano", "how many backups kept", "newest eight rule", "same content skipped")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: al abrir, la última foto de cada pantalla sale al instante marcada vieja y se refresca al arrancar la base; marcar hecho pregunta antes, y saltarla vale solo por hoy, mañana pregunta otra vez; el salto dentro de la pantalla vuelve al punto exacto con el atrás; la hoja de saldar el día lleva el modo y la propina por trabajo; el candado pide huella tras 60 minutos fuera y la prueba pasa en el equipo, sin señal; y de las copias quedan las 8 más nuevas, una por día una semana y una por semana un mes, y la igual no se guarda. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: instant stale screens, the done question, in-page jumps, the settle sheet, the 60-minute lock, and the backup rule. ${base}` };
   }
   return null;
 }
