@@ -7801,6 +7801,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rPant) return rPant;
   const rEsp = respOlasEspejo(L, lang, toks, clienteNombrado(L, toks));
   if (rEsp) return rEsp;
+  const rSal = respOlasSalida(L, lang, toks, clienteNombrado(L, toks));
+  if (rSal) return rSal;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14127,6 +14129,23 @@ function respOlasEspejo(L: Lectura, lang: Lang, toks: string[], nombrado: Client
     return { familia: "cliente", texto: es
       ? `Sin teléfono anotado: ${sinTel.length}${sinTel.length ? ` (${sinTel.map((c) => c.name).join(", ")})` : ""}; sin teléfono no sale mensaje, aunque su ficha y su deuda sí viven aquí. ${base}`
       : `No phone noted: ${sinTel.length}; no message goes out without a phone. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3IA a 3ID (2026-12-11).
+function respOlasSalida(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("secciones del informe cuantas", "que trae el paquete", "paquete del contador cual", "ano pasado en el informe", "clientes escogidos como", "sin montos para ensenar", "seccion contra paquete", "sections how many", "accountant package", "no amounts version", "nota del negocio cual", "de 100 cuanto tengo", "tres mejores pasos cuales", "revisiones del negocio", "nota contra deuda", "business score what", "top 3 moves", "raise my score", "imprimir de brizna como", "hoja de ruta para llevar", "casillas para marcar", "imprimir sin descargar", "papel contra pantalla", "print from brizna", "route sheet to carry", "boxes to tick", "carpeta de brizna cual", "carpeta elegida donde", "aparato lleno que pasa", "navegador sin carpeta", "carpeta contra descarga", "folder chosen", "device full what", "folder against download")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su puerta y esta lectura no lo trae, sin negarlo: la salida lleva doce secciones y paquetes armados, con casillas para apagar nombres, teléfonos y montos; la nota del negocio con sus tres mejores pasos y sus revisiones merece su propia puerta; imprimir va desde la misma página, en carta, con hoja de ruta para marcar en papel; y la carpeta del aparato guarda copia, PDF y hoja, con su aviso si el aparato está lleno. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: the export package, the business score with its three moves, printing, and the device folder. ${base}` };
   }
   return null;
 }

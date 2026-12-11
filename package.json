@@ -1,7 +1,7 @@
 {
   "name": "app-builder-workspace",
   "private": true,
-  "version": "1.7.82",
+  "version": "1.7.83",
   "sideEffects": false,
   "type": "module",
   "overrides": {
