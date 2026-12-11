@@ -392,7 +392,7 @@ function respDeuda(L: Lectura, lang: Lang, toks: string[]): Respuesta {
         : `The one who has gone the longest without paying is ${nombreCorto(c)}: ${usd(c.balance)} owed since ${fecha(c.unpaidSince!, lang)} (${dias} days).`,
     };
   }
-  if (hasPhrase(toks, "nunca ha pagado") || hasPhrase(toks, "nunca me ha pagado") || hasPhrase(toks, "ha pagado nunca") || hasPhrase(toks, "no me ha pagado") || hasPhrase(toks, "nunca han pagado") || hasPhrase(toks, "nunca me han pagado") || hasPhrase(toks, "han pagado nunca") || hasPhrase(toks, "no me han pagado") || hasPhrase(toks, "me han pagado nunca") || hasPhrase(toks, "ni un pago") || hasPhrase(toks, "ningun pago") || hasPhrase(toks, "sin haber pagado") || hasPhrase(toks, "no payment noted") || hasPhrase(toks, "never made a payment") || hasPhrase(toks, "never paid") || hasPhrase(toks, "never paid anything")) {
+  if (hasPhrase(toks, "nunca ha pagado") || hasPhrase(toks, "nunca me ha pagado") || hasPhrase(toks, "ha pagado nunca") || hasPhrase(toks, "no me ha pagado") || hasPhrase(toks, "nunca han pagado") || hasPhrase(toks, "nunca me han pagado") || hasPhrase(toks, "han pagado nunca") || hasPhrase(toks, "no me han pagado") || hasPhrase(toks, "me han pagado nunca") || hasPhrase(toks, "no ha pagado") || hasPhrase(toks, "no han pagado") || hasPhrase(toks, "ni un pago") || hasPhrase(toks, "ningun pago") || hasPhrase(toks, "sin haber pagado") || hasPhrase(toks, "no payment noted") || hasPhrase(toks, "never made a payment") || hasPhrase(toks, "never paid") || hasPhrase(toks, "never paid anything")) {
     // Nunca pagó no es solo el deudor sin pago (cacería
     // 3BU): sin pedir deuda, la cuenta es todo activo sin
     // pago anotado y con su ficha sin último pago, con los
@@ -6792,6 +6792,340 @@ let profundidadDivision = 0;
  *  pregunta releída no se vuelve a reparar. */
 let reparandoOrtografia = false;
 
+// Las olas 3BX, 3BW y 3BV viven en su función: la
+// principal tocó el techo de análisis de TypeScript
+// (TS2563, 2026-12-11) y cada ola nueva nace fuera.
+function respOlasDictado(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  // Umbrales y pares del dictado (cacería 3BX): la cifra
+  // ya viene normalizada; el precio por umbral, la deuda
+  // menor y las dos preguntas que se servían a medias.
+  {
+    const actX = activos(L);
+    const cifraX = toks.map((t) => /^\d+$/.test(t) ? Number(t) : null).find((n) => n != null && n >= 10);
+    if (!nombrado && cifraX != null && (hasPhrase(toks, "deben menos") || hasPhrase(toks, "debe menos") || hasPhrase(toks, "owe less") || hasPhrase(toks, "owes less") || hasPhrase(toks, "menos de") && toks.includes("que") && toks.includes("deben"))) {
+      const suyos = actX.filter((c) => c.balance > 0 && c.balance < cifraX);
+      return { familia: "deuda", texto: es
+        ? `Menos de ${usd(cifraX)} te deben ${suyos.length}${suyos.length ? `: ${suyos.map((c) => `${c.name}: ${usd(c.balance)}`).join("; ")}` : ""}.`
+        : `Less than ${usd(cifraX)} is owed by ${suyos.length}${suyos.length ? `: ${suyos.map((c) => `${c.name}: ${usd(c.balance)}`).join("; ")}` : ""}.` };
+    }
+    if (!nombrado && cifraX != null && (toks.includes("clientes") || toks.includes("cortes") || toks.includes("clients") || toks.includes("cuts")) &&
+        (toks.includes("mas") || toks.includes("more") || toks.includes("sobre")) &&
+        !toks.includes("deben") && !toks.includes("debe") && !toks.includes("deuda") && !toks.includes("owe") && !toks.includes("owes") && !toks.includes("debt") && !toks.includes("mes") && !toks.includes("semana") && !toks.includes("month") && !toks.includes("week")) {
+      const oMas = hasPhrase(toks, "o mas") || hasPhrase(toks, "or more");
+      const suyos = actX.filter((c) => oMas ? c.pricePerCut >= cifraX : c.pricePerCut > cifraX);
+      return { familia: "precios", texto: es
+        ? `${oMas ? `${usd(cifraX)} o más` : `Más de ${usd(cifraX)}`} por corte hay ${suyos.length} clientes activos${suyos.length ? `: ${suyos.map((c) => `${c.name} (${usd(c.pricePerCut)})`).join(", ")}` : ""}.`
+        : `${oMas ? `${usd(cifraX)} or more` : `More than ${usd(cifraX)}`} per cut there are ${suyos.length} active clients${suyos.length ? `: ${suyos.map((c) => `${c.name} (${usd(c.pricePerCut)})`).join(", ")}` : ""}.` };
+    }
+    const sinFechaX = actX.filter((c) => !c.nextCutDate);
+    if (!nombrado && hasPhrase(toks, "sin fecha") && (toks.includes("deben") || toks.includes("deuda")) && toks.includes("quien")) {
+      const deudX = sinFechaX.filter((c) => c.balance > 0);
+      return { familia: "deuda", texto: es
+        ? `Sin fecha hay ${sinFechaX.length} clientes activos: ${sinFechaX.map((c) => c.name).join(", ")}. Y de ellos deben ${deudX.length} por ${usd(deudX.reduce((t, c) => t + c.balance, 0))}: ${deudX.map((c) => `${c.name}: ${usd(c.balance)}`).join("; ")}.`
+        : `${sinFechaX.length} active clients have no date: ${sinFechaX.map((c) => c.name).join(", ")}. Of them, ${deudX.length} owe ${usd(deudX.reduce((t, c) => t + c.balance, 0))}: ${deudX.map((c) => `${c.name}: ${usd(c.balance)}`).join("; ")}.` };
+    }
+    if (!nombrado && (toks.includes("cobre") || toks.includes("cobrado") || toks.includes("collected")) &&
+        (toks.includes("puesto") || toks.includes("booked")) && (toks.includes("semana") || toks.includes("week"))) {
+      const puestoX = actX.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy && c.nextCutDate.slice(0, 7) === L.hoy.slice(0, 7));
+      const ultX = puestoX.map((c) => c.nextCutDate!).sort().at(-1);
+      return { familia: "cobrado", texto: es
+        ? `Esta semana cobraste ${usd(L.cifras.thisWeekCollected)}. Y puesto te queda este mes ${puestoX.length} cortes por ${usd(puestoX.reduce((t, c) => t + c.pricePerCut, 0))}${ultX ? `, hasta el ${fecha(ultX, lang)}` : ""}; eso es lo escrito, no una proyección.`
+        : `This week you collected ${usd(L.cifras.thisWeekCollected)}. Still booked this month: ${puestoX.length} cuts for ${usd(puestoX.reduce((t, c) => t + c.pricePerCut, 0))}${ultX ? `, through ${fecha(ultX, lang)}` : ""}; that is what is written, not a projection.` };
+    }
+    if (!nombrado && (toks.includes("hoy") || toks.includes("today")) && toks.includes("deuda") &&
+        (toks.includes("trabajos") || toks.includes("trabajo") || toks.includes("cortes") || toks.includes("jobs"))) {
+      const hoyX = actX.filter((c) => c.nextCutDate === L.hoy);
+      const deudX = actX.filter((c) => c.balance > 0);
+      return { familia: "hoy", texto: es
+        ? `Hoy tienes ${hoyX.length} cortes puestos por ${usd(hoyX.reduce((t, c) => t + c.pricePerCut, 0))}${hoyX.length ? `: ${hoyX.map((c) => c.name).join(", ")}` : ""}. Y la deuda total es ${usd(deudX.reduce((t, c) => t + c.balance, 0))} entre ${deudX.length} clientes.`
+        : `Today you have ${hoyX.length} cuts booked for ${usd(hoyX.reduce((t, c) => t + c.pricePerCut, 0))}${hoyX.length ? `: ${hoyX.map((c) => c.name).join(", ")}` : ""}. Total debt is ${usd(deudX.reduce((t, c) => t + c.balance, 0))} across ${deudX.length} clients.` };
+    }
+  }
+  // Las decisiones del jardinero (cacería 3BW): el
+  // Asesor no decide por él, pero tampoco se abstiene en
+  // vacío teniendo los números. Cada decisión sale con
+  // sus cifras, su criterio y su límite declarado.
+  {
+    const actW = activos(L);
+    const sinFechaW = actW.filter((c) => !c.nextCutDate);
+    const pasadosW = actW
+      .filter((c) => c.kind === "regular" && !c.servicePaused && !c.seasonStart && c.lastCutDate && c.frequencyDays)
+      .map((c) => ({ c, pasado: diasEntre(c.lastCutDate!, L.hoy) - c.frequencyDays! }))
+      .filter((x) => x.pasado > 0).sort((a, b) => b.pasado - a.pasado);
+    const puestosW = actW.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy).sort((a, b) => a.nextCutDate!.localeCompare(b.nextCutDate!));
+    const ultimoW = puestosW[puestosW.length - 1]?.nextCutDate;
+    const deudaW = actW.filter((c) => c.balance > 0);
+    const totalDeudaW = deudaW.reduce((t, c) => t + c.balance, 0);
+
+    // Aceptar un cliente nuevo.
+    if (!nombrado && (toks.includes("aceptar") || toks.includes("agarro") || toks.includes("cabe") ||
+        toks.includes("cargado") || hasPhrase(toks, "take on")) &&
+        (toks.includes("cliente") || toks.includes("client") || toks.includes("alguien") || toks.includes("cabe"))) {
+      const calleW = toks.includes("palm") ? actW.filter((c) => (c.address ?? "").toLowerCase().includes("palm")) : [];
+      return { familia: "hoy", texto: es
+        ? `Eso lo decides tú; los números de hoy son estos: ${sinFechaW.length} clientes activos sin fecha, ${pasadosW.length} regulares pasados de su ritmo y agenda puesta ${ultimoW ? `solo hasta el ${fecha(ultimoW, lang)}` : "sin nada puesto"}${calleW.length ? `; en Palm St ya tienes ${calleW.length} clientes` : ""}. Tu capacidad real y tu fin de jornada no constan en el libro, así que el hueco de verdad no te lo puedo prometer.`
+        : `That is your call; today's numbers are these: ${sinFechaW.length} active clients with no date, ${pasadosW.length} regulars past their rhythm, and work booked ${ultimoW ? `only through ${fecha(ultimoW, lang)}` : "with nothing booked"}${calleW.length ? `; on Palm St you already have ${calleW.length} clients` : ""}. Your real capacity and the end of your workday are not in the book, so I cannot promise you the opening.` };
+    }
+
+    // Soltar a quien no paga.
+    if (nombrado && (toks.includes("suelto") || toks.includes("soltar") || toks.includes("drop") ||
+        hasPhrase(toks, "dejo de cortarle") || hasPhrase(toks, "dejar de cortarle") || hasPhrase(toks, "dejo de cortar") || hasPhrase(toks, "que hago con") || hasPhrase(toks, "la dejo"))) {
+      const c = nombrado;
+      return { familia: "riesgo", texto: es
+        ? `Soltar a ${c.name} lo decides tú; su ficha dice esto: ${c.payTier === "serio" ? "en serio por la regla de riesgo, " : c.payTier === "espera" ? "en espera de pago, " : ""}${c.balance > 0 ? `${usd(c.balance)} de deuda${c.unpaidJobs ? ` en ${c.unpaidJobs} trabajos sin pagar` : ""}${c.unpaidSince ? ` desde el ${fecha(c.unpaidSince, lang)}` : ""}` : "sin deuda hoy"}${c.servicePaused ? ", con el servicio en pausa" : ""}${c.nextCutDate ? `, con fecha puesta el ${fecha(c.nextCutDate, lang)}` : ", sin fecha puesta"}. Los caminos de la app son seguir, pausar el servicio o vetar; la deuda no desaparece por soltar.`
+        : `Dropping ${c.name} is your call; their file says this: ${c.payTier === "serio" ? "high risk by the risk rule, " : c.payTier === "espera" ? "waiting on payment, " : ""}${c.balance > 0 ? `${usd(c.balance)} of debt${c.unpaidJobs ? ` in ${c.unpaidJobs} unpaid jobs` : ""}${c.unpaidSince ? ` since ${fecha(c.unpaidSince, lang)}` : ""}` : "no debt today"}${c.servicePaused ? ", service paused" : ""}${c.nextCutDate ? `, booked on ${fecha(c.nextCutDate, lang)}` : ", with no date booked"}. The app's paths are keep going, pause the service, or blacklist; the debt does not vanish by dropping.`, puente: puenteFicha(c, lang) };
+    }
+
+    // Subir el precio: las caras que faltaban.
+    const medidosW = actW.map((c) => ({ c, hora: horaDe(L, c) })).filter((x) => x.hora != null).sort((a, b) => a.hora! - b.hora!);
+    if (nombrado && toks.includes("barato")) {
+      const suyo = medidosW.find((x) => x.c === nombrado);
+      const preciosW = actW.map((c) => c.pricePerCut).sort((a, b) => a - b);
+      const medioW = preciosW[Math.floor(preciosW.length / 2)];
+      return { familia: "precios", texto: es
+        ? `${nombrado.name} cobra ${usd(nombrado.pricePerCut)} por corte, contra ${usd(medioW)} del medio de tu cartera${suyo ? `, y su hora medida es ${usd(suyo.hora!)}${medidosW[0]?.c === nombrado ? ", la menor de tus medidos" : ""}` : ", sin tiempo medido en el libro"}. Si está barato para su patio lo decides tú; el historial de precios no viaja.`
+        : `${nombrado.name} is at ${usd(nombrado.pricePerCut)} per cut, against your book's middle of ${usd(medioW)}${suyo ? `, and their measured hour is ${usd(suyo.hora!)}${medidosW[0]?.c === nombrado ? ", the lowest of your measured clients" : ""}` : ", with no measured time in the book"}. Whether that is cheap for their yard is your call; price history does not travel.`, puente: puenteFicha(nombrado, lang) };
+    }
+    if (!nombrado && medidosW.length && ((hasPhrase(toks, "charge more") && toks.includes("who") && !toks.includes("than") && !toks.includes("extras")) ||
+        (hasPhrase(toks, "cobrar mas") && toks.includes("quien")) || hasPhrase(toks, "barato para lo que tarda"))) {
+      const preciosW = actW.map((c) => c.pricePerCut).sort((a, b) => a - b);
+      const medioW = preciosW[Math.floor(preciosW.length / 2)];
+      return { familia: "precios", texto: es
+        ? `Por hora medida, el más barato para lo que tarda es ${medidosW[0].c.name}: ${usd(medidosW[0].hora!)} la hora, de ${medidosW.length} medidos. El precio del medio de tu cartera es ${usd(medioW)} por corte. A quién se lo subes lo decides tú; el historial de precios no viaja.`
+        : `By measured hour, the cheapest for the time it takes is ${medidosW[0].c.name}: ${usd(medidosW[0].hora!)} an hour, of ${medidosW.length} measured. Your book's middle price is ${usd(medioW)} per cut. Who you raise is your call; price history does not travel.` };
+    }
+
+    // El domingo como decisión.
+    if (!nombrado && (toks.includes("domingo") || toks.includes("sunday")) &&
+        (toks.includes("trabajo") || toks.includes("trabajar") || toks.includes("lleno") || toks.includes("libre") || toks.includes("decidir") ||
+         toks.includes("descanso") || toks.includes("work") || toks.includes("que"))) {
+      const hoyD = new Date(L.hoy + "T12:00Z").getUTCDay();
+      const domW = isoDesde(L.hoy, (7 - hoyD) % 7 || 7);
+      const suyos = actW.filter((c) => c.nextCutDate === domW);
+      const lunesW = actW.filter((c) => c.nextCutDate === isoDesde(domW, 1));
+      const despues = puestosW.filter((c) => c.nextCutDate! > isoDesde(domW, 1));
+      // «¿Debería trabajar el domingo?» es abstención
+      // sellada: con los números sigue siendo suya.
+      return { familia: toks.includes("should") || toks.includes("deberia") ? "desconocido" : "hoy", texto: es
+        ? `El domingo ${fecha(domW, lang)} ${suyos.length ? `ya tiene ${suyos.length} cortes puestos por ${usd(suyos.reduce((t, c) => t + c.pricePerCut, 0))}: ${suyos.map((c) => c.name).join(", ")}` : "no tiene nada puesto"}. El lunes lleva ${lunesW.length} cortes por ${usd(lunesW.reduce((t, c) => t + c.pricePerCut, 0))}${despues.length ? "" : " y después no hay nada puesto"}. Si descansas o trabajas lo decides tú; tu descanso no consta en el libro.`
+        : `Sunday ${fecha(domW, lang)} ${suyos.length ? `already has ${suyos.length} cuts booked for ${usd(suyos.reduce((t, c) => t + c.pricePerCut, 0))}: ${suyos.map((c) => c.name).join(", ")}` : "has nothing booked"}. Monday carries ${lunesW.length} cuts for ${usd(lunesW.reduce((t, c) => t + c.pricePerCut, 0))}${despues.length ? "" : " and after that nothing is booked"}. Resting or working is your call; your rest is not in the book.` };
+    }
+
+    // El extra nuevo: sin tarifa, con el rango anotado.
+    if (!nombrado && (toks.includes("extra") || toks.includes("extras")) &&
+        (toks.includes("cobro") || toks.includes("cobrado") || toks.includes("vale") || toks.includes("dejan") || toks.includes("charge")) &&
+        !toks.includes("job") && !toks.includes("mercado") && !toks.includes("market") && !toks.includes("mas") && !toks.includes("more")) {
+      const extrasW = L.hechos.filter((h) => h.clase === "extra");
+      const mesW = extrasW.filter((h) => h.fecha.startsWith(L.hoy.slice(0, 7)));
+      if (extrasW.length) return { familia: "desconocido", texto: es
+        ? `Un extra nuevo no tiene tarifa en el libro, y su precio lo pones tú. Lo anotado sí dice: tus ${extrasW.length} extras hechos van de ${usd(Math.min(...extrasW.map((h) => h.monto)))} a ${usd(Math.max(...extrasW.map((h) => h.monto)))}${mesW.length ? `, y este mes ${mesW.length} por ${usd(mesW.reduce((t, h) => t + h.monto, 0))}` : ""}.`
+        : `A new extra has no rate in the book, and its price is yours to set. What is noted does say: your ${extrasW.length} finished extras run from ${usd(Math.min(...extrasW.map((h) => h.monto)))} to ${usd(Math.max(...extrasW.map((h) => h.monto)))}${mesW.length ? `, and this month ${mesW.length} for ${usd(mesW.reduce((t, h) => t + h.monto, 0))}` : ""}.` };
+    }
+
+    // Si el día se corta: criterio de ritmo, no la lista.
+    if (!nombrado && (toks.includes("manana") || toks.includes("tomorrow")) &&
+        (hasPhrase(toks, "se corta") || hasPhrase(toks, "se me corta") || hasPhrase(toks, "cut short") ||
+         hasPhrase(toks, "no puede esperar") || hasPhrase(toks, "solo dos") || hasPhrase(toks, "caben dos") || hasPhrase(toks, "solo me caben"))) {
+      const diaW = actW.filter((c) => c.nextCutDate === isoDesde(L.hoy, 1))
+        .map((c) => ({ c, dias: c.lastCutDate ? diasEntre(c.lastCutDate, L.hoy) : null, pasado: c.lastCutDate && c.frequencyDays ? diasEntre(c.lastCutDate, L.hoy) - c.frequencyDays : null }))
+        .sort((a, b) => (b.pasado ?? -999) - (a.pasado ?? -999));
+      if (diaW.length) return { familia: "hoy", texto: es
+        ? `Sin prioridad guardada, por ritmo mañana no puede esperar ${diaW[0].c.name}${diaW[0].dias != null ? `: ${diaW[0].dias} días sin corte${diaW[0].pasado != null && diaW[0].pasado > 0 ? ` y ${diaW[0].pasado} pasados de su ritmo` : ""}` : ""}. El día entero: ${diaW.map((x) => `${x.c.name}${x.c.arrivalTime ? ` ${x.c.arrivalTime}` : ""}${x.dias != null ? ` (${x.dias} días sin corte)` : ""}${x.c.balance > 0 ? `, debe ${usd(x.c.balance)}` : ""}`).join("; ")}. A quién mueves lo decides tú.`
+        : `With no saved priority, by rhythm ${diaW[0].c.name} cannot wait tomorrow${diaW[0].dias != null ? `: ${diaW[0].dias} days without a cut${diaW[0].pasado != null && diaW[0].pasado > 0 ? ` and ${diaW[0].pasado} past their rhythm` : ""}` : ""}. The whole day: ${diaW.map((x) => `${x.c.name}${x.c.arrivalTime ? ` ${x.c.arrivalTime}` : ""}${x.dias != null ? ` (${x.dias} days without a cut)` : ""}${x.c.balance > 0 ? `, owes ${usd(x.c.balance)}` : ""}`).join("; ")}. Who you move is your call.` };
+    }
+
+    // Cuánto necesito cobrar: sin meta no hay un número.
+    if (!nombrado && ((toks.includes("necesito") && toks.includes("cobrar")) || hasPhrase(toks, "por cobrar cuanto") ||
+        hasPhrase(toks, "que tengo por cobrar") || hasPhrase(toks, "need to collect") || hasPhrase(toks, "me falta cobrar")) &&
+        !toks.includes("hecho") && !toks.includes("viene")) {
+      const puestoW = puestosW.filter((c) => c.nextCutDate!.slice(0, 7) === L.hoy.slice(0, 7));
+      return { familia: "deuda", texto: es
+        ? `Sin una meta puesta, «necesito» no tiene un número único. Lo que el libro trae: deuda viva de ${usd(totalDeudaW)} entre ${deudaW.length} clientes, ${puestoW.length} cortes puestos de hoy a fin de mes por ${usd(puestoW.reduce((t, c) => t + c.pricePerCut, 0))} y ${usd(L.cifras.thisWeekCollected)} cobrados esta semana.`
+        : `With no goal set, "need" has no single number. What the book holds: live debt of ${usd(totalDeudaW)} across ${deudaW.length} clients, ${puestoW.length} cuts booked from today to month's end for ${usd(puestoW.reduce((t, c) => t + c.pricePerCut, 0))}, and ${usd(L.cifras.thisWeekCollected)} collected this week.` };
+    }
+
+    // La recomendación abierta de hoy, con criterio.
+    if (!nombrado && ((toks.includes("recomiendas") || toks.includes("recomienda") || toks.includes("recommend")) && (toks.includes("hoy") || toks.includes("today")) ||
+        hasPhrase(toks, "por donde empiezo"))) {
+      const viejaW = deudaW.filter((c) => c.unpaidSince).sort((a, b) => a.unpaidSince!.localeCompare(b.unpaidSince!))[0];
+      const hoyW = actW.filter((c) => c.nextCutDate === L.hoy);
+      return { familia: "deuda", texto: es
+        ? `Con los números del libro, hoy pesa esto: ${viejaW ? `${viejaW.name} con la deuda más vieja, ${usd(viejaW.balance)} desde el ${fecha(viejaW.unpaidSince!, lang)}${viejaW.payTier === "serio" ? " y en serio" : ""}; ` : ""}${pasadosW[0] ? `${pasadosW[0].c.name} es el más pasado de su ritmo, ${pasadosW[0].pasado} días${pasadosW[0].c.nextCutDate ? "" : " y sin fecha"}; ` : ""}${sinFechaW.length} clientes sin fecha y agenda puesta ${ultimoW ? `hasta el ${fecha(ultimoW, lang)}` : "sin nada"}. Hoy tienes ${hoyW.length} cortes puestos. El orden lo decides tú.`
+        : `By the book's numbers, this is what weighs today: ${viejaW ? `${viejaW.name} with the oldest debt, ${usd(viejaW.balance)} since ${fecha(viejaW.unpaidSince!, lang)}${viejaW.payTier === "serio" ? " and high risk" : ""}; ` : ""}${pasadosW[0] ? `${pasadosW[0].c.name} is furthest past their rhythm, ${pasadosW[0].pasado} days${pasadosW[0].c.nextCutDate ? "" : " with no date"}; ` : ""}${sinFechaW.length} clients with no date and work booked ${ultimoW ? `through ${fecha(ultimoW, lang)}` : "with nothing"}. Today you have ${hoyW.length} cuts booked. The order is your call.` };
+    }
+  }
+  // La ficha que ya viaja (cacería 3BV): la hora de
+  // llegada, el día fijo, la forma de pago, el riesgo
+  // calculado y la confiabilidad viven en ClientRow y
+  // se negaban o morían por premisas del fixture. La
+  // ruta se ordena por hora y el orden guardado de los
+  // trabajos se declara fuera; el triage da candidatos
+  // con criterio; la lluvia no se sabe y lo puesto sí.
+  {
+    const actV = activos(L);
+    const DIAS_ES = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+    const DIAS_EN = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const diaNombre = (n: number) => es ? DIAS_ES[n] : DIAS_EN[n];
+    const fechaV = (toks.includes("manana") || toks.includes("tomorrow")) ? isoDesde(L.hoy, 1) : L.hoy;
+    const delDiaV = actV.filter((c) => c.nextCutDate === fechaV)
+      .sort((a, b) => (a.arrivalTime ?? "99").localeCompare(b.arrivalTime ?? "99") || a.name.localeCompare(b.name));
+    const lineaHora = (c: ClientRow) => `${c.name}${c.arrivalTime ? ` ${c.arrivalTime}` : es ? " sin hora anotada" : " with no time noted"}`;
+    const cuandoV = fechaV === L.hoy ? (es ? "hoy" : "today") : (es ? "mañana" : "tomorrow");
+
+    // Lluvia hipotética: el clima no se sabe; lo puesto sí.
+    if ((toks.includes("lluvia") || toks.includes("llueve") || toks.includes("rain") || toks.includes("rains")) &&
+        (toks.includes("si") || toks.includes("trabajos") || toks.includes("trabajo") || hasPhrase(toks, "what if") || hasPhrase(toks, "que hago"))) {
+      const totalV = delDiaV.reduce((t, c) => t + c.pricePerCut, 0);
+      return { familia: "desconocido", texto: es
+        ? `El clima no vive en esta lectura, así que no sé si lloverá. Lo que sí está puesto ${cuandoV} son ${delDiaV.length} cortes por ${usd(totalV)}${delDiaV.length ? `: ${delDiaV.map(lineaHora).join(", ")}` : ""}; si el día se cae, eso es lo que habría que mover.`
+        : `Weather does not live in this reading, so I do not know whether it will rain. What is booked ${cuandoV} is ${delDiaV.length} cuts for ${usd(totalV)}${delDiaV.length ? `: ${delDiaV.map(lineaHora).join(", ")}` : ""}; if the day falls through, that is what would need moving.` };
+    }
+
+    // Orden de la ruta por hora; el guardado no viaja.
+    if (!nombrado && (toks.includes("ruta") || toks.includes("route") || hasPhrase(toks, "en que orden") || hasPhrase(toks, "orden guardado") || hasPhrase(toks, "what order")) &&
+        !toks.includes("cobro") && !toks.includes("collect") && !toks.includes("direccion") && !toks.includes("address") &&
+        !toks.some((t) => DIA_TOK[t] !== undefined)) {
+      const conHora = delDiaV.filter((c) => c.arrivalTime);
+      return { familia: "hoy", texto: es
+        ? `${conHora.length ? `Por hora de llegada, ${cuandoV} va así: ${delDiaV.map(lineaHora).join(", ")}.` : `${cuandoV === "hoy" ? "Hoy" : "Mañana"} tienes ${delDiaV.length} cortes${delDiaV.length ? ` (${delDiaV.map((c) => c.name).join(", ")})` : ""} y ninguno trae hora de llegada anotada.`} El orden guardado de los trabajos no viaja en esta lectura, así que no te sirvo otro orden como si fuera el tuyo.`
+        : `${conHora.length ? `By arrival time, ${cuandoV} goes like this: ${delDiaV.map(lineaHora).join(", ")}.` : `${cuandoV === "today" ? "Today" : "Tomorrow"} you have ${delDiaV.length} cuts${delDiaV.length ? ` (${delDiaV.map((c) => c.name).join(", ")})` : ""} and none carries an arrival time.`} The saved order of the jobs does not travel in this reading, so I will not serve another order as if it were yours.` };
+    }
+
+    // La hora de llegada, cuando la ficha la trae. Sin
+    // hora anotada cae a la falta honesta de siempre.
+    const senalHora = (hasPhrase(toks, "a que hora") || hasPhrase(toks, "what time") ||
+      hasPhrase(toks, "horas de llegada") || hasPhrase(toks, "horas de manana") ||
+      hasPhrase(toks, "primera casa") || hasPhrase(toks, "ultima casa") || hasPhrase(toks, "arrival times")) &&
+      !toks.includes("cobro") && !toks.includes("hueco") && !toks.includes("libre") &&
+      !toks.includes("ajustes") && !toks.includes("termino") && !toks.includes("settings") &&
+      !toks.includes("free") && !toks.includes("opening") && !toks.includes("charge");
+    if (senalHora && nombrado?.arrivalTime) {
+      return { familia: "hoy", texto: es
+        ? `${nombrado.name} tiene su hora de llegada a las ${nombrado.arrivalTime}${nombrado.nextCutDate ? `, y su próximo corte está puesto el ${fecha(nombrado.nextCutDate, lang)}` : ", sin próximo corte puesto"}.`
+        : `${nombrado.name}'s arrival time is ${nombrado.arrivalTime}${nombrado.nextCutDate ? `, and their next cut is booked on ${fecha(nombrado.nextCutDate, lang)}` : ", with no next cut booked"}.`, puente: puenteFicha(nombrado, lang) };
+    }
+    if (senalHora && !nombrado && delDiaV.some((c) => c.arrivalTime)) {
+      const conHora = delDiaV.filter((c) => c.arrivalTime);
+      return { familia: "hoy", texto: es
+        ? `${cuandoV === "hoy" ? "Hoy" : "Mañana"} empiezas a las ${conHora[0].arrivalTime} con ${conHora[0].name}. Las horas del día: ${delDiaV.map(lineaHora).join(", ")}. La última casa con hora es ${conHora[conHora.length - 1].name}, a las ${conHora[conHora.length - 1].arrivalTime}.`
+        : `${cuandoV === "today" ? "Today" : "Tomorrow"} you start at ${conHora[0].arrivalTime} with ${conHora[0].name}. The day's times: ${delDiaV.map(lineaHora).join(", ")}. The last house with a time is ${conHora[conHora.length - 1].name}, at ${conHora[conHora.length - 1].arrivalTime}.` };
+    }
+
+    // El día fijo de la ficha.
+    if (nombrado && (hasPhrase(toks, "dia fijo") || hasPhrase(toks, "que dia le toca") || hasPhrase(toks, "dia le toca") || hasPhrase(toks, "fixed day"))) {
+      return { familia: "cliente", texto: es
+        ? `El día fijo de ${nombrado.name} es el ${diaNombre(nombrado.weekday)}${nombrado.nextCutDate ? `, y su próximo corte está puesto el ${fecha(nombrado.nextCutDate, lang)}` : ", sin próximo corte puesto"}.`
+        : `${nombrado.name}'s fixed day is ${diaNombre(nombrado.weekday)}${nombrado.nextCutDate ? `, and their next cut is booked on ${fecha(nombrado.nextCutDate, lang)}` : ", with no next cut booked"}.`, puente: puenteFicha(nombrado, lang) };
+    }
+    const diaTokV = toks.find((t) => DIA_TOK[t] !== undefined);
+    if (!nombrado && diaTokV && (toks.includes("son") || toks.includes("clientes") || toks.includes("clients") || toks.includes("fijo") || toks.includes("fijos")) &&
+        !toks.includes("cortes") && !toks.includes("cuts") && !toks.includes("trabajo") && !toks.includes("trabajos") &&
+        !toks.includes("ruta") && !toks.includes("direccion") && !toks.includes("route") && !toks.includes("address")) {
+      const suyos = actV.filter((c) => c.weekday === DIA_TOK[diaTokV] || c.weekday2 === DIA_TOK[diaTokV]);
+      return { familia: "cliente", texto: es
+        ? `De los ${diaNombre(DIA_TOK[diaTokV])} hay ${suyos.length} clientes activos${suyos.length ? `: ${suyos.map((c) => `${c.name}${c.servicePaused ? " (en pausa)" : c.seasonStart ? " (de temporada)" : ""}`).join(", ")}` : ""}. Es el día fijo de la ficha, tengan o no fecha puesta.`
+        : `There are ${suyos.length} active ${diaNombre(DIA_TOK[diaTokV])} clients${suyos.length ? `: ${suyos.map((c) => `${c.name}${c.servicePaused ? " (paused)" : c.seasonStart ? " (seasonal)" : ""}`).join(", ")}` : ""}. That is the fixed day on the file, booked or not.` };
+    }
+
+    // La forma de pago de la ficha.
+    const senalFormaPago = hasPhrase(toks, "al terminar") || hasPhrase(toks, "dia fijo") ||
+      hasPhrase(toks, "fin de mes") || hasPhrase(toks, "fixed day") || hasPhrase(toks, "when done");
+    if (nombrado && (senalFormaPago || hasPhrase(toks, "cuando paga") || hasPhrase(toks, "when does")) &&
+        !toks.includes("desde") && !toks.includes("since") && !toks.includes("adelantado") && !toks.includes("advance") &&
+        (toks.includes("paga") || toks.includes("pago") || toks.includes("pay") || toks.includes("pays") || senalFormaPago)) {
+      return { familia: "cliente", texto: es
+        ? (nombrado.payDueDay ? `${nombrado.name} paga a día fijo: el ${nombrado.payDueDay} de cada mes, no al terminar.` : nombrado.paySameDay ? `${nombrado.name} paga al terminar, el mismo día del trabajo.` : `La ficha de ${nombrado.name} no trae forma de pago anotada.`)
+        : (nombrado.payDueDay ? `${nombrado.name} pays on a fixed day: the ${nombrado.payDueDay} of each month, not when the job is done.` : nombrado.paySameDay ? `${nombrado.name} pays when the job is done, the same day.` : `${nombrado.name}'s file carries no payment form noted.`), puente: puenteFicha(nombrado, lang) };
+    }
+    if (!nombrado && senalFormaPago && (toks.includes("paga") || toks.includes("pagan") || toks.includes("pay") || toks.includes("pays"))) {
+      const aDia = actV.filter((c) => c.payDueDay);
+      const alTerminar = actV.filter((c) => c.paySameDay);
+      if (hasPhrase(toks, "fin de mes")) {
+        const fin = aDia.filter((c) => c.payDueDay! >= 28);
+        return { familia: "cliente", texto: es
+          ? `A fin de mes, en estricto, ${fin.length === 1 ? "paga solo" : `pagan ${fin.length}`}${fin.length ? `: ${fin.map((c) => `${c.name} (el ${c.payDueDay})`).join(", ")}` : " nadie"}. A día fijo del mes son ${aDia.length} en total.`
+          : `At month's end, strictly, ${fin.length ? fin.map((c) => `${c.name} (the ${c.payDueDay})`).join(", ") : "nobody pays"}. On a fixed day of the month there are ${aDia.length} in all.` };
+      }
+      if (hasPhrase(toks, "al terminar") || hasPhrase(toks, "when done")) {
+        return { familia: "cliente", texto: es
+          ? `Al terminar te pagan ${alTerminar.length} de tus ${actV.length} clientes activos: ${alTerminar.map((c) => c.name).join(", ")}. A día fijo son ${aDia.length}.`
+          : `${alTerminar.length} of your ${actV.length} active clients pay when the job is done: ${alTerminar.map((c) => c.name).join(", ")}. On a fixed day there are ${aDia.length}.` };
+      }
+      return { familia: "cliente", texto: es
+        ? `A día fijo del mes pagan ${aDia.length}${aDia.length ? `: ${aDia.map((c) => `${c.name} (el ${c.payDueDay})`).join(", ")}` : ""}. Los demás activos, ${alTerminar.length}, pagan al terminar.`
+        : `${aDia.length} pay on a fixed day of the month${aDia.length ? `: ${aDia.map((c) => `${c.name} (the ${c.payDueDay})`).join(", ")}` : ""}. The other active clients, ${alTerminar.length}, pay when the job is done.` };
+    }
+
+    // El riesgo que la ficha ya trae calculado, distinto
+    // de la señal vieja de perder al cliente.
+    const serioV = actV.filter((c) => c.payTier === "serio");
+    const esperaV = actV.filter((c) => c.payTier === "espera");
+    const lineaTier = (c: ClientRow) => es
+      ? `${c.name} (${usd(c.balance)}${c.unpaidJobs ? `, ${c.unpaidJobs} ${c.unpaidJobs === 1 ? "trabajo" : "trabajos"} sin pagar` : ""}${c.servicePaused ? ", en pausa" : c.seasonStart ? ", de temporada" : ""})`
+      : `${c.name} (${usd(c.balance)}${c.unpaidJobs ? `, ${c.unpaidJobs} unpaid ${c.unpaidJobs === 1 ? "job" : "jobs"}` : ""}${c.servicePaused ? ", paused" : c.seasonStart ? ", seasonal" : ""})`;
+    if (!nombrado && (serioV.length || esperaV.length) &&
+        (hasPhrase(toks, "en serio") || hasPhrase(toks, "alto riesgo") || hasPhrase(toks, "high risk") ||
+         hasPhrase(toks, "en espera") || hasPhrase(toks, "los de riesgo") || hasPhrase(toks, "waiting on payment"))) {
+      return { familia: "riesgo", texto: es
+        ? `En serio hay ${serioV.length}${serioV.length ? `: ${serioV.map(lineaTier).join(", ")}` : ""}. En espera de pago, ${esperaV.length}${esperaV.length ? `: ${esperaV.map(lineaTier).join(", ")}` : ""}. Juntos son ${serioV.length + esperaV.length}, por la regla de riesgo de la app: tiempo sin pagar, saldo o trabajos sin pagar.`
+        : `High risk: ${serioV.length}${serioV.length ? `, ${serioV.map(lineaTier).join(", ")}` : ""}. Waiting on payment: ${esperaV.length}${esperaV.length ? `, ${esperaV.map(lineaTier).join(", ")}` : ""}. Together ${serioV.length + esperaV.length}, by the app's risk rule: time unpaid, balance, or unpaid jobs.` };
+    }
+
+    // La confiabilidad calculada, con su empate declarado.
+    if (toks.includes("confiabilidad") || toks.includes("confiable") || toks.includes("confio") ||
+        toks.includes("reliable") || toks.includes("reliability")) {
+      const conV = actV.filter((c) => typeof c.reliability === "number");
+      if (nombrado && typeof nombrado.reliability === "number") {
+        return { familia: "riesgo", texto: es
+          ? `La confiabilidad de ${nombrado.name} es ${nombrado.reliability} de 100${nombrado.balance > 0 ? `, debiendo ${usd(nombrado.balance)}` : ", sin deuda hoy"}. Sale de la regla de la app: tiempo sin pagar, saldo y nivel de riesgo.`
+          : `${nombrado.name}'s reliability is ${nombrado.reliability} of 100${nombrado.balance > 0 ? `, owing ${usd(nombrado.balance)}` : ", with no debt today"}. It comes from the app's rule: time unpaid, balance, and risk tier.`, puente: puenteFicha(nombrado, lang) };
+      }
+      if (conV.length && (toks.includes("mas") || toks.includes("most")) && !toks.includes("menos") && !toks.includes("least")) {
+        const tope = Math.max(...conV.map((c) => c.reliability));
+        const empatados = conV.filter((c) => c.reliability === tope);
+        return { familia: "riesgo", texto: es
+          ? `No hay un único más confiable: en ${tope} de 100 hay ${empatados.length} clientes activos${empatados.some((c) => c.balance > 0) ? `, y entre ellos ${empatados.filter((c) => c.balance > 0).map((c) => c.name).join(" y ")} deben con pago reciente` : ""}. La confiabilidad solo baja con deuda que envejece.`
+          : `There is no single most reliable client: ${empatados.length} active clients sit at ${tope} of 100${empatados.some((c) => c.balance > 0) ? `, and among them ${empatados.filter((c) => c.balance > 0).map((c) => c.name).join(" and ")} owe with a recent payment` : ""}. Reliability only falls with aging debt.` };
+      }
+      if (conV.length) {
+        const bajos = [...conV].sort((a, b) => a.reliability - b.reliability).slice(0, 3);
+        return { familia: "riesgo", texto: es
+          ? `En quien menos se confía, por la regla de la app: ${bajos.map((c) => `${c.name}, ${c.reliability} de 100${c.balance > 0 ? ` y ${usd(c.balance)} de deuda` : ""}`).join("; ")}.`
+          : `Least reliable, by the app's rule: ${bajos.map((c) => `${c.name}, ${c.reliability} of 100${c.balance > 0 ? ` and ${usd(c.balance)} of debt` : ""}`).join("; ")}.` };
+      }
+    }
+
+    // Las llamadas del día: candidatos con criterio, sin
+    // fingir una prioridad guardada.
+    if (!nombrado && (toks.includes("llamo") || toks.includes("llamada") || toks.includes("llamadas") || toks.includes("llamar") || toks.includes("call")) &&
+        !toks.includes("alguien") && !toks.includes("anyone") && !toks.some((t) => /^\d+$/.test(t)) &&
+        !(toks.includes("call") && toks.includes("first") && !toks.includes("today")) &&
+        (toks.includes("primero") || toks.includes("hoy") || toks.includes("first") || toks.includes("today") || toks.includes("urgente") || toks.includes("deberia"))) {
+      const deudV = actV.filter((c) => c.balance > 0 && c.unpaidSince).sort((a, b) => a.unpaidSince!.localeCompare(b.unpaidSince!));
+      const vieja = deudV[0];
+      const pasadosV = actV
+        .filter((c) => c.kind === "regular" && !c.servicePaused && !c.seasonStart && c.lastCutDate && c.frequencyDays && !c.nextCutDate)
+        .map((c) => ({ c, pasado: diasEntre(c.lastCutDate!, L.hoy) - c.frequencyDays! }))
+        .filter((x) => x.pasado > 0).sort((a, b) => b.pasado - a.pasado);
+      const partes: string[] = [];
+      if (vieja) partes.push(es
+        ? `por deuda más vieja, ${vieja.name}: ${usd(vieja.balance)} desde el ${fecha(vieja.unpaidSince!, lang)}${vieja.payTier === "serio" ? ", en serio" : ""}${vieja.nextCutDate ? `, con fecha el ${fecha(vieja.nextCutDate, lang)}` : ", sin fecha"}`
+        : `by oldest debt, ${vieja.name}: ${usd(vieja.balance)} since ${fecha(vieja.unpaidSince!, lang)}${vieja.payTier === "serio" ? ", high risk" : ""}${vieja.nextCutDate ? `, booked on ${fecha(vieja.nextCutDate, lang)}` : ", with no date"}`);
+      for (const c of serioV.filter((c) => c !== vieja)) partes.push(es
+        ? `en serio también ${c.name}: ${usd(c.balance)}${c.servicePaused ? ", pausada" : ""}${c.nextCutDate ? "" : " y sin fecha"}`
+        : `also high risk, ${c.name}: ${usd(c.balance)}${c.servicePaused ? ", paused" : ""}${c.nextCutDate ? "" : " and with no date"}`);
+      if (pasadosV[0] && pasadosV[0].c !== vieja) partes.push(es
+        ? `por ritmo, ${pasadosV[0].c.name}: ${pasadosV[0].pasado} días pasado y sin fecha${pasadosV[0].c.balance > 0 ? `, debiendo ${usd(pasadosV[0].c.balance)}` : ""}`
+        : `by rhythm, ${pasadosV[0].c.name}: ${pasadosV[0].pasado} days past it with no date${pasadosV[0].c.balance > 0 ? `, owing ${usd(pasadosV[0].c.balance)}` : ""}`);
+      if (partes.length) return { familia: "deuda", texto: es
+        ? `No hay una prioridad de llamadas guardada; con criterio, los candidatos de hoy son ${partes.join("; ")}. Si llamas a uno primero, el criterio de la deuda más vieja pone a ${vieja?.name ?? pasadosV[0]?.c.name} delante.`
+        : `There is no saved call priority; with a criterion, today's candidates are ${partes.join("; ")}. If you call one first, the oldest debt criterion puts ${vieja?.name ?? pasadosV[0]?.c.name} ahead.` };
+    }
+  }
+  return null;
+}
+
 function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   const es = lang === "es";
   // La coma de miles es parte de la cifra («$2,027»):
@@ -6804,6 +7138,14 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   // respeta (ronda 2, defecto del fragmento de eco).
   const cifrasConSigno = new Set([...pregunta.matchAll(/\$(\d+)/g)].map((m) => m[1]));
   let toks = tokens(pregunta);
+  // El dictado real (cacería 3BX): el umbral en palabra
+  // es la misma cifra, y la mezcla de idiomas de la calle
+  // no apaga la puerta. Solo palabras de cifra entera;
+  // «una» y «dos» se quedan, que nombran gente y días.
+  {
+    const CIFRA_PALABRA: Record<string, string> = { veinte: "20", treinta: "30", cuarenta: "40", cincuenta: "50", sesenta: "60", setenta: "70", ochenta: "80", noventa: "90", cien: "100", ciento: "100", doscientos: "200", trescientos: "300", cuatrocientos: "400", quinientos: "500", twenty: "20", thirty: "30", forty: "40", fifty: "50", sixty: "60", seventy: "70", eighty: "80", ninety: "90", hundred: "100" };
+    toks = toks.flatMap((t) => !es && t === "mas" ? ["the", "most"] : [CIFRA_PALABRA[t] ?? (es && t === "paid" ? "pagado" : es && t === "next" ? "proximo" : t === "pam" && toks.includes("street") ? "palm" : t)]);
+  }
   if (toks.length === 0) {
     return { familia: "desconocido", texto: es ? "Escríbeme o díctame la pregunta y la respondo desde tu libro." : "Type or dictate your question and I will answer it from your book.", ejemplos: EJEMPLOS.slice(0, 4) };
   }
@@ -7667,6 +8009,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     const rCT = respContraste(L, lang, toks);
     if (rCT) return rCT;
   }
+  const rOlas = respOlasDictado(L, lang, toks, nombrado);
+  if (rOlas) return rOlas;
   // El ritmo y lo puesto (cacería 3BU): el atraso se lee
   // contra el ritmo con su base declarada y el pendiente
   // vencido aparte, la deuda cruza con la fecha, el mes
@@ -7945,7 +8289,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
     // Una calle nombrada es un grupo real de la cartera.
     if (!nombrado && (toks.includes("clientes") || toks.includes("clients") || toks.includes("quien") || toks.includes("quienes") ||
         toks.includes("who") || toks.includes("cuantos") || toks.includes("cuantas") || hasPhrase(toks, "how many") ||
-        toks.includes("vive") || toks.includes("viven") || toks.includes("live") || toks.includes("tengo") || toks.includes("have") || toks.includes("corto"))) {
+        toks.includes("vive") || toks.includes("viven") || toks.includes("live") || toks.includes("tengo") || toks.includes("have") || toks.includes("corto") ||
+        toks.includes("street") || toks.includes("calle") || toks.includes("estrit"))) {
       const porCalle = new Map<string, ClientRow[]>();
       for (const c of activos(L)) {
         const k = calleClave(c);
