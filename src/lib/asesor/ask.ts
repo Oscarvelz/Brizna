@@ -7817,6 +7817,8 @@ function preguntarCrudo(L: Lectura, pregunta: string, lang: Lang): Respuesta {
   if (rGuardia) return rGuardia;
   const rRegla = respOlasRegla(L, lang, toks, clienteNombrado(L, toks));
   if (rRegla) return rRegla;
+  const rCapa = respOlasCapa(L, lang, toks, clienteNombrado(L, toks));
+  if (rCapa) return rCapa;
   for (const kind of ["gastos", "mercado", "impuestos", "borrado", "futuro", "causas"] as FronteraKind[]) {
     if (kind === "gastos" && formaAgendaSemana && hasPhrase(toks, "me queda")) continue;
     // Lo que queda puesto o agendado es agenda del libro,
@@ -14280,6 +14282,23 @@ function respOlasRegla(L: Lectura, lang: Lang, toks: string[], nombrado: ClientR
     return { familia: "desconocido", texto: es
       ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: al abrir, la última foto de cada pantalla sale al instante marcada vieja y se refresca al arrancar la base; marcar hecho pregunta antes, y saltarla vale solo por hoy, mañana pregunta otra vez; el salto dentro de la pantalla vuelve al punto exacto con el atrás; la hoja de saldar el día lleva el modo y la propina por trabajo; el candado pide huella tras 60 minutos fuera y la prueba pasa en el equipo, sin señal; y de las copias quedan las 8 más nuevas, una por día una semana y una por semana un mes, y la igual no se guarda. ${base}`
       : `That lives on its own screen and this reading does not carry it, without denying it: instant stale screens, the done question, in-page jumps, the settle sheet, the 60-minute lock, and the backup rule. ${base}` };
+  }
+  return null;
+}
+
+// Las olas 3JL a 3JO (2026-12-11).
+function respOlasCapa(L: Lectura, lang: Lang, toks: string[], nombrado: ClientRow | null): Respuesta | null {
+  const es = lang === "es";
+  const t = (...ws: string[]) => ws.some((w) => w.includes(" ") ? hasPhrase(toks, w) : toks.includes(w));
+  const act = activos(L);
+  const puestos = act.filter((c) => c.nextCutDate && c.nextCutDate >= L.hoy);
+  const deuda = act.filter((c) => c.balance > 0);
+  const base = es ? `Libro: ${act.length} activos, ${puestos.length} puestos, deuda viva ${usd(deuda.reduce((s, c) => s + c.balance, 0))}, ventana ${L.hechos.length} trabajos y ${L.pagos.length} pagos.` : `Book: ${act.length} active, ${puestos.length} booked, live debt ${usd(deuda.reduce((s, c) => s + c.balance, 0))}.`;
+
+  if (t("la copia guarda mi aspecto", "que nunca viaja en la copia", "restaurar borra lo de aqui", "el lugar del clima viaja", "capa contra el libro solo", "device layer in backup", "what never travels", "restore merges", "orden de ajustes cual", "orden de fabrica cual es", "mi orden se guarda", "volver al orden de fabrica", "orden contra buscar en ajustes", "settings card order", "factory order which", "my order saved", "pantalla de error que dice", "se corto la conexion que dice", "algo salio mal y recargar", "recargar pierde el libro", "error contra guardado fallido", "something went wrong screen", "connection dropped", "reload loses the book", "la copia se hace sola", "cada tres minutos copia", "sin cambios no copia", "al salir copia en el acto", "vigilante contra copia a mano", "automatic backup how", "every three minutes", "no change no copy")) {
+    return { familia: "desconocido", texto: es
+      ? `Eso vive en su pantalla y esta lectura no lo trae, sin negarlo: la copia guarda la capa del equipo, carpetas, aspecto, densidad, borradores y orden de Ajustes, y nunca viajan la sesión, la credencial del candado, la cola ni las fotos de pantalla, y restaurar mezcla sin borrar; las tarjetas de Ajustes tienen su orden de fábrica y el tuyo se guarda y viaja; la pantalla de error tiene dos caras, conexión cortada con volver a entrar, o algo salió mal con recargar, y recargar no pierde el libro; y un vigilante copia solo cada tres minutos en tiempo libre si algo cambió, y al salir copia en el acto, con el sello puesto no copia nada. ${base}`
+      : `That lives on its own screen and this reading does not carry it, without denying it: the device layer in the backup, the Settings card order, the error screen, and the automatic backup watcher. ${base}` };
   }
   return null;
 }
