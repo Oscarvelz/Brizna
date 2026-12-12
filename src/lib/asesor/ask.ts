@@ -13341,7 +13341,7 @@ function respOlasNegocio(L: Lectura, lang: Lang, toks: string[], nombrado: Clien
   }
 
   // El calendario de cobro.
-  if (t("calendario de cobro", "collection calendar", "paga hoy", "pays today", "dia 15", "dia 30", "dia 1", "primero de mes", "fin de mes quien", "month end", "vencimientos", "vencidos contra", "paso su dia", "pasaron su dia", "past their pay", "entra el 15", "comes in on", "por fechas de pago", "por fechas cuanto", "cobro por fechas", "recordatorio", "recuerdo hoy", "remind today", "pagan al terminar", "sin dia fijo", "on completion", "gil cuando paga", "mismo dia de pago", "deuda que no espera", "dias de pago en")) {
+  if (t("calendario de cobro", "collection calendar", "paga hoy", "pays today", "dia 15", "dia 30", "dia 1", "primero de mes", "fin de mes quien", "month end", "vencimientos", "vencidos contra", "paso su dia", "pasaron su dia", "past their pay", "entra el 15", "comes in on", "pays on the", "paga el primero", "por fechas de pago", "por fechas cuanto", "cobro por fechas", "recordatorio", "recuerdo hoy", "remind today", "pagan al terminar", "sin dia fijo", "on completion", "gil cuando paga", "mismo dia de pago", "deuda que no espera", "dias de pago en")) {
     const fijos = act.filter((c) => c.payDueDay);
     const porDia = new Map<number, ClientRow[]>();
     for (const c of fijos) porDia.set(c.payDueDay!, [...(porDia.get(c.payDueDay!) ?? []), c]);
