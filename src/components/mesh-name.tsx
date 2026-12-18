@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { measureSoon, measureTogether, type MeasureJob } from "@/lib/measure-batch";
 import type { QuadCols } from "@/lib/density";
 import { cn } from "@/lib/utils";
 
@@ -47,6 +48,41 @@ function hookCache() {
   if (cacheHooked || typeof document === "undefined") return;
   cacheHooked = true;
   document.fonts?.addEventListener?.("loadingdone", () => widthCache.clear());
+}
+
+/** 1.7.96: names whose twins are being measured in the current batch (the first card measures, the rest share). */
+const pendingWidths = new Set<string>();
+
+/** 1.7.96: one ResizeObserver for every name, so a resize re-checks all names in shared phases, in the same
+ *  observer callback (same frame, before paint) where each name's own observer used to run its check. */
+const watchers = new Map<Element, Set<() => MeasureJob>>();
+let sharedRo: ResizeObserver | null = null;
+function watchSize(els: Element[], job: () => MeasureJob): () => void {
+  if (typeof ResizeObserver === "undefined") return () => undefined;
+  sharedRo ??= new ResizeObserver((entries) => {
+    const due = new Set<() => MeasureJob>();
+    for (const e of entries) for (const j of watchers.get(e.target) ?? []) due.add(j);
+    measureTogether([...due].map((j) => j()));
+  });
+  for (const el of els) {
+    let set = watchers.get(el);
+    if (!set) {
+      watchers.set(el, (set = new Set()));
+      sharedRo.observe(el);
+    }
+    set.add(job);
+  }
+  return () => {
+    for (const el of els) {
+      const set = watchers.get(el);
+      if (!set) continue;
+      set.delete(job);
+      if (!set.size) {
+        watchers.delete(el);
+        sharedRo?.unobserve(el);
+      }
+    }
+  };
 }
 
 /** 1.4.79: one shared name scale per view; each MeshNameUniform reports what it needs, the view takes the smallest. */
@@ -99,68 +135,131 @@ export function MeshNameUniform({ name, cols, className, size, fit }: { name: st
       return Math.floor(inner - others - gap * Math.max(0, kids.length - 1));
     };
     hookCache();
-    const check = () => {
-      const room = roomOf();
-      if (!room || room < 0) return;
-      if (el.style.fontSize) el.style.fontSize = "";
-      const view = el.closest("main") ?? el.parentElement ?? document.body;
-      const s = parseFloat(getComputedStyle(view).getPropertyValue("--bz-mn-s")) || 1;
-      const cs = getComputedStyle(el);
-      const key = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}|${cs.letterSpacing}|${cs.wordSpacing}|${cs.fontStretch}|${cs.fontFeatureSettings}|${s}|${fit ? 1 : 0}|${full}`;
-      let widths = widthCache.get(key);
-      if (!widths) {
-        const twin = el.cloneNode(false) as HTMLSpanElement;
-        twin.style.cssText = `position:absolute;visibility:hidden;left:-9999px;top:0;width:${room}px`;
-        twin.classList.remove("is-2l", "is-fit"); // its spans must measure inline, whatever state the name is in
-        el.parentElement?.appendChild(twin);
-        const widest = (k: number) => {
-          twin.innerHTML = "";
-          for (const t of forms[k]!) {
-            if (!t) continue;
-            const sp = document.createElement("span");
-            sp.textContent = t;
-            sp.style.whiteSpace = "nowrap";
-            twin.appendChild(sp);
-            twin.appendChild(document.createTextNode(" "));
-          }
-          return Math.max(...[...twin.children].map((c) => (c as HTMLElement).getBoundingClientRect().width));
-        };
-        const oneOf = (k: number) => {
-          twin.innerHTML = "";
-          const sp = document.createElement("span");
-          sp.textContent = forms[k]!.filter(Boolean).join(" ");
-          sp.style.whiteSpace = "nowrap";
-          twin.appendChild(sp);
-          return sp.getBoundingClientRect().width;
-        };
-        widths = { widest: forms.map((_, k) => widest(k)), one: fit ? forms.map((_, k) => oneOf(k)) : [] };
-        twin.remove();
-        if (widthCache.size > 400) widthCache.clear();
-        widthCache.set(key, widths);
-      }
+    // 1.7.96 (Oscar: the page slide froze 1-2 s): the same check as before, in phases shared with every other
+    // card on the screen (lib/measure-batch.ts), so N names cost a few page layouts instead of several each.
+    // Each read is the read it always was; the twins are one per form instead of one reused, which measures the
+    // same spans. A re-check whose inputs (room, font, view scale) did not change stops after its first read.
+    let last = "";
+    const job = (): MeasureJob => {
+      let room = 0;
+      let view: Element = document.body;
+      let s = 1;
+      let key = "";
+      let widths: NameWidths | undefined;
+      let own = false;
+      const wide: HTMLSpanElement[] = [];
+      const ones: HTMLSpanElement[] = [];
+      const twins: HTMLSpanElement[] = [];
       let i = 0;
-      while (i < forms.length - 1 && widths.widest[i]! / s > room + 0.5) i += 1;
-      const w = widths.widest[i]! / s;
-      const oneLine = fit ? widths.one[i]! : 0;
-      // 1.4.79 standing rule (Oscar): never shrink one card. A word that cannot fit even on its own line scales
-      // EVERY name in the view by the same factor (CSS var on <main>), so all cards keep one identical size.
-      viewScale(view, el, w > room + 0.5 ? Math.max(0.6, Math.floor(((room - 1) / w) * 100) / 100) : 1);
-      setStep((p) => (p === i ? p : i));
-      if (fit) {
-        const t = !!forms[i]![1] && oneLine > room + 0.5;
-        setTwo((p) => (p === t ? p : t));
-      }
+      let need = 1;
+      let t: boolean | null = null;
+      let sig = "";
+      const steps = [
+        // read: the room
+        () => {
+          if (!el.isConnected) return false;
+          room = roomOf();
+          if (!room || room < 0) return false;
+        },
+        // write: a stale inline size goes (as before)
+        () => {
+          if (el.style.fontSize) el.style.fontSize = "";
+        },
+        // read: the view's scale and the name's font
+        () => {
+          view = el.closest("main") ?? el.parentElement ?? document.body;
+          s = parseFloat(getComputedStyle(view).getPropertyValue("--bz-mn-s")) || 1;
+          const cs = getComputedStyle(el);
+          key = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}|${cs.letterSpacing}|${cs.wordSpacing}|${cs.fontStretch}|${cs.fontFeatureSettings}|${s}|${fit ? 1 : 0}|${full}`;
+          sig = `${room}|${key}`;
+          if (sig === last) return false;
+          widths = widthCache.get(key);
+        },
+        // write: twins for a name not measured yet (one card measures, the others with the same font and text share it)
+        () => {
+          if (widths || pendingWidths.has(key)) return;
+          own = true;
+          pendingWidths.add(key);
+          const twin = () => {
+            const tw = el.cloneNode(false) as HTMLSpanElement;
+            tw.style.cssText = `position:absolute;visibility:hidden;left:-9999px;top:0;width:${room}px`;
+            tw.classList.remove("is-2l", "is-fit"); // its spans must measure inline, whatever state the name is in
+            el.parentElement?.appendChild(tw);
+            twins.push(tw);
+            return tw;
+          };
+          for (const f of forms) {
+            const tw = twin();
+            for (const w of f) {
+              if (!w) continue;
+              const sp = document.createElement("span");
+              sp.textContent = w;
+              sp.style.whiteSpace = "nowrap";
+              tw.appendChild(sp);
+              tw.appendChild(document.createTextNode(" "));
+            }
+            wide.push(tw);
+          }
+          if (fit)
+            for (const f of forms) {
+              const tw = twin();
+              const sp = document.createElement("span");
+              sp.textContent = f.filter(Boolean).join(" ");
+              sp.style.whiteSpace = "nowrap";
+              tw.appendChild(sp);
+              ones.push(sp);
+            }
+        },
+        // read: the widths, then the same choice as always
+        () => {
+          if (own) {
+            widths = {
+              widest: wide.map((tw) => Math.max(...[...tw.children].map((c) => (c as HTMLElement).getBoundingClientRect().width))),
+              one: fit ? ones.map((sp) => sp.getBoundingClientRect().width) : [],
+            };
+            pendingWidths.delete(key);
+            if (widthCache.size > 400) widthCache.clear();
+            widthCache.set(key, widths);
+          }
+          widths ??= widthCache.get(key);
+          if (!widths) return false;
+          while (i < forms.length - 1 && widths.widest[i]! / s > room + 0.5) i += 1;
+          const w = widths.widest[i]! / s;
+          const oneLine = fit ? widths.one[i]! : 0;
+          // 1.4.79 standing rule (Oscar): never shrink one card. A word that cannot fit even on its own line scales
+          // EVERY name in the view by the same factor (CSS var on <main>), so all cards keep one identical size.
+          need = w > room + 0.5 ? Math.max(0.6, Math.floor(((room - 1) / w) * 100) / 100) : 1;
+          if (fit) t = !!forms[i]![1] && oneLine > room + 0.5;
+          last = sig;
+        },
+        // write: twins go; the view scale takes this card's need
+        () => {
+          for (const tw of twins) tw.remove();
+          viewScale(view, el, need);
+        },
+      ];
+      const apply = () => {
+        if (!widths) return;
+        setStep((p) => (p === i ? p : i));
+        if (t !== null) {
+          const two = t;
+          setTwo((p) => (p === two ? p : two));
+        }
+      };
+      return { steps: [...steps], apply };
     };
-    check();
-    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(check);
-    // the name box too: a web font that arrives late changes its width (and so whether it needs 2 lines)
-    ro?.observe(el);
-    if (host) ro?.observe(host);
+    const first = job();
+    const cancelFirst = measureSoon(first.steps, first.apply);
+    const unwatch = watchSize([el, ...(host ? [host] : [])], job);
+    // the name box too: a web font that arrives late changes its width (and so whether it needs 2 lines);
+    // fonts already loaded: nothing can arrive, and the first check above already ran with them
     let alive = true;
-    document.fonts?.ready.then(() => alive && check()).catch(() => undefined);
+    if (document.fonts && document.fonts.status !== "loaded")
+      document.fonts.ready.then(() => { if (alive) { const j = job(); measureSoon(j.steps, j.apply); } }).catch(() => undefined);
     return () => {
       alive = false;
-      ro?.disconnect();
+      cancelFirst();
+      unwatch();
       viewScale(el.closest("main") ?? el.parentElement ?? document.body, el, null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

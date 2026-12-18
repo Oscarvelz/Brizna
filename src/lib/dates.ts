@@ -30,13 +30,23 @@ function padYear(y: number) {
   return String(y).padStart(4, "0");
 }
 
+/* 1.7.96: one formatter per time zone, built once. Every job card calls todayISO on every render, and
+ * building an Intl.DateTimeFormat costs far more than using one (measured ~30 ms per page switch on a
+ * slow phone). Same options, same output. */
+const todayFmt = new Map<string, Intl.DateTimeFormat>();
 export function todayISO(timeZone?: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    ...(timeZone ? { timeZone } : {}),
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
+  const key = timeZone ?? "";
+  let f = todayFmt.get(key);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-CA", {
+      ...(timeZone ? { timeZone } : {}),
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    todayFmt.set(key, f);
+  }
+  return f.format(new Date());
 }
 
 const dayFmt = new Map<string, Intl.DateTimeFormat>();

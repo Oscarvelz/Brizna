@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Ban, Check, Clock, GripVertical, MapPin, Phone, Pin, RotateCcw, Scissors, TriangleAlert } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { measureNextFrame, measureSoon } from "@/lib/measure-batch";
 import { toast } from "sonner";
 import { AddressLine, hasAddress } from "@/components/address-line";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -1235,62 +1236,103 @@ export function FitLine({ forms, className, underName, lastResort, sizes }: { fo
     // size picked last time (the twin used to inherit it, so 0.8125rem and the normal size kept flipping),
     // read the name's real text width rather than its box, and re-fit only when a measured width really
     // changes (hysteresis), so a pick can never feed the next measurement.
+    // 1.7.96: the same measurement, in phases shared with every other card on the screen (lib/measure-batch.ts):
+    // each read below is the read it always was, but the whole screen pays a few page layouts instead of ~5 per card.
     let last = "";
-    const fit = () => {
-      if (!el.isConnected || !el.clientWidth) return;
-      const room = el.getBoundingClientRect().width - 1;
+    const options: { i: number; rem: number | null }[] = sizes
+      ? forms.flatMap((_, i) => [{ i, rem: null }, ...sizes.map((rem) => ({ i, rem }))])
+      : forms.map((_, i) => ({ i, rem: null }));
+    if (underName && !sizes) for (const rem of [0.8125, 0.8]) for (let i = 0; i < forms.length; i += 1) options.push({ i, rem });
+    // still wider than the name: the time goes (Oscar: weekday first, then time), at the normal size if it fits
+    if (underName && all.length > forms.length) for (const rem of [null, 0.8125, 0.8]) options.push({ i: forms.length, rem });
+    const steps = () => {
+      let room = 0;
       let nameW = Infinity;
-      if (nameEl && nameEl.isConnected) {
-        const nt = document.createElement("span");
-        nt.style.cssText = "position:absolute;visibility:hidden;left:-9999px;top:0;white-space:nowrap";
-        nt.style.font = getComputedStyle(nameEl).font;
-        nt.textContent = nameEl.textContent ?? "";
-        nameEl.appendChild(nt);
-        nameW = nt.getBoundingClientRect().width;
-        nt.remove();
-      }
-      const sig = `${Math.round(room)}|${Number.isFinite(nameW) ? Math.round(nameW) : "x"}`;
-      if (sig === last) return;
-      last = sig;
-      const cap = Number.isFinite(nameW) ? nameW - 10 : Infinity;
-      const inline = el.style.fontSize;
-      el.style.fontSize = "";
-      const basePx = getComputedStyle(el).fontSize;
-      el.style.fontSize = inline;
-      const twin = document.createElement("span");
-      twin.style.cssText = "position:absolute;visibility:hidden;left:-9999px;top:0;white-space:nowrap";
-      el.appendChild(twin);
-      const options: { i: number; rem: number | null }[] = sizes
-        ? forms.flatMap((_, i) => [{ i, rem: null }, ...sizes.map((rem) => ({ i, rem }))])
-        : forms.map((_, i) => ({ i, rem: null }));
-      if (underName && !sizes) for (const rem of [0.8125, 0.8]) for (let i = 0; i < forms.length; i += 1) options.push({ i, rem });
-      // still wider than the name: the time goes (Oscar: weekday first, then time), at the normal size if it fits
-      if (underName && all.length > forms.length) for (const rem of [null, 0.8125, 0.8]) options.push({ i: forms.length, rem });
-      let best: { i: number; rem: number | null } | null = null;
-      let narrowest: { o: { i: number; rem: number | null }; w: number } | null = null;
-      for (const o of options) {
-        twin.style.fontSize = o.rem ? `${o.rem}rem` : basePx;
-        twin.textContent = all[o.i]!;
-        const w = twin.getBoundingClientRect().width;
-        if (w > room) continue;
-        if (o.i < forms.length && (!narrowest || w < narrowest.w)) narrowest = { o, w }; // a fallback keeps the time
-        if (w <= cap) {
-          best = o;
-          break;
-        }
-      }
-      twin.remove();
-      const next = best ?? (underName && narrowest ? narrowest.o : { i: forms.length - 1, rem: null });
-      setPick((prev) => (prev.i === next.i && prev.rem === next.rem ? prev : next));
+      let nameFont = "";
+      let nt: HTMLSpanElement | null = null;
+      let inline = "";
+      let basePx = "";
+      let twins: HTMLSpanElement[] = [];
+      let next: { i: number; rem: number | null } | null = null;
+      const list = [
+        // read: the room, and the name's font
+        () => {
+          if (!el.isConnected || !el.clientWidth) return false;
+          room = el.getBoundingClientRect().width - 1;
+          if (nameEl && nameEl.isConnected) nameFont = getComputedStyle(nameEl).font;
+        },
+        // write: the name's twin; the subline back to its base font
+        () => {
+          if (nameEl && nameEl.isConnected) {
+            nt = document.createElement("span");
+            nt.style.cssText = "position:absolute;visibility:hidden;left:-9999px;top:0;white-space:nowrap";
+            nt.style.font = nameFont;
+            nt.textContent = nameEl.textContent ?? "";
+            nameEl.appendChild(nt);
+          }
+          inline = el.style.fontSize;
+          el.style.fontSize = "";
+        },
+        // read: the name's text width, the base font size
+        () => {
+          if (nt) nameW = nt.getBoundingClientRect().width;
+          basePx = getComputedStyle(el).fontSize;
+        },
+        // write: put things back; stop here when nothing measured changed; else one twin per option
+        () => {
+          el.style.fontSize = inline;
+          (nt as HTMLSpanElement | null)?.remove();
+          const sig = `${Math.round(room)}|${Number.isFinite(nameW) ? Math.round(nameW) : "x"}`;
+          if (sig === last) return false;
+          last = sig;
+          twins = options.map((o) => {
+            const twin = document.createElement("span");
+            twin.style.cssText = "position:absolute;visibility:hidden;left:-9999px;top:0;white-space:nowrap";
+            twin.style.fontSize = o.rem ? `${o.rem}rem` : basePx;
+            twin.textContent = all[o.i]!;
+            el.appendChild(twin);
+            return twin;
+          });
+        },
+        // read: every option's width, then the same choice as always
+        () => {
+          const cap = Number.isFinite(nameW) ? nameW - 10 : Infinity;
+          let best: { i: number; rem: number | null } | null = null;
+          let narrowest: { o: { i: number; rem: number | null }; w: number } | null = null;
+          for (let k = 0; k < options.length; k += 1) {
+            const o = options[k]!;
+            const w = twins[k]!.getBoundingClientRect().width;
+            if (w > room) continue;
+            if (o.i < forms.length && (!narrowest || w < narrowest.w)) narrowest = { o, w }; // a fallback keeps the time
+            if (w <= cap) {
+              best = o;
+              break;
+            }
+          }
+          next = best ?? (underName && narrowest ? narrowest.o : { i: forms.length - 1, rem: null });
+        },
+        // write: the twins go
+        () => {
+          for (const t of twins) t.remove();
+        },
+      ];
+      const apply = () => {
+        const n = next;
+        if (n) setPick((prev) => (prev.i === n.i && prev.rem === n.rem ? prev : n));
+      };
+      return { list, apply };
     };
-    fit();
-    let raf = 0;
+    const first = steps();
+    const cancelFirst = measureSoon(first.list, first.apply);
+    let cancel: (() => void) | null = null;
     const ro = new ResizeObserver(() => {
-      if (!raf) raf = requestAnimationFrame(() => { raf = 0; fit(); });
+      if (cancel) return; // one pending re-fit at a time, as the old single rAF
+      const again = steps();
+      cancel = measureNextFrame(again.list, () => { cancel = null; again.apply(); });
     });
     ro.observe(el);
     if (nameEl) ro.observe(nameEl);
-    return () => { ro.disconnect(); if (raf) cancelAnimationFrame(raf); };
+    return () => { ro.disconnect(); cancelFirst(); cancel?.(); cancel = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, underName, sizes?.join(",")]);
   return (

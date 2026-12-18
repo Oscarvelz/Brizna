@@ -10,16 +10,22 @@ function dateLocale() {
   return english() ? enUS : es;
 }
 
+/* 1.7.96: the two number formats money() uses, built once (toLocaleString builds a new formatter on every
+ * call; a page of cards calls money() hundreds of times per switch). Same locale and options, same output. */
+let moneyWhole: Intl.NumberFormat | null = null;
+let moneyCents: Intl.NumberFormat | null = null;
 export function money(value: number): string {
   const n = Number.isFinite(value) ? value : 0;
   const rounded = Math.round(n * 100) / 100;
   if (Math.abs(rounded - Math.round(rounded)) < 0.001) {
-    return `$${Math.round(rounded).toLocaleString("en-US")}`;
+    moneyWhole ??= new Intl.NumberFormat("en-US");
+    return `$${moneyWhole.format(Math.round(rounded))}`;
   }
-  return `$${rounded.toLocaleString("en-US", {
+  moneyCents ??= new Intl.NumberFormat("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
-  })}`;
+  });
+  return `$${moneyCents.format(rounded)}`;
 }
 
 export function formatDay(iso: string, pattern = "EEE d MMM"): string {

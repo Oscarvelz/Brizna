@@ -197,6 +197,12 @@ function glideSlab(wrap: HTMLElement) {
   }, 1200);
 }
 
+/** 1.7.96: run fn right after the next frame is painted (an animation started before it is then on the compositor). */
+function afterNextPaint(fn: () => void) {
+  if (document.visibilityState === "hidden") { fn(); return; } // a hidden page gets no frames: switch at once
+  requestAnimationFrame(() => window.setTimeout(fn, 0));
+}
+
 function clear(els: HTMLElement[]) {
   for (const el of els) {
     el.getAnimations?.().forEach((a) => { if ((a as CSSAnimation).animationName === undefined) a.cancel(); });
@@ -451,15 +457,22 @@ export function installPageSwipe(
     pending = { dir, at: Date.now(), off: now, bridge: !!slab };
     if (kind === "route") {
       if (slab) glideSlab(slab.wrap);
-      // Leaving this tab: keep its clone in the vault for the way back. Taken AFTER the glide is
-      // rolling, so the clone's cost overlaps the motion instead of delaying the release (1.5.60).
-      snapshotPage(host);
-      opts.commit(dir);
-      // The old screen is unmounted by the switch; if it stays (something kept it), it comes back.
-      window.setTimeout(() => {
-        const left = els.filter((el) => el.isConnected);
-        if (left.length && host.isConnected) { pending = null; springBack(left); }
-      }, 900);
+      // 1.7.96 (Oscar: "the transition stays moving and freezes like 1-2 seconds before showing me the
+      // next page"). Measured: the switch used to run inside this release handler, and mounting the new
+      // screen holds the main thread 0.5-1.5 s on a slow phone. A glide or an exit started in the same
+      // task cannot reach the compositor until the task ends, so the sheet stood frozen where the finger
+      // left it for the whole mount. Now one frame is painted first (the glide and the exit are handed to
+      // the compositor), and the switch runs right after it, so they keep moving while the screen mounts.
+      afterNextPaint(() => {
+        // Leaving this tab: keep its clone in the vault for the way back (1.5.60), before the switch removes it.
+        snapshotPage(host);
+        opts.commit(dir);
+        // The old screen is unmounted by the switch; if it stays (something kept it), it comes back.
+        window.setTimeout(() => {
+          const left = els.filter((el) => el.isConnected);
+          if (left.length && host.isConnected) { pending = null; springBack(left); }
+        }, 900);
+      });
       return;
     }
     window.setTimeout(() => {
