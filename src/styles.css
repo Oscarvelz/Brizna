@@ -866,6 +866,18 @@ html.theme-amoled [contenteditable] font[color="#142033"] {
   }
 }
 
+/* 1.7.98 (Oscar): a page landed by DRAGGING arrives still, with no entrance breath. While
+ * page-swipe's .bz-swipe-land flag is up (swipe-origin landings only — a dock tap never raises
+ * it, and its panels keep their entrances), every animation inside the page completes at once,
+ * delays included, so each panel lands whole at its final state instead of sprouting in. */
+html.bz-swipe-land .alive-page *,
+html.bz-swipe-land .alive-page *::before,
+html.bz-swipe-land .alive-page *::after {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+}
+
 .manual-print-title {
   position: absolute;
   width: 1px;

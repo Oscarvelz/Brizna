@@ -243,6 +243,19 @@ function clear(els: HTMLElement[]) {
  * to travel (page width minus the release offset the drag had already covered) and rides it in
  * nearly solid, like the second half of one sheet. Only this start geometry changed — the follow,
  * the lock, the thresholds and the exit are exactly as they were. */
+/* 1.7.98 (Oscar, on the 1.7.97 he liked): a page landed by DRAGGING arrives STILL. The entrance
+ * breath — this function's old 240 ms ride-in plus the panels' staggered sprout/rise animations —
+ * is held off for swipe-origin landings only: the flag below makes every animation inside the
+ * page complete at once (see the html.bz-swipe-land rule in styles.css), so the page lands whole
+ * and quiet. A dock tap never sets the flag: its entrances run exactly as before. */
+let landTimer = 0;
+function markSwipeLanding() {
+  const rootEl = document.documentElement;
+  rootEl.classList.add("bz-swipe-land");
+  if (landTimer) window.clearTimeout(landTimer);
+  landTimer = window.setTimeout(() => { rootEl.classList.remove("bz-swipe-land"); landTimer = 0; }, 1000);
+}
+
 export function playPendingSlide(host: HTMLElement | null) {
   // 1.7.97: stamp every route change, so snapshotPage can refuse a screen still mounting.
   const key = routeKey();
@@ -255,6 +268,8 @@ export function playPendingSlide(host: HTMLElement | null) {
     return;
   }
   pending = null;
+  // 1.7.98: this landing came from a drag — hold the entrance breath (see markSwipeLanding).
+  markSwipeLanding();
   if (p.bridge) {
     // The real screen has painted under the bridge clone. Signal once it is really in — the
     // screens' second beat (the folds and sections that mount ~200 ms in, and far later on a
@@ -270,16 +285,10 @@ export function playPendingSlide(host: HTMLElement | null) {
     }, wait)));
     return;
   }
-  if (Date.now() - p.at > 900 || reducedMotion()) return;
-  const els = movers(host);
-  const width = host.querySelector<HTMLElement>("main")?.clientWidth || window.innerWidth;
-  const rest = Math.max(28, Math.min(width, Math.abs(p.dir * width + p.off)));
-  const from = `${p.dir * rest}px 0`;
-  for (const el of els) {
-    // 1.7.97: the entrance is translate only too — the screen rides in SOLID (it used to start
-    // at 0.85 opacity, one more fade).
-    el.animate([{ translate: from }, { translate: "0 0" }], { duration: 240, easing: EASE });
-  }
+  // 1.7.98: no ride-in. The new screen simply IS there, whole and still (until 1.7.97 this
+  // animated the movers in over 240 ms from the distance the exit had left — the whole-page half
+  // of the breath Oscar asked out of the drag path; markSwipeLanding above holds the panels'
+  // own entrance animations for the same landing).
 }
 
 type Gesture = {
