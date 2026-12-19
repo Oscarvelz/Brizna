@@ -82,12 +82,21 @@ let pending: { dir: SwipeDir; at: number; off: number; bridge: boolean } | null 
  * in a small vault. On the next drag toward that tab, the clone is staged beside the live page and
  * follows the same offset, so the strip is the neighbor itself, moving as one sheet. At release
  * the clone glides the rest of the way on the compositor — it keeps moving even while the main
- * thread is busy mounting the real screen underneath — and a short crossfade hands over to the
- * real screen once it has painted. The follow, the lock, the thresholds and the exit are exactly
- * as they were; this only fills the strip and covers the mount. A tab never visited in this
- * session has no clone yet and enters the 1.5.58 way. */
+ * thread is busy mounting the real screen underneath — and once the real screen has painted, a
+ * hard cut hands over to it (1.7.97: the handover was a 100 ms crossfade until Oscar's phone
+ * showed it as two screens ghosting; there is no fade anywhere in the switch now). The follow,
+ * the lock, the thresholds and the exit are exactly as they were; this only fills the strip and
+ * covers the mount. A tab never visited in this session has no clone yet and enters the 1.5.58
+ * way. */
 const SNAP_MAX_AGE = 5 * 60_000;
 const vault = new Map<string, { node: HTMLElement; at: number }>();
+/* 1.7.97: when the current screen was mounted (stamped by playPendingSlide on every route
+ * change). A snapshot taken while the screen is still mounting its second beat would keep a
+ * PARTIAL clone in the vault, and the bridge would later stage that half-built screen over the
+ * real one (Oscar's phone screenshots, 2026-12-18: a Hoy clone with only the first-beat cards).
+ * snapshotPage refuses while the screen is younger than SNAP_MIN_AGE and keeps the older clone. */
+const SNAP_MIN_AGE = 600;
+let routeStamp = { key: "", at: 0 };
 let bridge: { wrap: HTMLElement; mounted: boolean; glided: boolean; done: boolean; land?: () => void } | null = null;
 
 function routeKey(): string {
@@ -96,8 +105,12 @@ function routeKey(): string {
 }
 
 /** Keep a faithful, inert clone of the screen being left. Ids are stripped (the real screen's code
- * must never find the clone) and the drag's inline transforms are stripped (it must stage at rest). */
+ * must never find the clone) and the drag's inline transforms are stripped (it must stage at rest).
+ * 1.7.97: called from the release handler BEFORE the exit styles are applied, so the clone is the
+ * settled screen the user was reading, never the screen mid-exit; and refused while the screen is
+ * still mounting (see SNAP_MIN_AGE), so a rushed pass-through cannot poison the vault. */
 function snapshotPage(host: HTMLElement) {
+  if (routeStamp.key === routeKey() && Date.now() - routeStamp.at < SNAP_MIN_AGE) return;
   const page = host.querySelector<HTMLElement>(".alive-page");
   if (!page) return;
   const clone = page.cloneNode(true) as HTMLElement;
@@ -126,17 +139,25 @@ function stageSlab(host: HTMLElement, key: string): HTMLElement | null {
   const r = main.getBoundingClientRect();
   const wrap = document.createElement("div");
   wrap.setAttribute("aria-hidden", "true");
-  wrap.style.cssText = `position:fixed;left:${r.left.toFixed(1)}px;top:${r.top.toFixed(1)}px;width:${r.width.toFixed(1)}px;height:${r.height.toFixed(1)}px;overflow:hidden;pointer-events:none;z-index:20;`;
+  // 1.7.97: the sheet is SOLID. The clone's own background is transparent (the app paints its
+  // backdrop outside .alive-page), so a staged clone used to let the live screen show through its
+  // translucent cards: two screens ghosting over each other whenever the handover ran long on a
+  // slow phone. Painting the wrap with the body's background makes the clone read as the screen
+  // itself, never as a veil over another one.
+  const bg = getComputedStyle(document.body).backgroundColor;
+  wrap.style.cssText = `position:fixed;left:${r.left.toFixed(1)}px;top:${r.top.toFixed(1)}px;width:${r.width.toFixed(1)}px;height:${r.height.toFixed(1)}px;overflow:hidden;pointer-events:none;z-index:20;background:${bg};`;
   wrap.appendChild(hit.node);
   document.body.appendChild(wrap);
   return wrap;
 }
 
-function fadeSlabOut(wrap: HTMLElement) {
-  const anim = wrap.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: "ease-out", fill: "forwards" });
-  const kill = () => wrap.remove();
-  if (anim.finished) anim.finished.then(kill, kill);
-  else window.setTimeout(kill, 180);
+/* 1.7.97: the handover is a HARD CUT, not a crossfade. The clone is a faithful, solid sheet of
+ * the screen beneath it (same background, taken at rest), and by the time it lifts the real
+ * screen has painted complete under it, so cutting straight from one to the other shows nothing.
+ * The old 100 ms crossfade was the ghost in Oscar's screenshots: two screens half-visible at
+ * once, stretched over a slow phone's long mount. */
+function removeSlab(wrap: HTMLElement) {
+  wrap.remove();
 }
 
 function finishBridge() {
@@ -144,7 +165,7 @@ function finishBridge() {
   bridge.done = true;
   const wrap = bridge.wrap;
   bridge = null;
-  fadeSlabOut(wrap);
+  removeSlab(wrap);
 }
 
 function dropBridge() {
@@ -161,8 +182,9 @@ function dropBridge() {
  * until the thread freed. This landing depends on no timers: the glide is long (520 ms) with a
  * creeping ease-out tail, so the sheet is still moving whenever the mount lands; and the moment
  * the real screen signals, the landing measures the distance left — a short hop: it settles at
- * once under the crossfade; a long way: it speeds up just enough to arrive in ~90 ms. There is no
- * state in which the sheet waits standing still. (The 100 ms crossfade from 1.5.60 stays.) */
+ * once and the hard cut hands over; a long way: it speeds up just enough to arrive in ~90 ms.
+ * There is no state in which the sheet waits standing still. (The 100 ms crossfade from 1.5.60
+ * was removed in 1.7.97: the handover is a cut now.) */
 function glideSlab(wrap: HTMLElement) {
   bridge = { wrap, mounted: false, glided: false, done: false };
   const anim = wrap.animate(
@@ -192,7 +214,7 @@ function glideSlab(wrap: HTMLElement) {
       bridge = null;
       anim.cancel();
       wrap.style.translate = "0px 0";
-      fadeSlabOut(wrap);
+      removeSlab(wrap);
     }
   }, 1200);
 }
@@ -222,18 +244,30 @@ function clear(els: HTMLElement[]) {
  * nearly solid, like the second half of one sheet. Only this start geometry changed — the follow,
  * the lock, the thresholds and the exit are exactly as they were. */
 export function playPendingSlide(host: HTMLElement | null) {
+  // 1.7.97: stamp every route change, so snapshotPage can refuse a screen still mounting.
+  const key = routeKey();
+  if (routeStamp.key !== key) routeStamp = { key, at: Date.now() };
   const p = pending;
-  if (!p || !host) return;
+  if (!p || !host) {
+    // 1.7.97: a route change with no swipe behind it (a tap on the dock) must not leave a bridge
+    // clone standing over the new screen: land it now, the hard cut takes it away.
+    if (bridge && !bridge.done) { bridge.mounted = true; bridge.glided = true; finishBridge(); }
+    return;
+  }
   pending = null;
   if (p.bridge) {
-    // The real screen has painted under the bridge clone. Signal a breath later — the screens'
-    // second beat (the folds and sections that mount ~200 ms in) should be in before the clone
-    // hands over, or their pop lands after the reveal — trigger the landing (which measures the
-    // distance left and settles or hurries), and do not slide the real screen too.
+    // The real screen has painted under the bridge clone. Signal once it is really in — the
+    // screens' second beat (the folds and sections that mount ~200 ms in, and far later on a
+    // slow phone) should be in before the clone hands over, or their pop lands after the reveal.
+    // 1.7.97: the cover now lasts at least ~450 ms from the release (it was a flat 150 ms after
+    // first paint, which on Oscar's phone revealed a half-built screen under the clone). Trigger
+    // the landing (which measures the distance left and settles or hurries), and do not slide
+    // the real screen too.
     const b = bridge;
+    const wait = Math.max(150, 450 - (Date.now() - p.at));
     requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(() => {
       if (bridge && bridge === b) { bridge.mounted = true; bridge.land?.(); finishBridge(); }
-    }, 150)));
+    }, wait)));
     return;
   }
   if (Date.now() - p.at > 900 || reducedMotion()) return;
@@ -242,7 +276,9 @@ export function playPendingSlide(host: HTMLElement | null) {
   const rest = Math.max(28, Math.min(width, Math.abs(p.dir * width + p.off)));
   const from = `${p.dir * rest}px 0`;
   for (const el of els) {
-    el.animate([{ translate: from, opacity: 0.85 }, { translate: "0 0", opacity: 1 }], { duration: 240, easing: EASE });
+    // 1.7.97: the entrance is translate only too — the screen rides in SOLID (it used to start
+    // at 0.85 opacity, one more fade).
+    el.animate([{ translate: from }, { translate: "0 0" }], { duration: 240, easing: EASE });
   }
 }
 
@@ -268,17 +304,20 @@ export function installPageSwipe(
 ): () => void {
   let g: Gesture | null = null;
   let suppressUntil = 0;
+  let deferredStep: (() => void) | null = null;
 
   const paint = () => {
     if (!g) return;
     g.frame = 0;
     const L = Math.max(160, g.width * 0.6);
     const off = Math.sign(g.dx) * L * Math.tanh(Math.abs(g.dx) / L);
-    const fade = String(1 - Math.min(0.2, Math.abs(off) / (g.width * 2.4)));
     const tr = `${off.toFixed(1)}px 0`;
+    // 1.7.97 (Oscar, watching Facebook's transitions): NO FADE anywhere in the switch. The page
+    // used to fade a little as it followed the finger, out to invisible at release, and the new
+    // screen faded in from 0.85 — on his phone those partial opacities read as screens ghosting
+    // over each other. The switch is translate only now, solid the whole way, like Facebook's.
     for (const el of g.els) {
       el.style.translate = tr;
-      el.style.opacity = fade;
     }
     if (g.slab) g.slab.wrap.style.translate = `${(off + g.slab.dir * g.width).toFixed(1)}px 0`;
   };
@@ -293,9 +332,8 @@ export function installPageSwipe(
 
   const springBack = (els: HTMLElement[]) => {
     for (const el of els) {
-      el.style.transition = `translate .22s ${EASE}, opacity .22s ease`;
+      el.style.transition = `translate .22s ${EASE}`;
       el.style.translate = "0px 0";
-      el.style.opacity = "1";
     }
     window.setTimeout(() => clear(els), 260);
   };
@@ -338,6 +376,9 @@ export function installPageSwipe(
   };
 
   const onDown = (e: PointerEvent) => {
+    // 1.7.97: a press inside the one-frame deferral window runs the pending switch first, so
+    // the new gesture starts on the new screen and the switch never lands mid-gesture.
+    if (deferredStep) deferredStep();
     const mouse = e.pointerType === "mouse";
     if (mouse && (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return; // right/middle/modified: not a swipe
     if (g && (mouse || g.mouse)) { // a mouse has one pointer: a new press means the last release was missed; drop it, start fresh
@@ -381,7 +422,7 @@ export function installPageSwipe(
       g.axis = "x";
       if (!reducedMotion()) {
         g.els = movers(host);
-        for (const el of g.els) { el.style.transition = "none"; el.style.willChange = "translate, opacity"; }
+        for (const el of g.els) { el.style.transition = "none"; el.style.willChange = "translate"; }
         // 1.5.59: stage the neighbor's clone beside the page, if this drag is a tab switch and a
         // faithful clone of that tab is in the vault. From here it follows the same offset.
         if (opts.kind() === "route" && opts.neighbor) {
@@ -439,6 +480,7 @@ export function installPageSwipe(
     const els = st.els;
     if (!kind) { if (els.length) springBack(els); springSlab(st.slab, st.width); return; }
     if (!els.length) { // reduced motion: switch at once
+      if (kind === "route") snapshotPage(host);
       opts.commit(dir);
       return;
     }
@@ -446,13 +488,19 @@ export function installPageSwipe(
     // reversed past center staged the wrong side: drop that clone, the 1.5.58 entrance covers it).
     const slab = st.slab && st.slab.dir === dir ? st.slab : null;
     if (st.slab && !slab) st.slab.wrap.remove();
+    // 1.7.97: the vault clone of the screen being left is taken NOW, at rest, before the exit
+    // styles below are applied to it (1.7.96 took it inside the deferred step, after the exit
+    // had started and possibly while the screen was still mounting: the bridge later staged
+    // that state over the real screen).
+    if (kind === "route") snapshotPage(host);
     // The page leaves the way the finger went; a new screen is switched to at once, the other Estudio view after the exit.
     const now = parseFloat(els[0]!.style.translate) || 0;
     const out = `${(now - dir * Math.max(60, st.width * 0.18)).toFixed(1)}px 0`;
     for (const el of els) {
-      el.style.transition = "translate .12s cubic-bezier(.4, 0, 1, 1), opacity .12s ease-in";
+      // 1.7.97: the exit is translate only — the page leaves SOLID (it used to also fade to
+      // opacity 0, the veil in Oscar's screenshots).
+      el.style.transition = "translate .12s cubic-bezier(.4, 0, 1, 1)";
       el.style.translate = out;
-      el.style.opacity = "0";
     }
     pending = { dir, at: Date.now(), off: now, bridge: !!slab };
     if (kind === "route") {
@@ -463,16 +511,21 @@ export function installPageSwipe(
       // task cannot reach the compositor until the task ends, so the sheet stood frozen where the finger
       // left it for the whole mount. Now one frame is painted first (the glide and the exit are handed to
       // the compositor), and the switch runs right after it, so they keep moving while the screen mounts.
-      afterNextPaint(() => {
-        // Leaving this tab: keep its clone in the vault for the way back (1.5.60), before the switch removes it.
-        snapshotPage(host);
+      // 1.7.97: only the switch itself is deferred (the snapshot already happened above). The
+      // step is kept in deferredStep so a new press landing inside the one-frame window flushes
+      // it first (see onDown): a switch never fires in the middle of the next gesture.
+      const step = () => {
+        if (deferredStep !== step) return;
+        deferredStep = null;
         opts.commit(dir);
         // The old screen is unmounted by the switch; if it stays (something kept it), it comes back.
         window.setTimeout(() => {
           const left = els.filter((el) => el.isConnected);
           if (left.length && host.isConnected) { pending = null; springBack(left); }
         }, 900);
-      });
+      };
+      deferredStep = step;
+      afterNextPaint(step);
       return;
     }
     window.setTimeout(() => {
