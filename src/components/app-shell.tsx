@@ -433,8 +433,9 @@ export function AppShell({
   }, [mainEl]);
 
   // 1.5.06: the screen-to-screen swipe follows the finger and starts anywhere (lib/page-swipe.ts). Phone: always (not in a
-  // split); tablet/computer: one screen only; touch, pen and (1.5.07) a mouse drag with the primary button. Hoy · Agenda · Clientes · Cobros ·
-  // Estudio wrap around; on Estudio a swipe flips Estudio <-> Asesor and never leaves the tab (1.4.83).
+  // split); tablet/computer: one screen only; touch, pen and (1.5.07) a mouse drag with the primary button.
+  // 1.8.01 (Oscar): the wrap-around tab swipe is gone — the tabs stay built, so a tap lands at once; the
+  // only swipe left flips Estudio <-> Asesor inside the Estudio tab (1.4.83) and never leaves it.
   const [columnEl, setColumnEl] = useState<HTMLElement | null>(null);
   const swipeOn = !embedded && !split;
   const swipeLive = useRef({ pathname, navigate });
@@ -442,9 +443,10 @@ export function AppShell({
   useEffect(() => {
     if (!columnEl || !swipeOn) return;
     const kindOf = () => {
+      // 1.8.01 (Oscar): the main tabs no longer switch by swiping — a tap lands at once because the
+      // tabs stay built (lib/keep-tabs.tsx). The one swipe left is Estudio <-> Asesor, inside Estudio.
       const here = swipeLive.current.pathname;
-      if (here === "/estadisticas") return "flip" as const;
-      return (tabs as readonly string[]).includes(here) ? ("route" as const) : null;
+      return here === "/estadisticas" ? ("flip" as const) : null;
     };
     return installPageSwipe(columnEl, {
       canStart: () => kindOf() !== null,

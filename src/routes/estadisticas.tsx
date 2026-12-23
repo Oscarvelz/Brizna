@@ -259,12 +259,12 @@ function EstadisticasPage() {
       <ScrollTop />
       <StudyToggle view={view} onChange={setView} />
       {mounted.asesor ? (
-        <div hidden={view !== "asesor"}>
+        <div data-study-view="asesor" hidden={view !== "asesor"}>
           {asesorBody}
         </div>
       ) : null}
       {mounted.estudio ? (
-      <div hidden={view !== "estudio"}>
+      <div data-study-view="estudio" hidden={view !== "estudio"}>
       {estudioBody}
       </div>
       ) : null}

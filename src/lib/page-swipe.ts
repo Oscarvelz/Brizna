@@ -120,6 +120,8 @@ type Gesture = {
   els: HTMLElement[];
   /** The neighbor on this side of the page, or null when it is not built yet (or this drag flips Estudio). */
   next: { tab: string; dir: SwipeDir; els: HTMLElement[] } | null;
+  /** 1.8.01: on a flip drag, the other Estudio/Asesor view staged beside the current one (both ride 1:1). */
+  flip: { cur: HTMLElement; inc: HTMLElement } | null;
   /** Finger travel spent on recognising the drag: left out, so the page starts from rest instead of jumping. */
   slop: number;
   width: number;
@@ -173,6 +175,43 @@ function stage(dir: SwipeDir) {
   g.next = { tab, dir, els };
 }
 
+/* 1.8.01 (Oscar: the Estudio <-> Asesor swipe stays, and more fluid): until now the flip dragged the
+ * current view into empty space and cut to the other one standing still — the other view is display:none
+ * until the switch. Here it is staged beside the current one for the length of the drag (taken out of
+ * flow over the current view's exact place, one page wide), both sheets ride the finger 1:1, and the
+ * switch at the end only swaps which one is hidden. If the other view is not built yet, the drag keeps
+ * the old behaviour (the current view's parts glide out, then the switch). */
+function stageFlip(host: HTMLElement) {
+  if (!g) return;
+  const views = host.querySelectorAll<HTMLElement>("[data-study-view]");
+  if (views.length !== 2) return;
+  const cur = views[0]!.hidden ? views[1]! : views[0]!;
+  const inc = views[0]!.hidden ? views[0]! : views[1]!;
+  if (cur.hidden || !inc.hidden) return;
+  inc.hidden = false;
+  inc.style.position = "absolute";
+  inc.style.top = `${cur.offsetTop}px`;
+  inc.style.left = `${cur.offsetLeft}px`;
+  inc.style.width = `${cur.offsetWidth}px`;
+  inc.style.margin = "0";
+  inc.style.transition = "none";
+  inc.style.willChange = "translate";
+  g.flip = { cur, inc };
+  g.els = [cur];
+}
+
+/** Puts a staged flip view back: into the flow at rest when the switch landed, hidden again when it did not. */
+function settleFlip(pair: { cur: HTMLElement; inc: HTMLElement }, committed: boolean) {
+  const { inc } = pair;
+  clear([inc]);
+  inc.style.position = "";
+  inc.style.top = "";
+  inc.style.left = "";
+  inc.style.width = "";
+  inc.style.margin = "";
+  if (!committed) inc.hidden = true;
+}
+
 function paint() {
   if (!g) return;
   g.frame = 0;
@@ -182,11 +221,13 @@ function paint() {
   // 1.7.97 (Oscar, watching Facebook's transitions): NO FADE anywhere in the switch: translate only, solid the whole way.
   shift(g.els, off);
   if (g.next) shift(g.next.els, off + g.next.dir * g.width);
+  if (g.flip) shift([g.flip.inc], off + (off < 0 ? g.width : -g.width));
 }
 
-function springBack(els: HTMLElement[], next: Gesture["next"], width: number) {
+function springBack(els: HTMLElement[], next: Gesture["next"], width: number, flip?: Gesture["flip"], flipSide = 1) {
   glide(els, 0, 200);
   if (next) glide(next.els, next.dir * width, 200);
+  if (flip) glide([flip.inc], flipSide * width, 200);
   let done = false;
   const settle = () => {
     if (done) return;
@@ -194,6 +235,7 @@ function springBack(els: HTMLElement[], next: Gesture["next"], width: number) {
     if (landing === settle) landing = null;
     clear(els);
     if (next) { clear(next.els); unstageTab(next.tab); }
+    if (flip) settleFlip(flip, false);
   };
   landing = settle;
   window.setTimeout(settle, 220);
@@ -219,11 +261,12 @@ function end() {
 /** The drag ends without a switch: everything goes back where it was. */
 function giveUp() {
   if (!g) return;
-  const { els, next, width, axis } = g;
+  const { els, next, width, axis, flip, off } = g;
   end();
   if (axis !== "x") return;
   suppressUntil = performance.now() + 400;
-  if (els.length) springBack(els, next, width);
+  if (els.length) springBack(els, next, width, flip, off < 0 ? 1 : -1);
+  else if (flip) settleFlip(flip, false);
 }
 
 const onBlur = () => giveUp();
@@ -244,7 +287,7 @@ function onDown(e: PointerEvent) {
   if (!e.isPrimary || !opts.canStart()) return;
   if (!mouse && (e.clientX < EDGE_PX || e.clientX > window.innerWidth - EDGE_PX)) return;
   if (swipeBlocked(host, e.target as Element, mouse)) return;
-  g = { id: e.pointerId, host, mouse, x: e.clientX, y: e.clientY, t: e.timeStamp, axis: null, els: [], next: null, slop: 0, off: 0, width: host.clientWidth || window.innerWidth, samples: [{ x: e.clientX, t: e.timeStamp }], dx: 0, frame: 0 };
+  g = { id: e.pointerId, host, mouse, x: e.clientX, y: e.clientY, t: e.timeStamp, axis: null, els: [], next: null, flip: null, slop: 0, off: 0, width: host.clientWidth || window.innerWidth, samples: [{ x: e.clientX, t: e.timeStamp }], dx: 0, frame: 0 };
   window.addEventListener("pointermove", onMove, true);
   window.addEventListener("pointerup", onUp, true);
   window.addEventListener("pointercancel", onCancel, true);
@@ -265,7 +308,8 @@ function onMove(e: PointerEvent) {
     g.host = live.host; // the shell may have changed under a finger that landed during a switch
     g.slop = Math.sign(dx) * Math.min(Math.abs(dx), LOCK_PX);
     if (!reducedMotion()) {
-      g.els = movers(g.host);
+      if (live?.opts.kind() === "flip") stageFlip(g.host);
+      if (!g.flip) g.els = movers(g.host);
       for (const el of g.els) { el.style.transition = "none"; el.style.willChange = "translate"; }
       stage(dx < 0 ? 1 : -1);
     }
@@ -311,6 +355,22 @@ function onUp(e: PointerEvent) {
   if (!els.length) { opts.commit(dir); return; } // reduced motion (or an empty page): switch at once
 
   if (kind === "flip") {
+    const flip = st.flip;
+    if (flip) {
+      // 1.8.01: both sheets ride the rest of the way together at the finger's speed, and the switch
+      // lands when the incoming view is already at rest — it only swaps which view is hidden.
+      const left = width - Math.abs(st.off);
+      const ms = Math.round(Math.min(170, Math.max(80, left / Math.max(1.8, Math.abs(v)))));
+      glide(els, -dir * width, ms);
+      glide([flip.inc], 0, ms);
+      window.setTimeout(() => {
+        opts.commit(dir);
+        clear(els);
+        settleFlip(flip, true);
+        markSwipeLanding();
+      }, ms + 10);
+      return;
+    }
     glide(els, st.off - dir * Math.max(60, width * 0.18), 120, "cubic-bezier(.4, 0, 1, 1)");
     window.setTimeout(() => {
       opts.commit(dir);
@@ -376,10 +436,11 @@ export function installPageSwipe(host: HTMLElement, opts: SwipeOpts): () => void
   document.addEventListener("selectstart", onSelectStart, true);
   return () => {
     if (g?.host === host && g.axis === "x") {
-      const { els, next } = g;
+      const { els, next, flip } = g;
       end();
       clear(els);
       if (next) { clear(next.els); unstageTab(next.tab); }
+      if (flip) settleFlip(flip, false);
     }
     if (live === mine) live = null;
     host.removeEventListener("pointerdown", onDown, true);
