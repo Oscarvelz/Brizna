@@ -19,6 +19,17 @@ export function useScrollBars({ scroller, header, dock, pinned = false }: Bars) 
     let dockTravel = 0;
     let raf = 0;
     let lastTs = 0;
+    // The floating buttons that ride with the dock. The drop used to be written on <html>: a variable there is inherited by
+    // every element, so each frame of a scroll re-matched the whole page. Now only its few readers get it.
+    const riders = new Set<HTMLElement>();
+    let dropped = "";
+    const publishDrop = (px: number) => {
+      const value = `${px.toFixed(2)}px`;
+      if (value === "0.00px" && dropped === "") return;
+      dropped = value;
+      for (const el of document.querySelectorAll<HTMLElement>('[class*="--bz-dock-drop"]')) riders.add(el);
+      for (const el of riders) el.style.setProperty("--bz-dock-drop", value);
+    };
 
     const measureHeader = () => {
       if (!header) return 0;
@@ -64,7 +75,7 @@ export function useScrollBars({ scroller, header, dock, pinned = false }: Bars) 
         // bajan; cuando vuelve, suben con él.
         // Un escritorio display:none (dividido/teclado) mide 0: publica 0 y los botones
         // quedan en su sitio de siempre.
-        document.documentElement.style.setProperty("--bz-dock-drop", `${(dock.offsetHeight > 0 ? dockVisual : 0).toFixed(2)}px`);
+        publishDrop(dock.offsetHeight > 0 ? dockVisual : 0);
       }
       if (Math.abs(headerTarget - headerVisual) > 0.2 || Math.abs(dockTarget - dockVisual) > 0.2) {
         raf = requestAnimationFrame(step);
@@ -105,7 +116,7 @@ export function useScrollBars({ scroller, header, dock, pinned = false }: Bars) 
       header?.classList.remove("is-away");
       dock?.style.removeProperty("transform");
       dock?.classList.remove("is-away");
-      if (dock) document.documentElement.style.removeProperty("--bz-dock-drop");
+      for (const el of riders) el.style.removeProperty("--bz-dock-drop");
     };
   }, [scroller, header, dock, pinned]);
 }

@@ -18,6 +18,12 @@ type Job = { steps: MeasureStep[]; apply?: () => void };
 /** A job handed to measureTogether. */
 export type MeasureJob = Job;
 
+/** A card the browser has not laid out yet (below the first screen of a tab that just opened, see .is-lazy): reading it would
+ *  force that layout now. The observer calls again when the card is really drawn. */
+export function offscreen(el: Element): boolean {
+  return typeof el.checkVisibility === "function" && !el.checkVisibility({ contentVisibilityAuto: true });
+}
+
 let micro: Job[] = [];
 let microQueued = false;
 let frame: Job[] = [];

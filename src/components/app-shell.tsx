@@ -24,7 +24,8 @@ import {
 } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useBackClose } from "@/lib/back-close";
-import { installPageSwipe, playPendingSlide } from "@/lib/page-swipe";
+import { installPageSwipe } from "@/lib/page-swipe";
+import { useShellPath } from "@/lib/keep-tabs";
 import { BrandMark } from "@/components/brand-mark";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ExportSheet, useExportLaunch } from "@/components/export-center";
@@ -185,7 +186,7 @@ export function AppShell({
   titleFull?: boolean;
   titleTight?: boolean;
 }) {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const pathname = useShellPath();
   const navigate = useNavigate();
   const pane = usePane();
   const embedded = pane !== null;
@@ -448,14 +449,13 @@ export function AppShell({
     return installPageSwipe(columnEl, {
       canStart: () => kindOf() !== null,
       kind: kindOf,
-      // 1.5.59: the vault key of the tab a drag in this direction would land on (the bridge clone).
+      // The tab a drag in this direction would land on (lib/keep-tabs.tsx shows it beside the page).
       neighbor: (dir) => {
         const here = swipeLive.current.pathname;
         if (here === "/estadisticas") return null;
         const index = tabs.indexOf(here as (typeof tabs)[number]);
         if (index < 0) return null;
-        const target = tabs[(index + dir + tabs.length) % tabs.length];
-        return target === "/" ? "hoy" : target.slice(1);
+        return tabs[(index + dir + tabs.length) % tabs.length] ?? null;
       },
       commit: (dir) => {
         const { pathname: here, navigate: go } = swipeLive.current;
@@ -467,7 +467,6 @@ export function AppShell({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [columnEl, swipeOn]);
-  useLayoutEffect(() => playPendingSlide(columnEl), [columnEl, pathname]);
 
   const column = (index: number) => (
         <div

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { useBuiltAhead } from "@/lib/keep-tabs";
 
 /* 1.5.56 — the two-beat mount. A page switch used to mount the WHOLE incoming page in one
  * main-thread block before its slide-in could start; that block is the hitch the finger feels
@@ -10,8 +11,11 @@ import { useEffect, useState, type ReactNode } from "react";
  * The delay is two frames plus 160 ms, so the page is whole right as the 240 ms slide settles;
  * everything deferred lives below the fold on a phone. */
 export function useBeat2(): boolean {
-  const [open, setOpen] = useState(false);
+  // A tab built ahead of time, hidden (lib/keep-tabs), is built whole: nobody is waiting for it.
+  const ahead = useBuiltAhead();
+  const [open, setOpen] = useState(ahead);
   useEffect(() => {
+    if (ahead) return;
     let inner = 0;
     let timer = 0;
     const outer = requestAnimationFrame(() => {
@@ -24,7 +28,7 @@ export function useBeat2(): boolean {
       if (inner) cancelAnimationFrame(inner);
       if (timer) window.clearTimeout(timer);
     };
-  }, []);
+  }, [ahead]);
   return open;
 }
 

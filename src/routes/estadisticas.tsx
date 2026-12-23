@@ -13,6 +13,7 @@ import { CifrasOrderButton } from "@/components/cifras-order-button";
 import { EffortWeek } from "@/components/effort-week";
 import { foldsOpen, setFoldsOpen } from "@/components/fold";
 import { AppShell, TitleSearch } from "@/components/app-shell";
+import { keepable } from "@/lib/keep-tabs";
 import { ScrollTop } from "@/components/scroll-top";
 import { todayISO } from "@/lib/dates";
 import { useCifraRank } from "@/lib/cifras-order";
@@ -31,7 +32,7 @@ function foldedUntil(): number {
   }
 }
 
-export const Route = createFileRoute("/estadisticas")({ component: EstadisticasPage });
+export const Route = createFileRoute("/estadisticas")({ component: keepable("/estadisticas", EstadisticasPage) });
 
 type StudyView = "estudio" | "asesor";
 const VIEW_KEY = "bz-estudio-view";

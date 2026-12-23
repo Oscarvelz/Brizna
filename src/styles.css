@@ -3452,6 +3452,24 @@ html.theme-amoled .bz-dup-group, html.theme-dark[data-palette="grafito"] .bz-dup
 
 /* 1.5.06: the shell column takes sideways drags itself (screen-to-screen swipe, lib/page-swipe.ts); vertical scroll and pinch stay the browser's. */
 .bz-swipe-host { touch-action: pan-y pinch-zoom; }
+/* The kept tab shown beside the finger (lib/keep-tabs.tsx): laid out over the screen at its top, only its page visible;
+   the bars on screen stay the live page's, except when they are scrolled away. */
+/* Visibility is set on the few parts that hide, never on the whole tab: switching it there would restyle every element. */
+.bz-tab-host.is-staged { position: fixed; inset: 0; z-index: 20; overflow: hidden; pointer-events: none; }
+.bz-tab-host.is-staged > .pod-root { background: transparent; }
+.bz-tab-host.is-staged .pod-dock, .bz-tab-host.is-staged .bz-rail, .bz-tab-host.is-staged .fixed,
+.bz-tab-host.is-staged:not(.with-header) .pod-header { visibility: hidden; }
+@media (max-width: 767px) {
+  .bz-tab-host.is-lazy .bz-vg > :nth-child(n + 5) { content-visibility: auto; contain-intrinsic-size: auto 11rem; }
+  .bz-tab-host.is-lazy .bz-far { content-visibility: auto; contain-intrinsic-size: auto 24rem; }
+}
+.bz-tab-host.is-still .alive-page *,
+.bz-tab-host.is-still .alive-page *::before,
+.bz-tab-host.is-still .alive-page *::after {
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+}
 
 /* Los clusters de Ajustes (Oscar, 2026-11-14, a su «Me encanta demasiado»:
    la pantalla se agrupa en bandejas como en Vela). La separación con los

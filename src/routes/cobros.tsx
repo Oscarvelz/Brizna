@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState, type ReactNode, useRef } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { AppShell } from "@/components/app-shell";
+import { keepable, useTabSearch } from "@/lib/keep-tabs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ContactIcons } from "@/components/contact-icons";
 import { DensityScope, DensityToggle, useDensity, useQuadCols } from "@/components/density-toggle";
@@ -61,13 +62,13 @@ const cobrosSearch = z.object({
 
 export const Route = createFileRoute("/cobros")({
   validateSearch: (s) => cobrosSearch.parse(s),
-  component: function CobrosRoute() {
+  component: keepable("/cobros", function CobrosRoute() {
     return (
       <DensityScope scope="cobros">
         <CobrosPage />
       </DensityScope>
     );
-  },
+  }),
 });
 
 type CobrosView = NonNullable<z.infer<typeof cobrosSearch>["view"]>;
@@ -75,7 +76,7 @@ type OwingSort = "amount" | "name" | "cut" | "late";
 
 function CobrosPage() {
   const tx = useTx();
-  const { view: viewParam } = Route.useSearch();
+  const { view: viewParam } = useTabSearch<z.infer<typeof cobrosSearch>>("/cobros");
   const view: CobrosView = viewParam ?? "owing";
   const density = useDensity();
   const cols = useQuadCols();

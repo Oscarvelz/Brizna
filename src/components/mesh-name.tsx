@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { measureSoon, measureTogether, type MeasureJob } from "@/lib/measure-batch";
+import { measureSoon, measureTogether, offscreen, type MeasureJob } from "@/lib/measure-batch";
 import type { QuadCols } from "@/lib/density";
 import { cn } from "@/lib/utils";
 
@@ -121,9 +121,14 @@ export function MeshNameUniform({ name, cols, className, size, fit }: { name: st
   const [step, setStep] = useState(0);
   const [two, setTwo] = useState(false);
   const box = useRef<HTMLSpanElement | null>(null);
+  // What the last finished check saw. A kept tab (lib/keep-tabs) runs its effects again on every visit; a name already
+  // measured for the same text does not measure again (the shared observer still re-checks it if its room changed).
+  const seen = useRef<{ what: string; sig: string; need: number } | null>(null);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    const what = `${full}|${cols}|${fit ? 1 : 0}`;
+    const known = seen.current?.what === what ? seen.current : null;
     const host = fit ? (el.closest("[data-name-room]") as HTMLElement | null) : null;
     const roomOf = () => {
       if (!host) return el.clientWidth;
@@ -139,7 +144,7 @@ export function MeshNameUniform({ name, cols, className, size, fit }: { name: st
     // card on the screen (lib/measure-batch.ts), so N names cost a few page layouts instead of several each.
     // Each read is the read it always was; the twins are one per form instead of one reused, which measures the
     // same spans. A re-check whose inputs (room, font, view scale) did not change stops after its first read.
-    let last = "";
+    let last = known?.sig ?? "";
     const job = (): MeasureJob => {
       let room = 0;
       let view: Element = document.body;
@@ -157,7 +162,7 @@ export function MeshNameUniform({ name, cols, className, size, fit }: { name: st
       const steps = [
         // read: the room
         () => {
-          if (!el.isConnected) return false;
+          if (!el.isConnected || offscreen(el)) return false;
           room = roomOf();
           if (!room || room < 0) return false;
         },
@@ -231,6 +236,7 @@ export function MeshNameUniform({ name, cols, className, size, fit }: { name: st
           need = w > room + 0.5 ? Math.max(0.6, Math.floor(((room - 1) / w) * 100) / 100) : 1;
           if (fit) t = !!forms[i]![1] && oneLine > room + 0.5;
           last = sig;
+          seen.current = { what, sig, need };
         },
         // write: twins go; the view scale takes this card's need
         () => {
@@ -248,8 +254,9 @@ export function MeshNameUniform({ name, cols, className, size, fit }: { name: st
       };
       return { steps: [...steps], apply };
     };
-    const first = job();
-    const cancelFirst = measureSoon(first.steps, first.apply);
+    const first = known ? null : job();
+    const cancelFirst = first ? measureSoon(first.steps, first.apply) : () => undefined;
+    if (known && known.need < 1) viewScale(el.closest("main") ?? el.parentElement ?? document.body, el, known.need);
     const unwatch = watchSize([el, ...(host ? [host] : [])], job);
     // the name box too: a web font that arrives late changes its width (and so whether it needs 2 lines);
     // fonts already loaded: nothing can arrive, and the first check above already ran with them

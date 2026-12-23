@@ -10,6 +10,7 @@ import { htmlToNote } from "@/components/rich-notes";
 import { HoyLayout } from "@/components/hoy-clients";
 import { SampleTryButton } from "@/components/sample-data";
 import { AppShell } from "@/components/app-shell";
+import { keepable } from "@/lib/keep-tabs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { OffDayDialog, shiftToMonday, useRareDay } from "@/components/off-day-ask";
 import { DensityScope, DensityToggle, useDensity, useQuadCols } from "@/components/density-toggle";
@@ -38,13 +39,13 @@ import { STOP_REASONS } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
-  component: function HomeRoute() {
+  component: keepable("/", function HomeRoute() {
     return (
       <DensityScope scope="hoy">
         <Home />
       </DensityScope>
     );
-  },
+  }),
 });
 
 function Home() {

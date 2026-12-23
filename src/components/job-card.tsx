@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Ban, Check, Clock, GripVertical, MapPin, Phone, Pin, RotateCcw, Scissors, TriangleAlert } from "lucide-react";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { measureNextFrame, measureSoon } from "@/lib/measure-batch";
+import { measureNextFrame, measureSoon, offscreen } from "@/lib/measure-batch";
 import { toast } from "sonner";
 import { AddressLine, hasAddress } from "@/components/address-line";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -1228,9 +1228,14 @@ export function FitLine({ forms, className, underName, lastResort, sizes }: { fo
   const ref = useRef<HTMLParagraphElement | null>(null);
   const all = lastResort && lastResort !== forms[forms.length - 1] ? [...forms, lastResort] : forms;
   const key = all.join("|");
+  // What the last finished check saw: a kept tab (lib/keep-tabs) runs its effects again on every visit, and a line already
+  // fitted, with the same text and the same boxes, does not measure again.
+  const seen = useRef<{ what: string; sig: string; boxes: string } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    const what = `${key}#${underName ? 1 : 0}#${sizes?.join(",") ?? ""}`;
+    const known = seen.current?.what === what ? seen.current : null;
     const nameEl = underName ? (el.previousElementSibling?.querySelector("[data-card-name]") as HTMLElement | null) : null;
     // 1.4.68 fix (Oscar: the subline trembled): measure every option from the BASE font, never from the
     // size picked last time (the twin used to inherit it, so 0.8125rem and the normal size kept flipping),
@@ -1238,7 +1243,7 @@ export function FitLine({ forms, className, underName, lastResort, sizes }: { fo
     // changes (hysteresis), so a pick can never feed the next measurement.
     // 1.7.96: the same measurement, in phases shared with every other card on the screen (lib/measure-batch.ts):
     // each read below is the read it always was, but the whole screen pays a few page layouts instead of ~5 per card.
-    let last = "";
+    let last = known?.sig ?? "";
     const options: { i: number; rem: number | null }[] = sizes
       ? forms.flatMap((_, i) => [{ i, rem: null }, ...sizes.map((rem) => ({ i, rem }))])
       : forms.map((_, i) => ({ i, rem: null }));
@@ -1257,7 +1262,7 @@ export function FitLine({ forms, className, underName, lastResort, sizes }: { fo
       const list = [
         // read: the room, and the name's font
         () => {
-          if (!el.isConnected || !el.clientWidth) return false;
+          if (!el.isConnected || offscreen(el) || !el.clientWidth) return false;
           room = el.getBoundingClientRect().width - 1;
           if (nameEl && nameEl.isConnected) nameFont = getComputedStyle(nameEl).font;
         },
@@ -1285,6 +1290,7 @@ export function FitLine({ forms, className, underName, lastResort, sizes }: { fo
           const sig = `${Math.round(room)}|${Number.isFinite(nameW) ? Math.round(nameW) : "x"}`;
           if (sig === last) return false;
           last = sig;
+          seen.current = { what, sig, boxes: seen.current?.what === what ? seen.current.boxes : "" };
           twins = options.map((o) => {
             const twin = document.createElement("span");
             twin.style.cssText = "position:absolute;visibility:hidden;left:-9999px;top:0;white-space:nowrap";
@@ -1322,10 +1328,14 @@ export function FitLine({ forms, className, underName, lastResort, sizes }: { fo
       };
       return { list, apply };
     };
-    const first = steps();
-    const cancelFirst = measureSoon(first.list, first.apply);
+    const first = known ? null : steps();
+    const cancelFirst = first ? measureSoon(first.list, first.apply) : () => undefined;
     let cancel: (() => void) | null = null;
-    const ro = new ResizeObserver(() => {
+    const ro = new ResizeObserver((entries) => {
+      const boxes = entries.map((e) => Math.round(e.contentRect.width)).join(",");
+      const same = seen.current?.what === what && seen.current.boxes === boxes;
+      if (seen.current?.what === what) seen.current.boxes = boxes;
+      if (same) return;
       if (cancel) return; // one pending re-fit at a time, as the old single rAF
       const again = steps();
       cancel = measureNextFrame(again.list, () => { cancel = null; again.apply(); });

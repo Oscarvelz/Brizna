@@ -172,6 +172,19 @@ export function applyAppearance(patch?: Partial<Appearance>) {
   const palette = useNight ? next.night : next.day;
   const root = document.documentElement;
   const amoled = useNight && palette === "amoled";
+  const named = amoled || (!useNight && palette === "jardin") ? undefined : palette;
+  const scheme = useNight ? "dark" : "light";
+  // Every screen asks for the look when it opens, and it is nearly always the one already on. Touching <html> and flushing
+  // it re-matched the style of the whole page, twice per screen change: 100-180 ms each on a slow phone.
+  if (
+    root.classList.contains("theme-amoled") === amoled &&
+    root.classList.contains("theme-dark") === (useNight && !amoled) &&
+    root.dataset.palette === named &&
+    root.style.colorScheme === scheme
+  ) {
+    paintStatusBar(statusBarColor(useNight, palette));
+    return next;
+  }
   // 1.5.16 (Oscar — Ventory's day/night lesson, ported at his word): at the flip NO color transitions.
   // Brizna's component rules carry .15–.28 s color transitions for press/hover; left alone at the flip,
   // each piece drifts to the new palette on its own clock while the background snaps — the change

@@ -2,6 +2,7 @@
 // and saved in IndexedDB, so every screen works with no internet.
 import { PGlite } from "@electric-sql/pglite";
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
+import { readsMayRun } from "@/lib/calm";
 import { deviceTZ } from "@/lib/dates";
 import { setFlushFailed } from "@/lib/flush-state";
 import { quarantineOutbox } from "@/lib/offline-queue";
@@ -294,6 +295,7 @@ function toSql(pg: PGlite): Sql {
       const tr = (globalThis as any).__bzQTrace as unknown[] | undefined;
       const t0 = tr ? performance.now() : 0;
       if (WRITE_RE.test(text)) markWrite();
+      else await readsMayRun();
       const r = await pg.query<T>(text, params);
       if (tr) tr.push([Math.round(performance.now() - t0), text.replace(/\s+/g, " ").slice(0, 90)]);
       return r;

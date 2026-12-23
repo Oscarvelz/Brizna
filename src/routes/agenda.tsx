@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { AppShell } from "@/components/app-shell";
+import { keepable, useTabSearch } from "@/lib/keep-tabs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DensityScope, DensityToggle, useDensity, useQuadCols } from "@/components/density-toggle";
 import { OffDayDialog, shiftToMonday, useRareDay } from "@/components/off-day-ask";
@@ -64,13 +65,13 @@ const searchSchema = z.object({
 
 export const Route = createFileRoute("/agenda")({
   validateSearch: (s) => searchSchema.parse(s),
-  component: function AgendaRoute() {
+  component: keepable("/agenda", function AgendaRoute() {
     return (
       <DensityScope scope="agenda">
         <AgendaPage />
       </DensityScope>
     );
-  },
+  }),
 });
 
 const FILTERS: { value: Exclude<JobListFilter, "all">; on: string }[] = [
@@ -92,7 +93,7 @@ function postponedJob(job: JobRow) {
 
 function AgendaPage() {
   const tx = useTx();
-  const search = Route.useSearch();
+  const search = useTabSearch<z.infer<typeof searchSchema>>("/agenda");
   const density = useDensity();
   const cols = useQuadCols();
   const now = monthParts(todayISO());
@@ -200,12 +201,12 @@ function AgendaPage() {
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
   }, [pinnedOff, offOpen]);
-  const skipFold = useRef(true);
+  // Compared by value, not "first run": a kept tab (lib/keep-tabs) runs its effects again on every visit.
+  const foldFor = useRef(`${filter}|${range}|${pinnedOff}`);
   useEffect(() => {
-    if (skipFold.current) {
-      skipFold.current = false;
-      return;
-    }
+    const now = `${filter}|${range}|${pinnedOff}`;
+    if (foldFor.current === now) return;
+    foldFor.current = now;
     if (pinnedOff) return;
     setOffOpen(false);
     try {
@@ -754,7 +755,7 @@ function AgendaPage() {
                   const weekCount = list.filter((row) => startOfWeekISO(row.date) === week).reduce((sum, row) => sum + row.items.length, 0);
                   const reorder = filter === "pending" && items.length > 1;
                   return (
-                    <section key={date} id={`ag-dia-${date}`}>
+                    <section key={date} id={`ag-dia-${date}`} className={index > 0 ? "bz-far" : undefined}>
                       {week !== prevWeek ? (
                         <div className="bz-wk mb-2" role="group" aria-label={tx(`Semana del ${formatDay(week, "d 'de' MMMM")}`, `Week of ${formatDay(week, "MMMM d")}`)}>
                           {/* 1.4.72: each week its own bubble: day-range badge + title + yards pill on one line. */}

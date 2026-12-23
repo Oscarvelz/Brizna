@@ -18,6 +18,9 @@
  * Sections holding position: fixed elements (FABs, scrims) are not moved
  * themselves (a moved parent would drag them along); their other children are. */
 
+import { holdReads, setDragging } from "@/lib/calm";
+import { onTabSwap, stageTab, unstageTab } from "@/lib/keep-tabs";
+
 export type SwipeDir = 1 | -1; // 1 = next (finger to the left), -1 = previous
 export type SwipeKind = "route" | "flip";
 
@@ -27,7 +30,7 @@ const FIXED = ".fixed, .bz-float, .wx, .wx-flies, [data-fixed]";
 export const EDGE_PX = 24;
 export const LOCK_PX = 10;
 export const LOCK_RATIO = 1.3;
-export const FLICK_V = 0.45; // px/ms
+export const FLICK_V = 0.3; // px/ms
 export const FLICK_MIN = 18; // px
 export const LONG_PRESS_MS = 450;
 export function commitDistance(width: number) {
@@ -73,151 +76,10 @@ function movers(host: HTMLElement): HTMLElement[] {
 }
 
 const EASE = "cubic-bezier(.22, 1, .36, 1)";
-let pending: { dir: SwipeDir; at: number; off: number; bridge: boolean } | null = null;
 
-/* 1.5.59 — the integrated sheet (Oscar, three rounds of screenshots of the same defect: the page
- * dragged aside, a black strip beside it, the next page arriving only later). The strip is empty
- * because the neighbor screen does not exist until the finger lets go and the router mounts it.
- * The bridge: every time a tab screen is LEFT by a committed swipe, a faithful clone of it is kept
- * in a small vault. On the next drag toward that tab, the clone is staged beside the live page and
- * follows the same offset, so the strip is the neighbor itself, moving as one sheet. At release
- * the clone glides the rest of the way on the compositor — it keeps moving even while the main
- * thread is busy mounting the real screen underneath — and once the real screen has painted, a
- * hard cut hands over to it (1.7.97: the handover was a 100 ms crossfade until Oscar's phone
- * showed it as two screens ghosting; there is no fade anywhere in the switch now). The follow,
- * the lock, the thresholds and the exit are exactly as they were; this only fills the strip and
- * covers the mount. A tab never visited in this session has no clone yet and enters the 1.5.58
- * way. */
-const SNAP_MAX_AGE = 5 * 60_000;
-const vault = new Map<string, { node: HTMLElement; at: number }>();
-/* 1.7.97: when the current screen was mounted (stamped by playPendingSlide on every route
- * change). A snapshot taken while the screen is still mounting its second beat would keep a
- * PARTIAL clone in the vault, and the bridge would later stage that half-built screen over the
- * real one (Oscar's phone screenshots, 2026-12-18: a Hoy clone with only the first-beat cards).
- * snapshotPage refuses while the screen is younger than SNAP_MIN_AGE and keeps the older clone. */
-const SNAP_MIN_AGE = 600;
-let routeStamp = { key: "", at: 0 };
-let bridge: { wrap: HTMLElement; mounted: boolean; glided: boolean; done: boolean; land?: () => void } | null = null;
-
-function routeKey(): string {
-  const h = window.location.hash.replace(/^#\/?/, "").split("/")[0];
-  return h || "hoy";
-}
-
-/** Keep a faithful, inert clone of the screen being left. Ids are stripped (the real screen's code
- * must never find the clone) and the drag's inline transforms are stripped (it must stage at rest).
- * 1.7.97: called from the release handler BEFORE the exit styles are applied, so the clone is the
- * settled screen the user was reading, never the screen mid-exit; and refused while the screen is
- * still mounting (see SNAP_MIN_AGE), so a rushed pass-through cannot poison the vault. */
-function snapshotPage(host: HTMLElement) {
-  if (routeStamp.key === routeKey() && Date.now() - routeStamp.at < SNAP_MIN_AGE) return;
-  const page = host.querySelector<HTMLElement>(".alive-page");
-  if (!page) return;
-  const clone = page.cloneNode(true) as HTMLElement;
-  clone.removeAttribute("id");
-  clone.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
-  clone.querySelectorAll<HTMLElement>("[style]").forEach((n) => {
-    n.style.removeProperty("translate");
-    n.style.removeProperty("opacity");
-    n.style.removeProperty("transition");
-    n.style.removeProperty("will-change");
-  });
-  vault.set(routeKey(), { node: clone, at: Date.now() });
-  while (vault.size > 4) {
-    const oldest = vault.keys().next().value;
-    if (oldest === undefined) break;
-    vault.delete(oldest);
-  }
-}
-
-/** Stage the neighbor's clone in a fixed slab clipped to the main column, ready to follow the drag. */
-function stageSlab(host: HTMLElement, key: string): HTMLElement | null {
-  const hit = vault.get(key);
-  if (!hit || Date.now() - hit.at > SNAP_MAX_AGE) return null;
-  const main = host.querySelector<HTMLElement>("main");
-  if (!main) return null;
-  const r = main.getBoundingClientRect();
-  const wrap = document.createElement("div");
-  wrap.setAttribute("aria-hidden", "true");
-  // 1.7.97: the sheet is SOLID. The clone's own background is transparent (the app paints its
-  // backdrop outside .alive-page), so a staged clone used to let the live screen show through its
-  // translucent cards: two screens ghosting over each other whenever the handover ran long on a
-  // slow phone. Painting the wrap with the body's background makes the clone read as the screen
-  // itself, never as a veil over another one.
-  const bg = getComputedStyle(document.body).backgroundColor;
-  wrap.style.cssText = `position:fixed;left:${r.left.toFixed(1)}px;top:${r.top.toFixed(1)}px;width:${r.width.toFixed(1)}px;height:${r.height.toFixed(1)}px;overflow:hidden;pointer-events:none;z-index:20;background:${bg};`;
-  wrap.appendChild(hit.node);
-  document.body.appendChild(wrap);
-  return wrap;
-}
-
-/* 1.7.97: the handover is a HARD CUT, not a crossfade. The clone is a faithful, solid sheet of
- * the screen beneath it (same background, taken at rest), and by the time it lifts the real
- * screen has painted complete under it, so cutting straight from one to the other shows nothing.
- * The old 100 ms crossfade was the ghost in Oscar's screenshots: two screens half-visible at
- * once, stretched over a slow phone's long mount. */
-function removeSlab(wrap: HTMLElement) {
-  wrap.remove();
-}
-
-function finishBridge() {
-  if (!bridge || bridge.done || !bridge.mounted || !bridge.glided) return;
-  bridge.done = true;
-  const wrap = bridge.wrap;
-  bridge = null;
-  removeSlab(wrap);
-}
-
-function dropBridge() {
-  if (!bridge) return;
-  bridge.done = true;
-  bridge.wrap.remove();
-  bridge = null;
-}
-
-/** The clone rides the rest of the sweep on the compositor while the real screen mounts beneath it.
- * 1.5.61 (Oscar: "Estás muy cerca, pero aún le falta. Se pega un poquito… Quiero que se sienta como
- * que vuela"): the 1.5.60 landing slowed the glide with timers — but timers starve during the
- * mount's long task, so on his phone the glide still ended on schedule and the sheet stood frozen
- * until the thread freed. This landing depends on no timers: the glide is long (520 ms) with a
- * creeping ease-out tail, so the sheet is still moving whenever the mount lands; and the moment
- * the real screen signals, the landing measures the distance left — a short hop: it settles at
- * once and the hard cut hands over; a long way: it speeds up just enough to arrive in ~90 ms.
- * There is no state in which the sheet waits standing still. (The 100 ms crossfade from 1.5.60
- * was removed in 1.7.97: the handover is a cut now.) */
-function glideSlab(wrap: HTMLElement) {
-  bridge = { wrap, mounted: false, glided: false, done: false };
-  const anim = wrap.animate(
-    [{ translate: wrap.style.translate || "0px 0" }, { translate: "0px 0" }],
-    { duration: 520, easing: EASE, fill: "forwards" },
-  );
-  const mark = () => { if (bridge && bridge.wrap === wrap) { bridge.glided = true; finishBridge(); } };
-  if (anim.finished) anim.finished.then(mark, mark);
-  else window.setTimeout(mark, 600);
-  const startOff = parseFloat(wrap.style.translate) || 0;
-  const baseX = wrap.getBoundingClientRect().x - startOff;
-  bridge.land = () => {
-    if (!bridge || bridge.wrap !== wrap || bridge.done) return;
-    const dist = Math.abs(wrap.getBoundingClientRect().x - baseX);
-    if (dist <= 34) {
-      bridge.glided = true;
-      anim.cancel();
-      wrap.style.translate = "0px 0";
-      finishBridge();
-    } else {
-      anim.playbackRate = Math.min(4, Math.max(1.6, dist / 90));
-    }
-  };
-  window.setTimeout(() => {
-    if (bridge && bridge.wrap === wrap && !bridge.done) {
-      bridge.done = true;
-      bridge = null;
-      anim.cancel();
-      wrap.style.translate = "0px 0";
-      removeSlab(wrap);
-    }
-  }, 1200);
-}
+/* The neighbor beside the page is the REAL screen, not a picture of it (until 1.7.98 it was a clone, and the real one was
+ * built after the finger let go: 0.5-1.5 s on a slow phone). lib/keep-tabs.tsx keeps the five tabs built and hands over the
+ * one this drag leads to; both follow the finger 1:1, ride out together, and the switch itself only swaps them. */
 
 /** 1.7.96: run fn right after the next frame is painted (an animation started before it is then on the compositor). */
 function afterNextPaint(fn: () => void) {
@@ -227,7 +89,6 @@ function afterNextPaint(fn: () => void) {
 
 function clear(els: HTMLElement[]) {
   for (const el of els) {
-    el.getAnimations?.().forEach((a) => { if ((a as CSSAnimation).animationName === undefined) a.cancel(); });
     el.style.translate = "";
     el.style.opacity = "";
     el.style.transition = "";
@@ -235,17 +96,9 @@ function clear(els: HTMLElement[]) {
   }
 }
 
-/** The new screen (or the other Estudio view) slides in from the side the finger went to.
- * 1.5.58 (Oscar, with screenshots): the entrance used to start almost in place — 44 px out, at
- * 0.35 opacity — so at release the motion stopped, the new page faded in where it stood, and the
- * strip the finger had vacated sat empty for a beat: the "gap" after letting go. The entrance now
- * CONTINUES the sweep the finger began: the new screen starts at the distance the strip still had
- * to travel (page width minus the release offset the drag had already covered) and rides it in
- * nearly solid, like the second half of one sheet. Only this start geometry changed — the follow,
- * the lock, the thresholds and the exit are exactly as they were. */
 /* 1.7.98 (Oscar, on the 1.7.97 he liked): a page landed by DRAGGING arrives STILL. The entrance
  * breath — this function's old 240 ms ride-in plus the panels' staggered sprout/rise animations —
- * is held off for swipe-origin landings only: the flag below makes every animation inside the
+ * is held off for swipe-origin landings only (a kept tab carries its own .is-still class instead): the flag below makes every animation inside the
  * page complete at once (see the html.bz-swipe-land rule in styles.css), so the page lands whole
  * and quiet. A dock tap never sets the flag: its entrances run exactly as before. */
 let landTimer = 0;
@@ -256,42 +109,8 @@ function markSwipeLanding() {
   landTimer = window.setTimeout(() => { rootEl.classList.remove("bz-swipe-land"); landTimer = 0; }, 1000);
 }
 
-export function playPendingSlide(host: HTMLElement | null) {
-  // 1.7.97: stamp every route change, so snapshotPage can refuse a screen still mounting.
-  const key = routeKey();
-  if (routeStamp.key !== key) routeStamp = { key, at: Date.now() };
-  const p = pending;
-  if (!p || !host) {
-    // 1.7.97: a route change with no swipe behind it (a tap on the dock) must not leave a bridge
-    // clone standing over the new screen: land it now, the hard cut takes it away.
-    if (bridge && !bridge.done) { bridge.mounted = true; bridge.glided = true; finishBridge(); }
-    return;
-  }
-  pending = null;
-  // 1.7.98: this landing came from a drag — hold the entrance breath (see markSwipeLanding).
-  markSwipeLanding();
-  if (p.bridge) {
-    // The real screen has painted under the bridge clone. Signal once it is really in — the
-    // screens' second beat (the folds and sections that mount ~200 ms in, and far later on a
-    // slow phone) should be in before the clone hands over, or their pop lands after the reveal.
-    // 1.7.97: the cover now lasts at least ~450 ms from the release (it was a flat 150 ms after
-    // first paint, which on Oscar's phone revealed a half-built screen under the clone). Trigger
-    // the landing (which measures the distance left and settles or hurries), and do not slide
-    // the real screen too.
-    const b = bridge;
-    const wait = Math.max(150, 450 - (Date.now() - p.at));
-    requestAnimationFrame(() => requestAnimationFrame(() => window.setTimeout(() => {
-      if (bridge && bridge === b) { bridge.mounted = true; bridge.land?.(); finishBridge(); }
-    }, wait)));
-    return;
-  }
-  // 1.7.98: no ride-in. The new screen simply IS there, whole and still (until 1.7.97 this
-  // animated the movers in over 240 ms from the distance the exit had left — the whole-page half
-  // of the breath Oscar asked out of the drag path; markSwipeLanding above holds the panels'
-  // own entrance animations for the same landing).
-}
-
 type Gesture = {
+  host: HTMLElement;
   id: number;
   mouse: boolean;
   x: number;
@@ -299,269 +118,270 @@ type Gesture = {
   t: number;
   axis: "x" | "y" | null;
   els: HTMLElement[];
-  slab: { wrap: HTMLElement; dir: SwipeDir } | null;
+  /** The neighbor on this side of the page, or null when it is not built yet (or this drag flips Estudio). */
+  next: { tab: string; dir: SwipeDir; els: HTMLElement[] } | null;
+  /** Finger travel spent on recognising the drag: left out, so the page starts from rest instead of jumping. */
+  slop: number;
   width: number;
   samples: { x: number; t: number }[];
   dx: number;
+  /** Where the page is now, px from rest. */
+  off: number;
   frame: number;
 };
 
-/** Wires the swipe onto the shell column. commit() does the switch and says which kind it was (null = nothing to switch). */
-export function installPageSwipe(
-  host: HTMLElement,
-  opts: { canStart: () => boolean; kind: () => SwipeKind | null; commit: (dir: SwipeDir) => void; neighbor?: (dir: SwipeDir) => string | null },
-): () => void {
-  let g: Gesture | null = null;
-  let suppressUntil = 0;
-  let deferredStep: (() => void) | null = null;
+type SwipeOpts = {
+  canStart: () => boolean;
+  kind: () => SwipeKind | null;
+  commit: (dir: SwipeDir) => void;
+  /** The tab a drag in this direction lands on. */
+  neighbor?: (dir: SwipeDir) => string | null;
+};
 
-  const paint = () => {
-    if (!g) return;
-    g.frame = 0;
-    const L = Math.max(160, g.width * 0.6);
-    const off = Math.sign(g.dx) * L * Math.tanh(Math.abs(g.dx) / L);
-    const tr = `${off.toFixed(1)}px 0`;
-    // 1.7.97 (Oscar, watching Facebook's transitions): NO FADE anywhere in the switch. The page
-    // used to fade a little as it followed the finger, out to invisible at release, and the new
-    // screen faded in from 0.85 — on his phone those partial opacities read as screens ghosting
-    // over each other. The switch is translate only now, solid the whole way, like Facebook's.
-    for (const el of g.els) {
-      el.style.translate = tr;
+/* One gesture for the whole app, whichever tab's shell is on screen: a finger that lands while a switch is finishing keeps
+ * its drag when the next shell takes over, so quick swipes in a row are never lost. */
+let live: { host: HTMLElement; opts: SwipeOpts } | null = null;
+let g: Gesture | null = null;
+let suppressUntil = 0;
+/** The switch on its way (riding out, or waiting one frame): runs at once if a new touch arrives. */
+let landing: (() => void) | null = null;
+
+function shift(els: HTMLElement[], x: number) {
+  const tr = `${x.toFixed(1)}px 0`;
+  for (const el of els) el.style.translate = tr;
+}
+
+function glide(els: HTMLElement[], x: number, ms: number, ease = EASE) {
+  for (const el of els) {
+    el.style.transition = `translate ${ms}ms ${ease}`;
+    el.style.translate = `${x.toFixed(1)}px 0`;
+  }
+}
+
+/** Shows the neighbor on the side the page is uncovering (also when the drag turns around past its start). */
+function stage(dir: SwipeDir) {
+  if (!g || !live || g.next?.dir === dir) return;
+  if (g.next) { clear(g.next.els); unstageTab(g.next.tab); g.next = null; }
+  if (!live.opts.neighbor || live.opts.kind() !== "route") return;
+  const tab = live.opts.neighbor(dir);
+  if (!tab) return;
+  const header = live.host.querySelector<HTMLElement>(".pod-header");
+  const els = stageTab(tab, Boolean(header?.style.transform));
+  if (!els) return;
+  for (const el of els) { el.style.transition = "none"; el.style.willChange = "translate"; }
+  shift(els, dir * g.width);
+  g.next = { tab, dir, els };
+}
+
+function paint() {
+  if (!g) return;
+  g.frame = 0;
+  const off = Math.max(-g.width, Math.min(g.width, g.dx - g.slop));
+  if (off) stage(off < 0 ? 1 : -1);
+  g.off = off;
+  // 1.7.97 (Oscar, watching Facebook's transitions): NO FADE anywhere in the switch: translate only, solid the whole way.
+  shift(g.els, off);
+  if (g.next) shift(g.next.els, off + g.next.dir * g.width);
+}
+
+function springBack(els: HTMLElement[], next: Gesture["next"], width: number) {
+  glide(els, 0, 200);
+  if (next) glide(next.els, next.dir * width, 200);
+  let done = false;
+  const settle = () => {
+    if (done) return;
+    done = true;
+    if (landing === settle) landing = null;
+    clear(els);
+    if (next) { clear(next.els); unstageTab(next.tab); }
+  };
+  landing = settle;
+  window.setTimeout(settle, 220);
+}
+
+function end() {
+  if (!g) return;
+  window.removeEventListener("pointermove", onMove, true);
+  window.removeEventListener("pointerup", onUp, true);
+  window.removeEventListener("pointercancel", onCancel, true);
+  g.host.removeEventListener("lostpointercapture", onCancel, true);
+  window.removeEventListener("blur", onBlur);
+  if (g.mouse && g.axis === "x") {
+    g.host.style.userSelect = "";
+    g.host.style.cursor = "";
+    try { if (g.host.hasPointerCapture(g.id)) g.host.releasePointerCapture(g.id); } catch { /* already gone */ }
+  }
+  if (g.frame) cancelAnimationFrame(g.frame);
+  if (g.axis === "x") { setDragging(false); holdReads(300); } // the ride home or to the next tab
+  g = null;
+}
+
+/** The drag ends without a switch: everything goes back where it was. */
+function giveUp() {
+  if (!g) return;
+  const { els, next, width, axis } = g;
+  end();
+  if (axis !== "x") return;
+  suppressUntil = performance.now() + 400;
+  if (els.length) springBack(els, next, width);
+}
+
+const onBlur = () => giveUp();
+
+function onDown(e: PointerEvent) {
+  // A switch still riding out lands now, so this press starts on a settled screen.
+  landing?.();
+  if (!live) return;
+  const { host, opts } = live;
+  const mouse = e.pointerType === "mouse";
+  if (mouse && (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return; // right/middle/modified: not a swipe
+  if (g) {
+    const second = !mouse && !g.mouse;
+    giveUp();
+    if (second) return; // a second finger: pinch, never a swipe. A mouse has one pointer: its last release was missed, start fresh
+    landing?.();
+  }
+  if (!e.isPrimary || !opts.canStart()) return;
+  if (!mouse && (e.clientX < EDGE_PX || e.clientX > window.innerWidth - EDGE_PX)) return;
+  if (swipeBlocked(host, e.target as Element, mouse)) return;
+  g = { id: e.pointerId, host, mouse, x: e.clientX, y: e.clientY, t: e.timeStamp, axis: null, els: [], next: null, slop: 0, off: 0, width: host.clientWidth || window.innerWidth, samples: [{ x: e.clientX, t: e.timeStamp }], dx: 0, frame: 0 };
+  window.addEventListener("pointermove", onMove, true);
+  window.addEventListener("pointerup", onUp, true);
+  window.addEventListener("pointercancel", onCancel, true);
+  if (mouse) window.addEventListener("blur", onBlur);
+}
+
+function onMove(e: PointerEvent) {
+  if (!g || e.pointerId !== g.id) return;
+  if (g.mouse && (e.buttons & 1) === 0) { giveUp(); return; } // the button was let go where we could not see it
+  const dx = e.clientX - g.x;
+  const dy = e.clientY - g.y;
+  if (!g.axis) {
+    if (Math.abs(dx) < LOCK_PX && Math.abs(dy) < LOCK_PX) return;
+    // A long press first is text selection or a menu, not a swipe.
+    if (!live || e.timeStamp - g.t > LONG_PRESS_MS || Math.abs(dx) < Math.abs(dy) * LOCK_RATIO || !live.opts.kind()) { end(); return; }
+    g.axis = "x";
+    setDragging(true);
+    g.host = live.host; // the shell may have changed under a finger that landed during a switch
+    g.slop = Math.sign(dx) * Math.min(Math.abs(dx), LOCK_PX);
+    if (!reducedMotion()) {
+      g.els = movers(g.host);
+      for (const el of g.els) { el.style.transition = "none"; el.style.willChange = "translate"; }
+      stage(dx < 0 ? 1 : -1);
     }
-    if (g.slab) g.slab.wrap.style.translate = `${(off + g.slab.dir * g.width).toFixed(1)}px 0`;
-  };
-
-  /** The staged clone leaves the way it came when the gesture does not commit. */
-  const springSlab = (slab: { wrap: HTMLElement; dir: SwipeDir } | null, width: number) => {
-    if (!slab) return;
-    slab.wrap.style.transition = `translate .22s ${EASE}`;
-    slab.wrap.style.translate = `${slab.dir * width}px 0`;
-    window.setTimeout(() => slab.wrap.remove(), 260);
-  };
-
-  const springBack = (els: HTMLElement[]) => {
-    for (const el of els) {
-      el.style.transition = `translate .22s ${EASE}`;
-      el.style.translate = "0px 0";
+    if (g.mouse) {
+      // After movers() read the layout: an inline style on the host only (a class on <html> re-matched every rule and cost
+      // a 30-95 ms frame right at the lock, which also ate the flick).
+      g.host.style.userSelect = "none";
+      g.host.style.cursor = "grabbing";
+      window.getSelection()?.removeAllRanges();
+      try { g.host.setPointerCapture(g.id); g.host.addEventListener("lostpointercapture", onCancel, true); } catch { /* pointer gone */ }
     }
-    window.setTimeout(() => clear(els), 260);
-  };
+  }
+  if (g.mouse) e.preventDefault();
+  g.dx = dx;
+  g.samples.push({ x: e.clientX, t: e.timeStamp });
+  while (g.samples.length > 2 && e.timeStamp - g.samples[1]!.t > 90) g.samples.shift();
+  if (g.els.length && !g.frame) g.frame = requestAnimationFrame(paint);
+}
 
-  const end = () => {
-    window.removeEventListener("pointermove", onMove, true);
-    window.removeEventListener("pointerup", onUp, true);
-    window.removeEventListener("pointercancel", onCancel, true);
-    host.removeEventListener("lostpointercapture", onCancel, true);
-    window.removeEventListener("blur", onBlur);
-    if (g?.mouse && g.axis === "x") {
-      host.style.userSelect = "";
-      host.style.cursor = "";
-      try { if (host.hasPointerCapture(g.id)) host.releasePointerCapture(g.id); } catch { /* already gone */ }
-    }
-    if (g?.frame) cancelAnimationFrame(g.frame);
-    g = null;
-  };
+function onCancel(e: PointerEvent) {
+  if (g && e.pointerId === g.id) giveUp();
+}
 
-  const onBlur = () => {
-    if (!g) return;
-    const els = g.els;
-    const slab = g.slab;
-    const width = g.width;
-    const was = g.axis === "x";
-    end();
-    if (was) suppressUntil = performance.now() + 400;
-    if (els.length) springBack(els);
-    if (was) springSlab(slab, width);
-    else slab?.wrap.remove();
-  };
+function onUp(e: PointerEvent) {
+  if (!g || e.pointerId !== g.id) return;
+  if (g.axis !== "x" || !live) { end(); return; }
+  const st = g;
+  const { opts } = live;
+  const dx = e.clientX - st.x;
+  // Speed over the last ~90 ms of movement; a finger that stopped before lifting (>80 ms still) is no flick.
+  const first = st.samples[0]!;
+  const last = st.samples[st.samples.length - 1]!;
+  const v = e.timeStamp - last.t > 80 ? 0 : (last.x - first.x) / Math.max(8, last.t - first.t);
+  const flick = Math.abs(v) >= FLICK_V && Math.abs(dx) >= FLICK_MIN && Math.sign(v) === Math.sign(dx);
+  const far = Math.abs(dx) >= commitDistance(st.width) && !(Math.sign(v) === -Math.sign(dx) && Math.abs(v) > 0.3);
+  const kind = opts.kind();
+  if ((!flick && !far) || !kind) { giveUp(); return; }
+  const dir: SwipeDir = dx < 0 ? 1 : -1;
+  if (st.frame) { cancelAnimationFrame(st.frame); paint(); } // the last move is on screen before the page rides out from it
+  end();
+  suppressUntil = performance.now() + 400; // the release of a sideways drag is never a tap on what was under the finger
+  const { els, next, width } = st;
+  if (!els.length) { opts.commit(dir); return; } // reduced motion (or an empty page): switch at once
 
-  // A mouse press on an image or a link would start the browser's own drag (a ghost) a few px in: never while ours may run.
-  const onDragStart = (e: DragEvent) => {
-    if (g?.mouse) e.preventDefault();
-  };
-  // Once the drag is sideways, no text gets selected (the class sets user-select: none; this catches what starts anyway).
-  const onSelectStart = (e: Event) => {
-    if (g?.mouse && g.axis === "x") e.preventDefault();
-  };
-
-  const onDown = (e: PointerEvent) => {
-    // 1.7.97: a press inside the one-frame deferral window runs the pending switch first, so
-    // the new gesture starts on the new screen and the switch never lands mid-gesture.
-    if (deferredStep) deferredStep();
-    const mouse = e.pointerType === "mouse";
-    if (mouse && (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return; // right/middle/modified: not a swipe
-    if (g && (mouse || g.mouse)) { // a mouse has one pointer: a new press means the last release was missed; drop it, start fresh
-      const els = g.axis === "x" ? g.els : [];
-      const slab = g.axis === "x" ? g.slab : null;
-      const width = g.width;
-      end();
-      if (els.length) springBack(els);
-      springSlab(slab, width);
-    }
-    if (g) { // a second finger: pinch, never a swipe
-      const els = g.axis === "x" ? g.els : [];
-      const slab = g.axis === "x" ? g.slab : null;
-      const width = g.width;
-      end();
-      if (els.length) springBack(els);
-      springSlab(slab, width);
-      return;
-    }
-    dropBridge(); // a fresh press supersedes a bridge still handing over
-    if (!e.isPrimary || !opts.canStart()) return;
-    if (!mouse && (e.clientX < EDGE_PX || e.clientX > window.innerWidth - EDGE_PX)) return;
-    if (swipeBlocked(host, e.target as Element, mouse)) return;
-    const main = host.querySelector<HTMLElement>("main");
-    g = { id: e.pointerId, mouse, x: e.clientX, y: e.clientY, t: e.timeStamp, axis: null, els: [], slab: null, width: main?.clientWidth || window.innerWidth, samples: [{ x: e.clientX, t: e.timeStamp }], dx: 0, frame: 0 };
-    window.addEventListener("pointermove", onMove, true);
-    window.addEventListener("pointerup", onUp, true);
-    window.addEventListener("pointercancel", onCancel, true);
-    if (mouse) window.addEventListener("blur", onBlur);
-  };
-
-  const onMove = (e: PointerEvent) => {
-    if (!g || e.pointerId !== g.id) return;
-    if (g.mouse && (e.buttons & 1) === 0) { onCancel(e); return; } // the button was let go where we could not see it
-    const dx = e.clientX - g.x;
-    const dy = e.clientY - g.y;
-    if (!g.axis) {
-      if (Math.abs(dx) < LOCK_PX && Math.abs(dy) < LOCK_PX) return;
-      // A long press first is text selection or a menu, not a swipe.
-      if (e.timeStamp - g.t > LONG_PRESS_MS || Math.abs(dx) < Math.abs(dy) * LOCK_RATIO || !opts.kind()) { end(); return; }
-      g.axis = "x";
-      if (!reducedMotion()) {
-        g.els = movers(host);
-        for (const el of g.els) { el.style.transition = "none"; el.style.willChange = "translate"; }
-        // 1.5.59: stage the neighbor's clone beside the page, if this drag is a tab switch and a
-        // faithful clone of that tab is in the vault. From here it follows the same offset.
-        if (opts.kind() === "route" && opts.neighbor) {
-          const dir: SwipeDir = dx < 0 ? 1 : -1;
-          const key = opts.neighbor(dir);
-          if (key) {
-            const wrap = stageSlab(host, key);
-            if (wrap) g.slab = { wrap, dir };
-          }
-        }
-      }
-      if (g.mouse) {
-        // After movers() read the layout: an inline style on the host only (a class on <html> re-matched every rule and cost
-        // a 30-95 ms frame right at the lock, which also ate the flick).
-        host.style.userSelect = "none";
-        host.style.cursor = "grabbing";
-        window.getSelection()?.removeAllRanges();
-        try { host.setPointerCapture(g.id); host.addEventListener("lostpointercapture", onCancel, true); } catch { /* pointer gone */ }
-      }
-    }
-    if (g.mouse) e.preventDefault();
-    g.dx = dx;
-    g.samples.push({ x: e.clientX, t: e.timeStamp });
-    while (g.samples.length > 2 && e.timeStamp - g.samples[1]!.t > 90) g.samples.shift();
-    if (g.els.length && !g.frame) g.frame = requestAnimationFrame(paint);
-  };
-
-  const onCancel = (e: PointerEvent) => {
-    if (!g || e.pointerId !== g.id) return;
-    const els = g.els;
-    const slab = g.slab;
-    const width = g.width;
-    if (g.axis === "x") suppressUntil = performance.now() + 400;
-    end();
-    if (els.length) springBack(els);
-    springSlab(slab, width);
-  };
-
-  const onUp = (e: PointerEvent) => {
-    if (!g || e.pointerId !== g.id) return;
-    const st = g;
-    end();
-    if (st.axis !== "x") return;
-    suppressUntil = performance.now() + 400; // the release of a sideways drag is never a tap on what was under the finger
-    const dx = e.clientX - st.x;
-    // Speed over the last ~90 ms of movement; a finger that stopped before lifting (>80 ms still) is no flick.
-    const first = st.samples[0]!;
-    const last = st.samples[st.samples.length - 1]!;
-    const v = e.timeStamp - last.t > 80 ? 0 : (last.x - first.x) / Math.max(8, last.t - first.t);
-    const flick = Math.abs(v) >= FLICK_V && Math.abs(dx) >= FLICK_MIN && Math.sign(v) === Math.sign(dx);
-    const far = Math.abs(dx) >= commitDistance(st.width) && !(Math.sign(v) === -Math.sign(dx) && Math.abs(v) > 0.3);
-    if (!flick && !far) { if (st.els.length) springBack(st.els); springSlab(st.slab, st.width); return; }
-    const dir: SwipeDir = dx < 0 ? 1 : -1;
-    const kind = opts.kind();
-    const els = st.els;
-    if (!kind) { if (els.length) springBack(els); springSlab(st.slab, st.width); return; }
-    if (!els.length) { // reduced motion: switch at once
-      if (kind === "route") snapshotPage(host);
-      opts.commit(dir);
-      return;
-    }
-    // 1.5.59: keep the staged neighbor only if it matches the committed direction (a drag that
-    // reversed past center staged the wrong side: drop that clone, the 1.5.58 entrance covers it).
-    const slab = st.slab && st.slab.dir === dir ? st.slab : null;
-    if (st.slab && !slab) st.slab.wrap.remove();
-    // 1.7.97: the vault clone of the screen being left is taken NOW, at rest, before the exit
-    // styles below are applied to it (1.7.96 took it inside the deferred step, after the exit
-    // had started and possibly while the screen was still mounting: the bridge later staged
-    // that state over the real screen).
-    if (kind === "route") snapshotPage(host);
-    // The page leaves the way the finger went; a new screen is switched to at once, the other Estudio view after the exit.
-    const now = parseFloat(els[0]!.style.translate) || 0;
-    const out = `${(now - dir * Math.max(60, st.width * 0.18)).toFixed(1)}px 0`;
-    for (const el of els) {
-      // 1.7.97: the exit is translate only — the page leaves SOLID (it used to also fade to
-      // opacity 0, the veil in Oscar's screenshots).
-      el.style.transition = "translate .12s cubic-bezier(.4, 0, 1, 1)";
-      el.style.translate = out;
-    }
-    pending = { dir, at: Date.now(), off: now, bridge: !!slab };
-    if (kind === "route") {
-      if (slab) glideSlab(slab.wrap);
-      // 1.7.96 (Oscar: "the transition stays moving and freezes like 1-2 seconds before showing me the
-      // next page"). Measured: the switch used to run inside this release handler, and mounting the new
-      // screen holds the main thread 0.5-1.5 s on a slow phone. A glide or an exit started in the same
-      // task cannot reach the compositor until the task ends, so the sheet stood frozen where the finger
-      // left it for the whole mount. Now one frame is painted first (the glide and the exit are handed to
-      // the compositor), and the switch runs right after it, so they keep moving while the screen mounts.
-      // 1.7.97: only the switch itself is deferred (the snapshot already happened above). The
-      // step is kept in deferredStep so a new press landing inside the one-frame window flushes
-      // it first (see onDown): a switch never fires in the middle of the next gesture.
-      const step = () => {
-        if (deferredStep !== step) return;
-        deferredStep = null;
-        opts.commit(dir);
-        // The old screen is unmounted by the switch; if it stays (something kept it), it comes back.
-        window.setTimeout(() => {
-          const left = els.filter((el) => el.isConnected);
-          if (left.length && host.isConnected) { pending = null; springBack(left); }
-        }, 900);
-      };
-      deferredStep = step;
-      afterNextPaint(step);
-      return;
-    }
+  if (kind === "flip") {
+    glide(els, st.off - dir * Math.max(60, width * 0.18), 120, "cubic-bezier(.4, 0, 1, 1)");
     window.setTimeout(() => {
       opts.commit(dir);
-      requestAnimationFrame(() => requestAnimationFrame(() => { clear(els); playPendingSlide(host); }));
+      requestAnimationFrame(() => requestAnimationFrame(() => { clear(els); markSwipeLanding(); }));
     }, 120);
-  };
+    return;
+  }
 
-  const onClick = (e: MouseEvent) => {
-    if (performance.now() < suppressUntil) {
-      suppressUntil = 0;
-      e.preventDefault();
-      e.stopPropagation();
-    }
-  };
+  const beside = next && next.dir === dir ? next : null;
+  if (next && !beside) { clear(next.els); unstageTab(next.tab); }
+  // Both sheets ride the rest of the way together, at the finger's own speed: a quick flick lands quickly.
+  const left = beside ? width - Math.abs(st.off) : Math.max(60, width * 0.18);
+  const ms = beside ? Math.round(Math.min(230, Math.max(110, left / Math.max(0.9, Math.abs(v) * 0.8)))) : 110;
+  glide(els, beside ? -dir * width : st.off - dir * left, ms);
+  if (beside) glide(beside.els, 0, ms);
+  else markSwipeLanding();
 
+  // In the frame the next tab takes the screen, both lose the drag's styles.
+  const cancelSwap = onTabSwap(() => { clear(els); if (beside) clear(beside.els); });
+  let gone = false;
+  const land = () => {
+    if (gone) return;
+    gone = true;
+    if (landing === land) landing = null;
+    opts.commit(dir);
+    // If something kept the old screen (a note being written asks first), it comes back.
+    window.setTimeout(() => {
+      if (!els[0]!.isConnected || !els[0]!.style.translate) return;
+      cancelSwap();
+      springBack(els, beside, width);
+    }, 900);
+  };
+  landing = land;
+  // With the neighbor in place the switch waits for the ride: it then only swaps two identical pictures. Without it, the
+  // switch runs right after one painted frame (the exit keeps moving on the compositor while the screen is built).
+  if (beside) window.setTimeout(land, ms + 10);
+  else afterNextPaint(land);
+}
+
+// A mouse press on an image or a link would start the browser's own drag (a ghost) a few px in: never while ours may run.
+const onDragStart = (e: DragEvent) => {
+  if (g?.mouse) e.preventDefault();
+};
+// Once the drag is sideways, no text gets selected (the class sets user-select: none; this catches what starts anyway).
+const onSelectStart = (e: Event) => {
+  if (g?.mouse && g.axis === "x") e.preventDefault();
+};
+const onClick = (e: MouseEvent) => {
+  if (performance.now() < suppressUntil) {
+    suppressUntil = 0;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+};
+
+/** Wires the swipe onto the shell column on screen. commit() does the switch. */
+export function installPageSwipe(host: HTMLElement, opts: SwipeOpts): () => void {
+  const mine = { host, opts };
+  live = mine;
   host.addEventListener("pointerdown", onDown, true);
   host.addEventListener("click", onClick, true);
   host.addEventListener("dragstart", onDragStart, true);
   document.addEventListener("selectstart", onSelectStart, true);
   return () => {
-    const els = g?.els ?? [];
-    const slabWrap = g?.slab?.wrap;
-    end();
-    if (slabWrap) slabWrap.remove();
-    dropBridge();
-    clear(els);
+    if (g?.host === host && g.axis === "x") {
+      const { els, next } = g;
+      end();
+      clear(els);
+      if (next) { clear(next.els); unstageTab(next.tab); }
+    }
+    if (live === mine) live = null;
     host.removeEventListener("pointerdown", onDown, true);
     host.removeEventListener("click", onClick, true);
     host.removeEventListener("dragstart", onDragStart, true);

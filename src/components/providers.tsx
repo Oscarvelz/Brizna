@@ -14,6 +14,8 @@ function makeQueryClient() {
       queries: {
         networkMode: "always",
         staleTime: 12_000,
+        // Longer than the 5 min default: a kept tab must find its answers when it comes back, not an empty cache.
+        gcTime: 30 * 60_000,
         retry: 4,
         retryDelay: (n) => Math.min(1500, 300 * 2 ** n),
         refetchOnWindowFocus: true,

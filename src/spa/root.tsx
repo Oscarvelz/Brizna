@@ -1,4 +1,5 @@
 import { createRootRoute, Outlet } from "@tanstack/react-router";
+import { KeepTabs } from "@/lib/keep-tabs";
 import { AppProviders } from "@/components/providers";
 import { FloatHost } from "@/components/float-window";
 import { FingerprintOffer } from "@/components/fingerprint-offer";
@@ -14,7 +15,9 @@ export const Route = createRootRoute({
     <AppProviders>
       <WeatherSky />
       <StageHost>
-        <Outlet />
+        <KeepTabs>
+          <Outlet />
+        </KeepTabs>
       </StageHost>
       <Presentacion />
       <FloatHost />

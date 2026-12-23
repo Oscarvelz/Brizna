@@ -1,13 +1,14 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBackClose } from "@/lib/back-close";
 import { useFirstScreen } from "@/lib/first-screen";
-import { createFileRoute, Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { AlertCircle, Archive, CalendarDays, Check, ChevronDown, ChevronRight, Filter, GripVertical, HandCoins, MapPin, Phone, Pin, PiggyBank, Plus, Scissors, Search, ShieldAlert, Sparkles, Trash2, UserCheck, UserMinus, Wallet, Ban, Hourglass, Leaf, Repeat, Star, TriangleAlert } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type React from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import { keepable, useTabSearch } from "@/lib/keep-tabs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { DupScanLine } from "@/components/dup-compare";
 import { ConfirmLink } from "@/components/confirm-link";
@@ -37,13 +38,13 @@ import { DayNightSwitch } from "@/components/day-night-switch";
 import { WeatherChip } from "@/components/weather-chip";
 
 export const Route = createFileRoute("/clientes/")({
-  component: function ClientesRoute() {
+  component: keepable("/clientes", function ClientesRoute() {
     return (
       <DensityScope scope="clientes">
         <ClientesPage />
       </DensityScope>
     );
-  },
+  }),
 });
 
 const SORTS: { value: ClientSort; label: string }[] = [
@@ -213,7 +214,7 @@ function ClientesPage() {
       "The sum of the price per cut of the clients shown in this list: what one full round of cuts with them brings.",
     ),
   };
-  const search = useSearch({ from: "/clientes" });
+  const search = useTabSearch<{ filter: ClientFilter; flow: "altas" | "bajas"; since: string; until: string }>("/clientes");
   const navigate = useNavigate({ from: "/clientes" });
   const density = useDensity();
   const cols = useQuadCols();
