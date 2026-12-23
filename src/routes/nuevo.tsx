@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
-import { Check, CircleCheck, Users } from "lucide-react";
+import { Check, CircleCheck, ScanLine, Users } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import {
@@ -12,6 +12,7 @@ import {
   type ClientFormValue,
 } from "@/components/client-form";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { EscanerCuaderno } from "@/components/escaner";
 import { DupCompare, afterDialogClose, afterMerge } from "@/components/dup-compare";
 import { Hint } from "@/components/hint";
 import { ScrollTop } from "@/components/scroll-top";
@@ -64,6 +65,8 @@ function NuevoPage() {
   const [rowCompare, setRowCompare] = useState<number | null>(null);
   const [merging, setMerging] = useState(false);
   const [bulk, setBulk] = useState<BulkRow[] | null>(null);
+  // 1.9.0: el escáner de cuadernos vive tras esta puerta, en la misma pantalla.
+  const [escaner, setEscaner] = useState(false);
   const [owing, setOwing] = useState<number[]>([]);
   const [sharedDebt, setSharedDebt] = useState("");
   const [nameDraft, setNameDraft] = useState<string | null>(null);
@@ -370,6 +373,20 @@ function NuevoPage() {
         }
         onAddSeveral={() => setNameDraft("")}
       />
+      <div className="mx-auto mt-4 w-full max-w-md px-4">
+        <button
+          type="button"
+          onClick={() => setEscaner(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 py-3 font-display text-base font-semibold shadow-card"
+        >
+          <ScanLine className="h-5 w-5" />
+          {tx("Escanear cuaderno", "Scan notebook")}
+        </button>
+        <p className="mt-2 text-center text-sm text-muted-foreground">
+          {tx("¿El trabajo está en un cuaderno de papel? Fotografía las páginas y revísalas aquí.", "Is the work in a paper notebook? Photograph the pages and review them here.")}
+        </p>
+      </div>
+      <EscanerCuaderno open={escaner} onClose={() => setEscaner(false)} />
       <DupCompare
         open={Boolean(pendingValue) && dupes.length > 0}
         mode="new"

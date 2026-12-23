@@ -470,6 +470,38 @@ export const MANUAL_CHAPTERS: Chapter[] = [
         terms: [["Añadir varios", "Add several"], ["En baches", "In batches"], ["Importar clientes", "Import clients"]],
       },
       {
+        id: "escaner",
+        title: ["Escanear cuaderno", "Scan notebook"],
+        sum: ["Fotografía las páginas de tu cuaderno de papel y Brizna las lee: tú aceptas fila por fila antes de que nada se asiente.", "Photograph your paper notebook pages and Brizna reads them: you accept row by row before anything settles."],
+        what: [
+          "Escanear cuaderno lee las fotos de tu agenda de papel, día por día, con tu propia clave: pg, NP y las sumas tal como las escribes. Cada entrada leída llega a una cola de revisión y solo se asienta lo que tú aceptas.",
+          "Scan notebook reads photos of your paper planner, day by day, in your own shorthand: pg, NP and the sums just as you write them. Every entry read lands in a review queue and only what you accept settles.",
+        ],
+        how: [
+          "En Cliente nuevo, toca Escanear cuaderno.\\nDi qué traen las páginas: trabajo de clientes que ya tienes, o clientes nuevos.\\nFotografía las páginas en orden, hasta 10 por lote; las fotos se quedan visibles mientras sigues.\\nToca Leer páginas: cada página se lee por mitades para no perder ninguna celda.\\nRevisa la cola: la duda va primero. Corrige el texto si hace falta, acepta o descarta cada fila.\\nToca Asentar: los pagos aceptados entran como pagos, los nombres nuevos se dan de alta y el resto queda como nota en la libreta.",
+          "In New client, tap Scan notebook.\\nSay what the pages hold: work for clients you already have, or new clients.\\nPhotograph the pages in order, up to 10 per batch; the photos stay visible while you keep going.\\nTap Read pages: each page is read in halves so no day cell is lost.\\nWork the queue: doubts come first. Fix the text if needed, accept or discard each row.\\nTap Settle: accepted payments go in as payments, new names are signed up, and the rest lands as a note in the notebook.",
+        ],
+        calc: [
+          "Una cadena de sumas limpia (90+60+2x30=210) se suma sola. Una cadena con palabras en medio no se suma nunca: vuelve como texto con marca de duda y la decides tú. Un número suelto solo se toma como importe cuando el precio del cliente en el libro, o el precio que el propio lote repite, lo confirma.",
+          "A clean sum string (90+60+2x30=210) adds itself. A string with words in between is never summed: it comes back as text flagged unsure and you decide it. A lone number only counts as an amount when the client's price in the book, or the price the batch itself repeats, confirms it.",
+        ],
+        example: [
+          "Tu papá trae el mes en la agenda de papel. Fotografías las cuatro páginas, eliges trabajo de clientes establecidos y lees: la cola trae cada día con sus pg y sus NP. Aceptas los pagos, corriges un nombre que se leyó distinto y descartas una línea tachada: los pagos quedan asentados y la nota del mes queda en la libreta.",
+          "Your father keeps the month in a paper planner. You photograph the four pages, choose work for established clients and read: the queue brings every day with its pg and NP marks. You accept the payments, fix one name that read differently and discard a crossed-out line: the payments settle and the month's note lands in the notebook.",
+        ],
+        cases: [
+          "Una entrada está tachada en el papel: llega marcada como tachada y nunca se asienta, aunque la aceptes.\\nUn nombre leído ya está en tu libro: la fila lo dice (En el libro) y asienta sobre esa ficha; nunca se crea un duplicado.\\nEl lector no está configurado en el servidor: la pantalla lo dice tal cual y las fotos no salen del teléfono.",
+          "An entry is crossed out on paper: it arrives flagged crossed out and never settles, even if you accept it.\\nA name read is already in your book: the row says so (In the book) and settles onto that file; a duplicate is never created.\\nThe reader is not set up on the server: the screen says so plainly and the photos never leave the phone.",
+        ],
+        mistake: [
+          "Fotografiar dos meses mezclados en un lote: la fecha de cada celda sale de la página fotografiada; un lote por mes se revisa mejor y no mezcla precios.",
+          "Photographing two months mixed in one batch: each cell's date comes from the page photographed; one batch per month reviews better and does not mix prices.",
+        ],
+        related: ["anadir-varios", "clientes-repetidos", "notas-cliente"],
+        go: { to: "/nuevo", where: ["Cliente nuevo, Escanear cuaderno", "New client, Scan notebook"] },
+        terms: [["Escanear cuaderno", "Scan notebook"], ["Cuaderno de papel", "Paper notebook"], ["Leer la agenda", "Read the planner"]],
+      },
+      {
         id: "lista-clientes",
         title: ["La lista de clientes", "The client list"],
         sum: ["Llamar, escribir o ir con un toque.", "Call, text, or go there in one tap."],
