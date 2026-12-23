@@ -19,6 +19,7 @@
  * themselves (a moved parent would drag them along); their other children are. */
 
 import { holdReads, setDragging } from "@/lib/calm";
+import { flushSync } from "react-dom";
 import { keepFlipReady, moveFlip, releaseFlip, returnFlip, settleFlip, stageFlip, type FlipPair } from "@/lib/study-flip";
 import { arriveTab, onTabSwap, stageTab, unstageTab } from "@/lib/keep-tabs";
 
@@ -330,7 +331,9 @@ function onUp(e: PointerEvent) {
         landed = true;
         if (landing === land) landing = null;
         flip.cur.removeEventListener("transitionend", onEnd);
-        opts.commit(dir);
+        // At once, not when React gets to it: with the old side still marked, letting go of the thumb sent it back and made it
+        // cross a second time (1.8.03).
+        flushSync(() => opts.commit(dir));
         settleFlip(flip, true);
       };
       const onEnd = (ev: TransitionEvent) => { if (ev.target === flip.cur && ev.propertyName === "translate") land(); };

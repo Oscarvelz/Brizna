@@ -219,7 +219,7 @@ export function returnFlip(pair: FlipPair, off: number, width: number, ms: numbe
   thumbTo(pair, 0);
 }
 
-/** Both views back to plain page. Committed: call it right after the switch, in the same frame. */
+/** Both views back to plain page. Committed: call it once the switch is in the page (flushSync), in the same frame. */
 export function settleFlip(pair: FlipPair, committed: boolean) {
   const { cur, inc, cards } = pair;
   land(cur);
@@ -230,13 +230,11 @@ export function settleFlip(pair: FlipPair, committed: boolean) {
   }
   const thumb = thumbOf(pair);
   if (!thumb) return;
-  // The class that says the same is on by the next frame: then the inline copy goes, with nothing left to animate.
-  requestAnimationFrame(() => {
-    thumb.style.transition = "none";
-    thumb.style.transform = "";
-    void thumb.offsetWidth;
-    thumb.style.transition = "";
-  });
+  // The toggle's class already says where the thumb is, so the inline copy goes with nothing left to animate.
+  thumb.style.transition = "none";
+  thumb.style.transform = "";
+  void thumb.offsetWidth;
+  thumb.style.transition = "";
 }
 
 /** After a tap on the toggle (the switch is already done, nothing painted yet): the same ride. `was` = scroll before it. */
