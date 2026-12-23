@@ -341,6 +341,19 @@ function NuevoPage() {
   return (
     <AppShell title={tx("Nuevo cliente", "New client")}>
       <ScrollTop />
+      <div className="mx-auto mb-4 mt-4 w-full max-w-md px-4">
+        <button
+          type="button"
+          onClick={() => setEscaner(true)}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 py-3 font-display text-base font-semibold shadow-card"
+        >
+          <ScanLine className="h-5 w-5" />
+          {tx("Escanear cuaderno", "Scan notebook")}
+        </button>
+        <p className="mt-2 text-center text-sm text-muted-foreground">
+          {tx("¿El trabajo está en un cuaderno de papel? Fotografía las páginas y revísalas aquí.", "Is the work in a paper notebook? Photograph the pages and review them here.")}
+        </p>
+      </div>
       <ClientForm
         swipeKind
         submitLabel={tx("Guardar cliente", "Save client")}
@@ -373,19 +386,6 @@ function NuevoPage() {
         }
         onAddSeveral={() => setNameDraft("")}
       />
-      <div className="mx-auto mt-4 w-full max-w-md px-4">
-        <button
-          type="button"
-          onClick={() => setEscaner(true)}
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 py-3 font-display text-base font-semibold shadow-card"
-        >
-          <ScanLine className="h-5 w-5" />
-          {tx("Escanear cuaderno", "Scan notebook")}
-        </button>
-        <p className="mt-2 text-center text-sm text-muted-foreground">
-          {tx("¿El trabajo está en un cuaderno de papel? Fotografía las páginas y revísalas aquí.", "Is the work in a paper notebook? Photograph the pages and review them here.")}
-        </p>
-      </div>
       <EscanerCuaderno open={escaner} onClose={() => setEscaner(false)} />
       <DupCompare
         open={Boolean(pendingValue) && dupes.length > 0}

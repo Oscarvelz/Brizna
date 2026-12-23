@@ -6,9 +6,10 @@
  * aceptado. Nada se asienta en silencio: cada fila se acepta o se descarta.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen, Camera, Check, ScanLine, X } from "lucide-react";
+import { BookOpen, Camera, Check, FileText, ImagePlus, ScanLine, Trash2, X } from "lucide-react";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { invalidateLawn } from "@/components/job-card";
@@ -45,7 +46,9 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
   const [errorLectura, setErrorLectura] = useState<string | null>(null);
   const [filas, setFilas] = useState<FilaRevision[]>([]);
   const [resumen, setResumen] = useState<string | null>(null);
+  const [pdfCargando, setPdfCargando] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const pdfRef = useRef<HTMLInputElement>(null);
 
   const clientesQ = useQuery({
     queryKey: ["clients"],
@@ -56,6 +59,37 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
     () => (clientesQ.data ?? []).map((c) => ({ id: c.id, name: c.name, price: c.pricePerCut })),
     [clientesQ.data],
   );
+  const [camara, setCamara] = useState(false);
+  const [camaraError, setCamaraError] = useState(false);
+  const [viendo, setViendo] = useState<number | null>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+
+  // Cámara propia de la app (orden de Oscar, 1.9.02): el visor vive dentro
+  // del diálogo y el lote se va viendo mientras se fotografía, sin salir a
+  // la cámara del sistema foto a foto. Al cerrar el visor se apaga el flujo.
+  useEffect(() => {
+    if (!camara) return;
+    let stream: MediaStream | null = null;
+    let vivo = true;
+    setCamaraError(false);
+    navigator.mediaDevices
+      ?.getUserMedia({ video: { facingMode: "environment" }, audio: false })
+      .then((s) => {
+        if (!vivo) {
+          s.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        stream = s;
+        if (videoRef.current) videoRef.current.srcObject = s;
+      })
+      .catch(() => {
+        if (vivo) setCamaraError(true);
+      });
+    return () => {
+      vivo = false;
+      stream?.getTracks().forEach((t) => t.stop());
+    };
+  }, [camara]);
 
   // TODOS los hooks van antes del corte `if (!open)`: un hook tras el corte
   // corre solo al abrir y React lo cuenta como hook de más (error #310,
@@ -131,7 +165,22 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
     setFilas([]);
     setErrorLectura(null);
     setResumen(null);
+    setCamara(false);
+    setCamaraError(false);
+    setViendo(null);
     onClose();
+  };
+
+  const capturar = () => {
+    const v = videoRef.current;
+    if (!v || !v.videoWidth || fotos.length >= MAX_FOTOS) return;
+    const c = document.createElement("canvas");
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    const ctx = c.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(v, 0, 0);
+    setFotos((prev) => [...prev, c.toDataURL("image/jpeg", 0.85)].slice(0, MAX_FOTOS));
   };
 
   const agregarFotos = async (files: FileList | null) => {
@@ -142,6 +191,43 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
       nuevas.push(await fotoDataUrl(f));
     }
     setFotos((prev) => [...prev, ...nuevas].slice(0, MAX_FOTOS));
+  };
+
+  // Tercera puerta (orden de Oscar, 1.9.02): el cuaderno digital llega
+  // como PDF desde Archivos. Cada página del PDF se dibuja como una foto
+  // del lote y entra en la misma lectura por mitades; el motor de PDF se
+  // carga solo cuando alguien trae uno (import dinámico).
+  const agregarPdf = async (file: File | undefined) => {
+    if (!file) return;
+    const huecos = MAX_FOTOS - fotos.length;
+    if (huecos <= 0) return;
+    setPdfCargando(true);
+    try {
+      const pdfjs = await import("pdfjs-dist");
+      pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+      const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      const entran = Math.min(pdf.numPages, huecos);
+      const nuevas: string[] = [];
+      for (let i = 1; i <= entran; i++) {
+        const page = await pdf.getPage(i);
+        const viewport = page.getViewport({ scale: 2 });
+        const c = document.createElement("canvas");
+        c.width = viewport.width;
+        c.height = viewport.height;
+        const ctx = c.getContext("2d");
+        if (!ctx) continue;
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        nuevas.push(c.toDataURL("image/jpeg", 0.85));
+      }
+      setFotos((prev) => [...prev, ...nuevas].slice(0, MAX_FOTOS));
+      if (pdf.numPages > entran) {
+        toast(tx(`El PDF tiene ${pdf.numPages} páginas; entraron las primeras ${entran} por el límite del lote.`, `The PDF has ${pdf.numPages} pages; the first ${entran} came in under the batch limit.`));
+      }
+    } catch {
+      toast.error(tx("Ese PDF no se pudo abrir.", "That PDF could not be opened."));
+    } finally {
+      setPdfCargando(false);
+    }
   };
 
   const leer = async () => {
@@ -187,6 +273,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
   // pestañas un ancestro con transform haría el fixed relativo a la ficha y
   // la página de atrás se transparentaría (cazado en el banco de la 1.9.00).
   return createPortal(
+    <>
     <div
       className="fixed inset-0 z-[150] overflow-y-auto bg-bg"
       role="dialog"
@@ -221,18 +308,18 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
             <button
               type="button"
               onClick={() => { setModo("establecidos"); setPaso("fotos"); }}
-              className="w-full rounded-xl border border-border bg-surface p-4 text-left shadow-card"
+              className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-left shadow-card"
             >
-              <span className="font-display text-lg font-semibold">{tx("Trabajo de clientes que ya tengo", "Work for clients I already have")}</span>
-              <span className="mt-1 block text-sm text-muted">{tx("Las páginas añaden visitas y pagos a fichas que ya existen. Si un nombre no está en el libro, se cuida como cliente nuevo.", "The pages add visits and payments to files that already exist. A name that is not in the book gets new-client care.")}</span>
+              <span className="font-display text-base font-semibold">{tx("Trabajo de clientes que ya tengo", "Work for clients I already have")}</span>
+              <span className="mt-0.5 block text-[13px] leading-snug text-muted">{tx("Las páginas añaden visitas y pagos a fichas que ya existen. Si un nombre no está en el libro, se cuida como cliente nuevo.", "The pages add visits and payments to files that already exist. A name that is not in the book gets new-client care.")}</span>
             </button>
             <button
               type="button"
               onClick={() => { setModo("nuevos"); setPaso("fotos"); }}
-              className="w-full rounded-xl border border-border bg-surface p-4 text-left shadow-card"
+              className="w-full rounded-xl border border-border bg-surface px-4 py-3 text-left shadow-card"
             >
-              <span className="font-display text-lg font-semibold">{tx("Clientes nuevos, empiezo el libro", "New clients, starting the book")}</span>
-              <span className="mt-1 block text-sm text-muted">{tx("Cada nombre es un cliente nuevo con su alta completa. Si un nombre ya está en el libro, se marca y no se duplica.", "Every name is a new client with a full sign-up. A name already in the book is flagged and never duplicated.")}</span>
+              <span className="font-display text-base font-semibold">{tx("Clientes nuevos, empiezo el libro", "New clients, starting the book")}</span>
+              <span className="mt-0.5 block text-[13px] leading-snug text-muted">{tx("Cada nombre es un cliente nuevo con su alta completa. Si un nombre ya está en el libro, se marca y no se duplica.", "Every name is a new client with a full sign-up. A name already in the book is flagged and never duplicated.")}</span>
             </button>
           </div>
         )}
@@ -248,55 +335,120 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                     : tx("Una página no se pudo leer. Revisa la foto o vuelve a intentarlo.", "A page could not be read. Check the photo or try again.")}
               </div>
             )}
-            <div className="flex items-center justify-between">
-              <p className="text-sm font-medium">{tx("Fotos del lote", "Batch photos")}</p>
-              <p className="text-sm text-muted">{fotos.length} / {MAX_FOTOS}</p>
-            </div>
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              {fotos.map((f, i) => (
-                <div key={i} className="relative overflow-hidden rounded-lg border border-border">
-                  <img src={f} alt={`${tx("Página", "Page")} ${i + 1}`} className="h-28 w-full object-cover" />
-                  <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-xs font-semibold text-white">{i + 1}</span>
+            {camara ? (
+              <div>
+                {camaraError ? (
+                  <div className="rounded-xl border border-border bg-surface p-4 text-sm shadow-card">
+                    {tx("La cámara no se pudo abrir aquí. Puedes traer las fotos desde la galería.", "The camera could not open here. You can bring the photos from the gallery.")}
+                  </div>
+                ) : (
+                  <video ref={videoRef} autoPlay playsInline muted className="aspect-[3/4] w-full rounded-xl bg-black object-cover" />
+                )}
+                {fotos.length > 0 && (
+                  <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
+                    {fotos.map((f, i) => (
+                      <img key={i} src={f} alt={`${tx("Página", "Page")} ${i + 1}`} className="h-14 w-11 shrink-0 rounded-md border border-border object-cover" />
+                    ))}
+                  </div>
+                )}
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <Button variant="outline" onClick={() => setCamara(false)}>{tx("Terminar", "Done")}</Button>
                   <button
                     type="button"
-                    aria-label={tx("Quitar esta foto", "Remove this photo")}
-                    onClick={() => setFotos((prev) => prev.filter((_, j) => j !== i))}
-                    className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white"
+                    onClick={capturar}
+                    disabled={camaraError || fotos.length >= MAX_FOTOS}
+                    aria-label={tx("Fotografiar esta página", "Photograph this page")}
+                    className="h-16 w-16 shrink-0 rounded-full border-4 border-foreground/60 bg-surface shadow-card disabled:opacity-40"
+                  />
+                  <p className="w-20 text-right text-sm text-muted">{fotos.length} / {MAX_FOTOS}</p>
+                </div>
+                <p className="mt-2 text-center text-sm text-muted">{tx("Fotografía cada página sin salir de aquí; el lote se va viendo arriba.", "Photograph each page without leaving; the batch builds up above.")}</p>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium">{tx("Fotos del lote", "Batch photos")}</p>
+                  <p className="text-sm text-muted">{fotos.length} / {MAX_FOTOS}</p>
+                </div>
+                <div className="mt-3 grid grid-cols-3 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCamara(true)}
+                    className="flex flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 shadow-card"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <Camera className="h-5 w-5" />
+                    <span className="text-sm font-semibold">{tx("Cámara", "Camera")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => fileRef.current?.click()}
+                    className="flex flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 shadow-card"
+                  >
+                    <ImagePlus className="h-5 w-5" />
+                    <span className="text-sm font-semibold">{tx("Galería", "Gallery")}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => pdfRef.current?.click()}
+                    disabled={pdfCargando}
+                    className="flex flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 shadow-card disabled:opacity-50"
+                  >
+                    <FileText className="h-5 w-5" />
+                    <span className="text-sm font-semibold">{pdfCargando ? tx("Abriendo…", "Opening…") : tx("PDF", "PDF")}</span>
                   </button>
                 </div>
-              ))}
-              {fotos.length < MAX_FOTOS && (
-                <button
-                  type="button"
-                  onClick={() => fileRef.current?.click()}
-                  className="flex h-28 flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border bg-surface text-sm text-muted"
-                >
-                  <Camera className="h-6 w-6" />
-                  {tx("Añadir foto", "Add photo")}
-                </button>
-              )}
-            </div>
+                {fotos.length > 0 && (
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {fotos.map((f, i) => (
+                      <div key={i} className="relative overflow-hidden rounded-lg border border-border">
+                        <button
+                          type="button"
+                          onClick={() => setViendo(i)}
+                          aria-label={tx(`Ver la página ${i + 1} en grande`, `See page ${i + 1} large`)}
+                          className="block h-28 w-full"
+                        >
+                          <img src={f} alt={`${tx("Página", "Page")} ${i + 1}`} className="h-28 w-full object-cover" />
+                        </button>
+                        <span className="absolute left-1 top-1 rounded bg-black/60 px-1.5 text-xs font-semibold text-white">{i + 1}</span>
+                        <button
+                          type="button"
+                          aria-label={tx("Quitar esta foto", "Remove this photo")}
+                          onClick={() => setFotos((prev) => prev.filter((_, j) => j !== i))}
+                          className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <p className="mt-3 flex items-center gap-1.5 text-sm text-muted">
+                  <BookOpen className="h-4 w-4 shrink-0" />
+                  {tx("Las páginas en orden, hasta 10 por lote. Toca una foto para verla en grande.", "Pages in order, up to 10 per batch. Tap a photo to see it large.")}
+                </p>
+                <div className="mt-5 flex gap-2">
+                  <Button variant="outline" onClick={() => setPaso("modo")}>{tx("Atrás", "Back")}</Button>
+                  <Button className="flex-1" disabled={fotos.length === 0} onClick={() => void leer()}>
+                    {tx("Leer páginas", "Read pages")}
+                  </Button>
+                </div>
+              </>
+            )}
             <input
               ref={fileRef}
               type="file"
               accept="image/*"
-              capture="environment"
               multiple
               className="hidden"
               onChange={(ev) => { void agregarFotos(ev.target.files); ev.target.value = ""; }}
             />
-            <p className="mt-3 flex items-center gap-1.5 text-sm text-muted">
-              <BookOpen className="h-4 w-4 shrink-0" />
-              {tx("Fotografía las páginas en orden. Puedes seguir añadiendo mientras el lote se ve aquí.", "Photograph the pages in order. You can keep adding while the batch stays visible here.")}
-            </p>
-            <div className="mt-5 flex gap-2">
-              <Button variant="outline" onClick={() => setPaso("modo")}>{tx("Atrás", "Back")}</Button>
-              <Button className="flex-1" disabled={fotos.length === 0} onClick={() => void leer()}>
-                {tx("Leer páginas", "Read pages")}
-              </Button>
-            </div>
+            <input
+              ref={pdfRef}
+              type="file"
+              accept="application/pdf"
+              className="hidden"
+              onChange={(ev) => { void agregarPdf(ev.target.files?.[0]); ev.target.value = ""; }}
+            />
           </div>
         )}
 
@@ -390,7 +542,36 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
           </div>
         )}
       </div>
-    </div>,
+    </div>
+    {viendo !== null && fotos[viendo] && (
+      <div className="fixed inset-0 z-[160] flex flex-col bg-black/95" role="dialog" aria-modal="true">
+        <div className="flex items-center justify-between px-4 py-3 text-white">
+          <p className="text-sm font-medium">{tx(`Página ${viendo + 1} de ${fotos.length}`, `Page ${viendo + 1} of ${fotos.length}`)}</p>
+          <button
+            type="button"
+            onClick={() => setViendo(null)}
+            aria-label={tx("Cerrar", "Close")}
+            className="rounded-full bg-white/15 p-2 text-white"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="flex flex-1 items-center justify-center overflow-hidden px-3 pb-3">
+          <img src={fotos[viendo]} alt={tx(`Página ${viendo + 1}`, `Page ${viendo + 1}`)} className="max-h-full max-w-full rounded-lg object-contain" />
+        </div>
+        <div className="flex gap-2 px-4 pb-6">
+          <Button
+            variant="outline"
+            className="flex-1"
+            onClick={() => { setFotos((prev) => prev.filter((_, j) => j !== viendo)); setViendo(null); }}
+          >
+            <Trash2 className="mr-1 h-4 w-4" />{tx("Quitar esta foto", "Remove this photo")}
+          </Button>
+          <Button className="flex-1" onClick={() => setViendo(null)}>{tx("Volver", "Back")}</Button>
+        </div>
+      </div>
+    )}
+    </>,
     document.body,
   );
 }
