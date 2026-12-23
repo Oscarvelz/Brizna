@@ -196,6 +196,9 @@ function stageFlip(host: HTMLElement) {
   inc.style.margin = "0";
   inc.style.transition = "none";
   inc.style.willChange = "translate";
+  // Parked one page to the right until the first drag frame places it on the side the finger uncovers:
+  // an unstaged sheet sitting over the current view would flash the other view on every touch.
+  inc.style.translate = `${cur.offsetWidth}px 0px`;
   g.flip = { cur, inc };
   g.els = [cur];
 }
@@ -263,7 +266,11 @@ function giveUp() {
   if (!g) return;
   const { els, next, width, axis, flip, off } = g;
   end();
-  if (axis !== "x") return;
+  if (axis !== "x") {
+    // A flip staged at finger-down must never be left standing by a tap or a vertical scroll.
+    if (flip) settleFlip(flip, false);
+    return;
+  }
   suppressUntil = performance.now() + 400;
   if (els.length) springBack(els, next, width, flip, off < 0 ? 1 : -1);
   else if (flip) settleFlip(flip, false);
@@ -288,6 +295,10 @@ function onDown(e: PointerEvent) {
   if (!mouse && (e.clientX < EDGE_PX || e.clientX > window.innerWidth - EDGE_PX)) return;
   if (swipeBlocked(host, e.target as Element, mouse)) return;
   g = { id: e.pointerId, host, mouse, x: e.clientX, y: e.clientY, t: e.timeStamp, axis: null, els: [], next: null, flip: null, slop: 0, off: 0, width: host.clientWidth || window.innerWidth, samples: [{ x: e.clientX, t: e.timeStamp }], dx: 0, frame: 0 };
+  // 1.8.02: on Estudio, stage the other view NOW, at finger-down: its layout and first paint are paid
+  // in the dead time before the drag locks, not in the drag's first frames. Paid at lock time (1.8.01),
+  // that cost made the sheet arrive late and catch up in steps — the rigidity Oscar reported.
+  if (live?.opts.kind() === "flip" && !reducedMotion()) stageFlip(host);
   window.addEventListener("pointermove", onMove, true);
   window.addEventListener("pointerup", onUp, true);
   window.addEventListener("pointercancel", onCancel, true);
@@ -302,7 +313,7 @@ function onMove(e: PointerEvent) {
   if (!g.axis) {
     if (Math.abs(dx) < LOCK_PX && Math.abs(dy) < LOCK_PX) return;
     // A long press first is text selection or a menu, not a swipe.
-    if (!live || e.timeStamp - g.t > LONG_PRESS_MS || Math.abs(dx) < Math.abs(dy) * LOCK_RATIO || !live.opts.kind()) { end(); return; }
+    if (!live || e.timeStamp - g.t > LONG_PRESS_MS || Math.abs(dx) < Math.abs(dy) * LOCK_RATIO || !live.opts.kind()) { if (g.flip) settleFlip(g.flip, false); end(); return; }
     g.axis = "x";
     setDragging(true);
     g.host = live.host; // the shell may have changed under a finger that landed during a switch
@@ -335,7 +346,7 @@ function onCancel(e: PointerEvent) {
 
 function onUp(e: PointerEvent) {
   if (!g || e.pointerId !== g.id) return;
-  if (g.axis !== "x" || !live) { end(); return; }
+  if (g.axis !== "x" || !live) { if (g.flip) settleFlip(g.flip, false); end(); return; }
   const st = g;
   const { opts } = live;
   const dx = e.clientX - st.x;
@@ -359,16 +370,26 @@ function onUp(e: PointerEvent) {
     if (flip) {
       // 1.8.01: both sheets ride the rest of the way together at the finger's speed, and the switch
       // lands when the incoming view is already at rest — it only swaps which view is hidden.
+      // 1.8.02: the swap waits for the glide's own end (transitionend), not a fixed timer — under load
+      // the timer fired while the sheets were still travelling, so the page changed first and the
+      // sheets snapped after it. The timer remains as a fallback, never as the trigger.
       const left = width - Math.abs(st.off);
       const ms = Math.round(Math.min(170, Math.max(80, left / Math.max(1.8, Math.abs(v)))));
       glide(els, -dir * width, ms);
       glide([flip.inc], 0, ms);
-      window.setTimeout(() => {
+      let landed = false;
+      const land = () => {
+        if (landed) return;
+        landed = true;
+        flip.cur.removeEventListener("transitionend", onEnd);
         opts.commit(dir);
         clear(els);
         settleFlip(flip, true);
         markSwipeLanding();
-      }, ms + 10);
+      };
+      const onEnd = (ev: TransitionEvent) => { if (ev.propertyName === "translate") land(); };
+      flip.cur.addEventListener("transitionend", onEnd);
+      window.setTimeout(land, ms + 90);
       return;
     }
     glide(els, st.off - dir * Math.max(60, width * 0.18), 120, "cubic-bezier(.4, 0, 1, 1)");
