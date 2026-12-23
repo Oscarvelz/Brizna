@@ -11,8 +11,17 @@
  * de la nube, o con la llave publicable del proyecto si no hay sesión.
  * Si la función no está desplegada o no tiene la llave, la respuesta lo
  * dice (configurado: false) y la pantalla lo muestra tal cual.
+ *
+ * 1.9.03 (el cuelgue de Oscar en su teléfono): la foto se reduce al techo
+ * de imagen.ts antes de partirla, las dos mitades se leen A LA VEZ, y cada
+ * llamada lleva su límite de tiempo. Antes no había límite en ningún
+ * tramo (ni app, ni función, ni Gemini) y las mitades iban en serie a
+ * resolución entera del teléfono: una sola llamada trabada dejaba la
+ * pantalla en «Leyendo…» para siempre. Una foto que el navegador no sabe
+ * decodificar ya no revienta la lectura: vuelve como error «formato».
  */
 import { normalizarLecturaCruda, unirLecturas } from "./clave";
+import { dimensionDestino } from "./imagen";
 import type { LecturaCruda, PaginaLeida } from "./tipos";
 import { supabase } from "@/spa/cloud";
 import { SUPABASE_KEY, SUPABASE_URL } from "@/spa/config";
@@ -24,6 +33,15 @@ export interface ResultadoLecturaFoto {
   pagina: PaginaLeida | null;
 }
 
+/** Límite por mitad leída: medido 16-19 s con la mitad ya reducida; el
+ * techo deja holgura de sobra y corta lo que antes colgaba sin fin. */
+const LIMITE_MS = 120_000;
+
+function limiteMs(): number {
+  const w = (window as unknown as { __escanerLimiteMs?: unknown }).__escanerLimiteMs;
+  return typeof w === "number" && w > 0 ? w : LIMITE_MS;
+}
+
 function cargarImagen(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -33,17 +51,29 @@ function cargarImagen(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Recorta la mitad pedida y la devuelve como JPEG en base64 (sin el prefijo data:). */
-async function mitadBase64(img: HTMLImageElement, desde: number, hasta: number): Promise<string> {
-  const y0 = Math.floor(img.height * desde);
-  const y1 = Math.floor(img.height * hasta);
+/** Dibuja la foto una sola vez, ya reducida al techo; las mitades se cortan de ahí. */
+function lienzoReducido(img: HTMLImageElement): HTMLCanvasElement {
+  const { ancho, alto } = dimensionDestino(img.naturalWidth || img.width, img.naturalHeight || img.height);
   const canvas = document.createElement("canvas");
-  canvas.width = img.width;
+  canvas.width = ancho;
+  canvas.height = alto;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("sin-canvas");
+  ctx.drawImage(img, 0, 0, ancho, alto);
+  return canvas;
+}
+
+/** Recorta la mitad pedida del lienzo reducido y la devuelve como JPEG en base64 (sin el prefijo data:). */
+function mitadBase64(lienzo: HTMLCanvasElement, desde: number, hasta: number): string {
+  const y0 = Math.floor(lienzo.height * desde);
+  const y1 = Math.floor(lienzo.height * hasta);
+  const canvas = document.createElement("canvas");
+  canvas.width = lienzo.width;
   canvas.height = y1 - y0;
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("sin-canvas");
-  ctx.drawImage(img, 0, y0, img.width, y1 - y0, 0, 0, img.width, y1 - y0);
-  const dataUrl = canvas.toDataURL("image/jpeg", 0.9);
+  ctx.drawImage(lienzo, 0, y0, lienzo.width, y1 - y0, 0, 0, lienzo.width, y1 - y0);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.85);
   return dataUrl.slice(dataUrl.indexOf(",") + 1);
 }
 
@@ -60,6 +90,12 @@ async function leerMitad(imagen: string): Promise<RespuestaFuncion> {
     const { data } = await supabase.auth.getSession();
     if (data.session?.access_token) token = data.session.access_token;
   } catch { /* sin sesión: va la llave publicable */ }
+  const control = new AbortController();
+  let expiro = false;
+  const temporizador = setTimeout(() => {
+    expiro = true;
+    control.abort();
+  }, limiteMs());
   let resp: Response;
   try {
     resp = await fetch(`${SUPABASE_URL}/functions/v1/escaner-leer`, {
@@ -70,8 +106,13 @@ async function leerMitad(imagen: string): Promise<RespuestaFuncion> {
         apikey: SUPABASE_KEY,
       },
       body: JSON.stringify({ imagen, mime: "image/jpeg" }),
+      signal: control.signal,
     });
   } catch {
+    clearTimeout(temporizador);
+    // El límite manda sobre cualquier otra lectura del fallo: si el
+    // temporizador cortó la llamada, lo que pasó es que tardó demasiado.
+    if (expiro) return { configurado: true, lectura: null, error: "tardo" };
     // Sin red de verdad, el aparato lo sabe (onLine) y se dice sin-conexion.
     // Con red y la llamada muerta, lo que falta es la función: la pasarela
     // de Supabase responde su 404 sin cabeceras CORS y el navegador lo
@@ -83,6 +124,7 @@ async function leerMitad(imagen: string): Promise<RespuestaFuncion> {
     }
     return { configurado: false, lectura: null, error: null };
   }
+  clearTimeout(temporizador);
   // La función aún no desplegada: el lector no está configurado, sin vueltas.
   if (resp.status === 404) return { configurado: false, lectura: null, error: null };
   if (!resp.ok) return { configurado: true, lectura: null, error: `http-${resp.status}` };
@@ -103,15 +145,30 @@ export async function leerFotoEscaner(dataUrl: string): Promise<ResultadoLectura
   if (fixture && fixture.length > 0) {
     return { ok: true, configurado: true, error: null, pagina: unirLecturas(fixture) };
   }
-  const img = await cargarImagen(dataUrl);
-  const partes: LecturaCruda[] = [];
-  let configurado = true;
-  for (const [desde, hasta] of [
+  let img: HTMLImageElement;
+  try {
+    img = await cargarImagen(dataUrl);
+  } catch {
+    // La foto no se puede ni dibujar (un formato que el navegador no
+    // decodifica): error con nombre, nunca una promesa que no vuelve.
+    return { ok: false, configurado: true, error: "formato", pagina: null };
+  }
+  let lienzo: HTMLCanvasElement;
+  try {
+    lienzo = lienzoReducido(img);
+  } catch {
+    return { ok: false, configurado: true, error: "formato", pagina: null };
+  }
+  const mitades: [number, number][] = [
     [0, 0.56],
     [0.44, 1],
-  ] as const) {
-    const imagen = await mitadBase64(img, desde, hasta);
-    const r = await leerMitad(imagen);
+  ];
+  // Las dos mitades a la vez: son independientes y en serie duplicaban
+  // la espera de cada página.
+  const resultados = await Promise.all(mitades.map(([desde, hasta]) => leerMitad(mitadBase64(lienzo, desde, hasta))));
+  let configurado = true;
+  const partes: LecturaCruda[] = [];
+  for (const r of resultados) {
     if (!r.configurado) configurado = false;
     if (r.lectura) partes.push(r.lectura);
     else if (r.error) return { ok: false, configurado, error: r.error, pagina: null };

@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { invalidateLawn } from "@/components/job-card";
 import { useTx } from "@/lib/i18n";
 import { parseEntrada } from "@/lib/escaner/clave";
+import { dimensionDestino } from "@/lib/escaner/imagen";
 import { leerFotoEscaner } from "@/lib/escaner/lector";
 import { construirFilas, ordenRevision, planAsentamiento, precioDelLote } from "@/lib/escaner/revision";
 import type { FilaRevision, ModoLote, PaginaLeida } from "@/lib/escaner/tipos";
@@ -27,12 +28,40 @@ type Paso = "modo" | "fotos" | "leyendo" | "revision" | "cerrado";
 
 const MAX_FOTOS = 10;
 
-function fotoDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result));
-    r.onerror = reject;
-    r.readAsDataURL(file);
+/**
+ * Toda foto de galería entra al lote por aquí: se decodifica y se regraba
+ * como JPEG ya reducida al techo del lector. La que el navegador no sabe
+ * decodificar (un HEIC de la galería, por ejemplo) NO entra: antes entraba
+ * en su formato crudo, dejaba una miniatura rota en el lote y trababa la
+ * lectura al llegarle el turno (cazado por Oscar en su teléfono, 1.9.03).
+ */
+function fotoNormalizada(file: File): Promise<string | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      try {
+        const { ancho, alto } = dimensionDestino(img.naturalWidth || img.width, img.naturalHeight || img.height);
+        const c = document.createElement("canvas");
+        c.width = ancho;
+        c.height = alto;
+        const ctx = c.getContext("2d");
+        if (!ctx) {
+          resolve(null);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, ancho, alto);
+        resolve(c.toDataURL("image/jpeg", 0.85));
+      } catch {
+        resolve(null);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
   });
 }
 
@@ -174,23 +203,39 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
   const capturar = () => {
     const v = videoRef.current;
     if (!v || !v.videoWidth || fotos.length >= MAX_FOTOS) return;
+    const { ancho, alto } = dimensionDestino(v.videoWidth, v.videoHeight);
     const c = document.createElement("canvas");
-    c.width = v.videoWidth;
-    c.height = v.videoHeight;
+    c.width = ancho;
+    c.height = alto;
     const ctx = c.getContext("2d");
     if (!ctx) return;
-    ctx.drawImage(v, 0, 0);
+    ctx.drawImage(v, 0, 0, ancho, alto);
     setFotos((prev) => [...prev, c.toDataURL("image/jpeg", 0.85)].slice(0, MAX_FOTOS));
   };
 
   const agregarFotos = async (files: FileList | null) => {
     if (!files) return;
     const nuevas: string[] = [];
+    let rechazadas = 0;
     for (const f of Array.from(files)) {
       if (fotos.length + nuevas.length >= MAX_FOTOS) break;
-      nuevas.push(await fotoDataUrl(f));
+      const n = await fotoNormalizada(f);
+      if (n) nuevas.push(n);
+      else rechazadas++;
     }
-    setFotos((prev) => [...prev, ...nuevas].slice(0, MAX_FOTOS));
+    if (nuevas.length) setFotos((prev) => [...prev, ...nuevas].slice(0, MAX_FOTOS));
+    if (rechazadas > 0) {
+      toast.error(
+        tx(
+          rechazadas === 1
+            ? "Una foto no se pudo leer en este formato y no entró al lote."
+            : `${rechazadas} fotos no se pudieron leer en este formato y no entraron al lote.`,
+          rechazadas === 1
+            ? "One photo could not be read in this format and did not enter the batch."
+            : `${rechazadas} photos could not be read in this format and did not enter the batch.`,
+        ),
+      );
+    }
   };
 
   // Tercera puerta (orden de Oscar, 1.9.02): el cuaderno digital llega
@@ -233,25 +278,33 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
   const leer = async () => {
     setPaso("leyendo");
     setErrorLectura(null);
-    const paginas: PaginaLeida[] = [];
-    for (let i = 0; i < fotos.length; i++) {
-      setProgreso(i + 1);
-      const r = await leerFotoEscaner(fotos[i]);
-      if (!r.configurado) {
-        setErrorLectura("no-configurado");
-        setPaso("fotos");
-        return;
+    try {
+      const paginas: PaginaLeida[] = [];
+      for (let i = 0; i < fotos.length; i++) {
+        setProgreso(i + 1);
+        const r = await leerFotoEscaner(fotos[i]);
+        if (!r.configurado) {
+          setErrorLectura("no-configurado");
+          setPaso("fotos");
+          return;
+        }
+        if (!r.ok || !r.pagina) {
+          setErrorLectura(r.error ?? "vacia");
+          setPaso("fotos");
+          return;
+        }
+        paginas.push(r.pagina);
       }
-      if (!r.ok || !r.pagina) {
-        setErrorLectura(r.error ?? "vacia");
-        setPaso("fotos");
-        return;
-      }
-      paginas.push(r.pagina);
+      const construidas = construirFilas(paginas, libro, modo);
+      setFilas(ordenRevision(construidas));
+      setPaso("revision");
+    } catch {
+      // La red de la pantalla: ningún fallo de lectura deja el paso en
+      // «leyendo» para siempre (el cuelgue de la 1.9.02 en el teléfono
+      // de Oscar: sin límite de tiempo y sin esta red, no había salida).
+      setErrorLectura("fallo");
+      setPaso("fotos");
     }
-    const construidas = construirFilas(paginas, libro, modo);
-    setFilas(ordenRevision(construidas));
-    setPaso("revision");
   };
 
   const decidir = (id: string, decision: FilaRevision["decision"]) =>
@@ -332,7 +385,11 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                   ? tx("El lector todavía no está configurado. Las fotos se quedan aquí; nada se envió.", "The reader is not set up yet. The photos stay here; nothing was sent.")
                   : errorLectura === "limite"
                     ? tx("El lector alcanzó su límite por ahora. Espera un poco y vuelve a intentarlo.", "The reader hit its limit for now. Wait a bit and try again.")
-                    : tx("Una página no se pudo leer. Revisa la foto o vuelve a intentarlo.", "A page could not be read. Check the photo or try again.")}
+                    : errorLectura === "tardo"
+                      ? tx("La lectura tardó demasiado y se detuvo. Las fotos se quedan aquí; inténtalo de nuevo.", "The reading took too long and stopped. The photos stay here; try again.")
+                      : errorLectura === "formato"
+                        ? tx("Una foto del lote no se pudo leer en este formato. Quítala e inténtalo de nuevo.", "One photo in the batch could not be read in this format. Remove it and try again.")
+                        : tx("Una página no se pudo leer. Revisa la foto o vuelve a intentarlo.", "A page could not be read. Check the photo or try again.")}
               </div>
             )}
             {camara ? (
