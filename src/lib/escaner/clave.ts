@@ -157,3 +157,38 @@ export function unirLecturas(partes: LecturaCruda[]): PaginaLeida {
     }));
   return { mes, anio, celdas, margenes: margenes.map(parseEntrada) };
 }
+
+/**
+ * Da forma de LecturaCruda al JSON crudo que devuelve el lector (la función
+ * de la casa en Supabase): mes y año por parseMesAnio (el año impreso sale
+ * mal leído en mitades y se valida contra su rango), celdas con día 1-31 y
+ * entradas con texto; lo que no trae esa forma se descarta, no se inventa.
+ */
+export function normalizarLecturaCruda(cruda: unknown): LecturaCruda {
+  const o = (cruda ?? {}) as { mes?: unknown; celdas?: unknown; margenes?: unknown };
+  const { mes, anio } = parseMesAnio(typeof o.mes === "string" ? o.mes : null);
+  const normEntrada = (e: unknown): EntradaCruda => {
+    const x = (e ?? {}) as { texto?: unknown; duda?: unknown; tachada?: unknown };
+    return {
+      texto: typeof x.texto === "string" ? x.texto : "",
+      duda: x.duda === true,
+      tachada: x.tachada === true,
+    };
+  };
+  const celdas = Array.isArray(o.celdas) ? o.celdas : [];
+  const margenes = Array.isArray(o.margenes) ? o.margenes : [];
+  return {
+    mes,
+    anio,
+    celdas: celdas
+      .map((c) => {
+        const x = (c ?? {}) as { dia?: unknown; entradas?: unknown };
+        return {
+          dia: typeof x.dia === "number" ? x.dia : Number(x.dia) || 0,
+          entradas: Array.isArray(x.entradas) ? x.entradas.map(normEntrada).filter((e) => e.texto) : [],
+        };
+      })
+      .filter((c) => c.dia >= 1 && c.dia <= 31),
+    margenes: margenes.map(normEntrada).filter((e) => e.texto),
+  };
+}

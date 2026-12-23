@@ -3,7 +3,7 @@
 // mismas construcciones (sumas como texto, pg, NP, correcciones, tachadas).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseEntrada, parseImporte, parseMesAnio, unirLecturas } from "./clave.ts";
+import { normalizarLecturaCruda, parseEntrada, parseImporte, parseMesAnio, unirLecturas } from "./clave.ts";
 
 const e = (texto: string, duda = false, tachada = false) => parseEntrada({ texto, duda, tachada });
 
@@ -83,4 +83,34 @@ test("unirLecturas: el traslape no duplica y la fecha se compone", () => {
   assert.equal(p.celdas.length, 1);
   assert.equal(p.celdas[0].entradas.length, 2);
   assert.equal(p.celdas[0].fecha, "2026-07-07");
+});
+
+test("normalizarLecturaCruda: da forma a la lectura y descarta lo que no la trae", () => {
+  const r = normalizarLecturaCruda({
+    mes: "JULY 2026",
+    celdas: [
+      { dia: 5, entradas: [{ texto: "Alfa 90+60 pg", duda: false, tachada: false }, { texto: "", duda: true, tachada: false }] },
+      { dia: 32, entradas: [{ texto: "Fuera de rango", duda: false, tachada: false }] },
+      { dia: "7", entradas: [{ texto: "Beta 2 NP", duda: true, tachada: true }] },
+      { dia: null, entradas: [] },
+    ],
+    margenes: [{ texto: "nota al margen", duda: false, tachada: false }, { texto: 42, duda: false, tachada: false }],
+  });
+  assert.equal(r.mes, 7);
+  assert.equal(r.anio, 2026);
+  assert.equal(r.celdas.length, 2);
+  assert.equal(r.celdas[0].entradas.length, 1);
+  assert.equal(r.celdas[1].dia, 7);
+  assert.equal(r.celdas[1].entradas[0].tachada, true);
+  assert.equal(r.margenes.length, 1);
+});
+
+test("normalizarLecturaCruda: el año fuera de rango no entra; el de dentro se queda", () => {
+  const r = normalizarLecturaCruda({ mes: "Julio 2020", celdas: [], margenes: [] });
+  assert.equal(r.mes, 7);
+  assert.equal(r.anio, 2020);
+  const malo = normalizarLecturaCruda({ mes: "Diciembre 2014", celdas: [], margenes: [] });
+  assert.equal(malo.anio, null);
+  const vacia = normalizarLecturaCruda(null);
+  assert.deepEqual(vacia, { mes: null, anio: null, celdas: [], margenes: [] });
 });

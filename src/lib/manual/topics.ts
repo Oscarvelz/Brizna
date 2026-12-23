@@ -490,8 +490,8 @@ export const MANUAL_CHAPTERS: Chapter[] = [
           "Your father keeps the month in a paper planner. You photograph the four pages, choose work for established clients and read: the queue brings every day with its pg and NP marks. You accept the payments, fix one name that read differently and discard a crossed-out line: the payments settle and the month's note lands in the notebook.",
         ],
         cases: [
-          "Una entrada está tachada en el papel: llega marcada como tachada y nunca se asienta, aunque la aceptes.\\nUn nombre leído ya está en tu libro: la fila lo dice (En el libro) y asienta sobre esa ficha; nunca se crea un duplicado.\\nEl lector no está configurado en el servidor: la pantalla lo dice tal cual y las fotos no salen del teléfono.",
-          "An entry is crossed out on paper: it arrives flagged crossed out and never settles, even if you accept it.\\nA name read is already in your book: the row says so (In the book) and settles onto that file; a duplicate is never created.\\nThe reader is not set up on the server: the screen says so plainly and the photos never leave the phone.",
+          "Una entrada está tachada en el papel: llega marcada como tachada y nunca se asienta, aunque la aceptes.\\nUn nombre leído ya está en tu libro: la fila lo dice (En el libro) y asienta sobre esa ficha; nunca se crea un duplicado.\\nEl lector aún no está configurado: la pantalla lo dice tal cual y las fotos no salen del teléfono.",
+          "An entry is crossed out on paper: it arrives flagged crossed out and never settles, even if you accept it.\\nA name read is already in your book: the row says so (In the book) and settles onto that file; a duplicate is never created.\\nThe reader is not set up yet: the screen says so plainly and the photos never leave the phone.",
         ],
         mistake: [
           "Fotografiar dos meses mezclados en un lote: la fecha de cada celda sale de la página fotografiada; un lote por mes se revisa mejor y no mezcla precios.",

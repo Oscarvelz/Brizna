@@ -242,7 +242,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
             {errorLectura && (
               <div className="mb-3 rounded-xl border border-border bg-surface p-4 text-sm shadow-card">
                 {errorLectura === "no-configurado"
-                  ? tx("El lector todavía no está configurado en el servidor. Las fotos se quedan aquí; nada se envió.", "The reader is not set up on the server yet. The photos stay here; nothing was sent.")
+                  ? tx("El lector todavía no está configurado. Las fotos se quedan aquí; nada se envió.", "The reader is not set up yet. The photos stay here; nothing was sent.")
                   : errorLectura === "limite"
                     ? tx("El lector alcanzó su límite por ahora. Espera un poco y vuelve a intentarlo.", "The reader hit its limit for now. Wait a bit and try again.")
                     : tx("Una página no se pudo leer. Revisa la foto o vuelve a intentarlo.", "A page could not be read. Check the photo or try again.")}
