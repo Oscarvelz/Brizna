@@ -19,7 +19,7 @@
  * themselves (a moved parent would drag them along); their other children are. */
 
 import { holdReads, setDragging } from "@/lib/calm";
-import { onTabSwap, stageTab, unstageTab } from "@/lib/keep-tabs";
+import { arriveTab, onTabSwap, stageTab, unstageTab } from "@/lib/keep-tabs";
 
 export type SwipeDir = 1 | -1; // 1 = next (finger to the left), -1 = previous
 export type SwipeKind = "route" | "flip";
@@ -323,9 +323,9 @@ function onUp(e: PointerEvent) {
   if (next && !beside) { clear(next.els); unstageTab(next.tab); }
   // Both sheets ride the rest of the way together, at the finger's own speed: a quick flick lands quickly.
   const left = beside ? width - Math.abs(st.off) : Math.max(60, width * 0.18);
-  const ms = beside ? Math.round(Math.min(230, Math.max(110, left / Math.max(0.9, Math.abs(v) * 0.8)))) : 110;
+  const ms = beside ? Math.round(Math.min(170, Math.max(80, left / Math.max(1.8, Math.abs(v))))) : 110;
   glide(els, beside ? -dir * width : st.off - dir * left, ms);
-  if (beside) glide(beside.els, 0, ms);
+  if (beside) { glide(beside.els, 0, ms); arriveTab(beside.tab); }
   else markSwipeLanding();
 
   // In the frame the next tab takes the screen, both lose the drag's styles.

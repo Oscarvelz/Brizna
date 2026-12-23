@@ -1169,7 +1169,7 @@ function NavLink({
   /** Presentación (B6): data-present anchor for this tab. */
   present?: string;
 }) {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const pathname = useShellPath(); // a waiting tab already shows itself chosen
   const active = to === "/" ? pathname === "/" : pathname === to || pathname.startsWith(`${to}/`);
   return (
     <Link

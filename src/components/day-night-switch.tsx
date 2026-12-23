@@ -14,7 +14,7 @@ function showingNight(mode: AppearanceMode) {
 export function DayNightSwitch() {
   const tx = useTx();
   const qc = useQueryClient();
-  const [night, setNight] = useState(false);
+  const [night, setNight] = useState(() => showingNight(readAppearance().mode));
 
   useEffect(() => {
     const sync = () => setNight(showingNight(readAppearance().mode));

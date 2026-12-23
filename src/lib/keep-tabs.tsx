@@ -27,7 +27,8 @@ import { readTabletEnabled, readTabletLayout, TABLET_TABS, type TabletTab } from
  * (React runs none of its effects while hidden), and a switch only swaps which one is in the document.
  *
  * - A hidden tab's DOM is NOT in the document: every tab has its own detached element. So nothing that searches the page
- *   (Presentaciones, "Ver en la app", ids, anchors) can ever find a hidden copy.
+ *   (Presentaciones, "Ver en la app", ids, anchors) can find a hidden copy. The two neighbors do wait in it on a phone while
+ *   nobody taps (see "prepped"), always after the live one.
  * - Each visit still starts fresh, as before: a tab the person touched (a click or typing), one opened with search
  *   params, one left with a dialog open, or one from another day is rebuilt after leaving, also in idle time.
  * - Not used inside split panes or the floating window (they have their own routers), nor while the screen is split. */
@@ -122,10 +123,16 @@ export function stageTab(tab: string, withHeader: boolean): HTMLElement[] | null
   if (!el || !root || !slot || key === shownTab || !ready.has(key)) return null;
   const main = root.querySelector<HTMLElement>(".bz-main");
   if (!main) return null;
-  el.className = cnStage(withHeader);
-  lazy(el);
-  root.style.removeProperty("display");
-  if (el.parentElement !== slot) slot.appendChild(el);
+  if (prepped.delete(key)) {
+    // Already laid out in idle time: it only has to be shown.
+    el.classList.toggle("with-header", withHeader);
+    el.style.contentVisibility = "";
+  } else {
+    el.className = cnStage(withHeader);
+    lazy(el);
+    if (el.parentElement !== slot) slot.appendChild(el);
+  }
+  root.style.removeProperty("display"); // React hides it again each time it updates it
   const header = withHeader ? root.querySelector<HTMLElement>(".pod-header") : null;
   return header ? [main, header] : [main];
 }
@@ -133,13 +140,64 @@ function cnStage(withHeader: boolean) {
   return `bz-tab-host is-staged is-still is-lazy${withHeader ? " with-header" : ""}`;
 }
 
+/** The finger let go and this tab stays: its own title, dock and buttons take over now, while the page rides in. The real
+ *  switch, a moment later, then changes nothing on screen. */
+export function arriveTab(tab: string) {
+  hosts.get(tab as TabletTab)?.classList.add("is-arriving");
+  if (shownTab) hosts.get(shownTab)?.classList.add("is-leaving");
+}
+
 export function unstageTab(tab: string) {
   const key = tab as TabletTab;
   const el = hosts.get(key);
   if (!el || key === shownTab) return;
+  el.classList.remove("is-arriving");
+  if (shownTab) hosts.get(shownTab)?.classList.remove("is-leaving");
+  if (ready.has(key) && el.isConnected) {
+    // The person may well try again: it stays laid out, unseen.
+    el.style.contentVisibility = "hidden";
+    prepped.add(key);
+    return;
+  }
+  putAway(key, el);
+}
+
+/* The two neighbors wait IN the document, laid out but skipped by the browser (content-visibility: hidden: not painted, not
+ * focusable, not in the accessibility tree), so the first frame of a drag has nothing left to calculate. They leave it on
+ * any tap or key, before its handler runs: whatever searches the page after a tap finds only the live screen. */
+const prepped = new Set<TabletTab>();
+
+function putAway(key: TabletTab, el: HTMLElement) {
+  prepped.delete(key);
   el.remove();
   el.className = "bz-tab-host";
+  el.style.contentVisibility = "";
   (el.firstElementChild as HTMLElement | null)?.style.setProperty("display", "none", "important");
+}
+function putAllAway() {
+  for (const key of [...prepped]) {
+    const el = hosts.get(key);
+    if (el) putAway(key, el);
+    else prepped.delete(key);
+  }
+}
+const isHidden = (el: HTMLElement) => (el.firstElementChild as HTMLElement | null)?.style.display === "none";
+/** Lays out one waiting neighbor of the live tab. False when there is nothing (more) to prepare. */
+function prepNext(): boolean {
+  if (!shownTab || focusPending() || window.innerWidth >= 768 || document.querySelector(".pres-root, " + OPEN_LAYER)) return false;
+  const from = PATHS.indexOf(shownTab);
+  for (const d of [1, -1]) {
+    const key = PATHS[(from + d + PATHS.length) % PATHS.length]!;
+    const el = hosts.get(key);
+    if (!el || !ready.has(key)) continue;
+    if (el.isConnected && !(prepped.has(key) && isHidden(el))) continue;
+    if (!stageTab(key, false)) continue;
+    void el.offsetHeight; // styles and layout now, while nobody is touching
+    el.style.contentVisibility = "hidden";
+    prepped.add(key);
+    return true;
+  }
+  return false;
 }
 
 /** Runs once, in the same frame the next tab takes the screen. Returns a cancel. */
@@ -277,7 +335,10 @@ function Tabs() {
     hosts = own;
     const jobs = swapJobs;
     swapJobs = [];
+    putAllAway(); // one that was only waiting enters like any other
     const el = active ? hostOf(own, active) : null;
+    // React has already shown this page; putting it away hid it again (a jump with no tap: the phone's back button).
+    (el?.firstElementChild as HTMLElement | null | undefined)?.style.removeProperty("display");
     const still = el?.classList.contains("is-staged") ?? false;
     if (el) {
       // What sits below the first screen waits (see "fill" below), unless something is about to scroll to it.
@@ -304,6 +365,7 @@ function Tabs() {
     for (const el of own.values()) el.remove();
     if (hosts !== own) return;
     ready.clear();
+    prepped.clear();
     shownTab = null;
   }, [own]);
 
@@ -312,7 +374,7 @@ function Tabs() {
     for (const tab of st.mounted) if (tab !== active && !st.stale.includes(tab)) ready.add(tab);
   }, [st, active]);
 
-  useWarmTabs(qc, st, setSt);
+  useWarmTabs(qc, st, setSt, slot);
 
   return (
     <>
@@ -380,7 +442,7 @@ function unanswered(qc: QueryClient, seen: Set<string>): Query[] {
   });
 }
 
-function useWarmTabs(qc: QueryClient, st: State, setSt: (fn: (s: State) => State) => void) {
+function useWarmTabs(qc: QueryClient, st: State, setSt: (fn: (s: State) => State) => void, box: { current: HTMLElement | null }) {
   const live = useRef(st);
   live.current = st;
   const wake = useRef<() => void>(() => {});
@@ -400,6 +462,17 @@ function useWarmTabs(qc: QueryClient, st: State, setSt: (fn: (s: State) => State
       dirty = true;
       wake.current();
     });
+    const onTap = () => {
+      if (!prepped.size) return;
+      putAllAway();
+      wake.current();
+    };
+    const rehidden = new MutationObserver(() => {
+      if ([...prepped].some((key) => { const el = hosts.get(key); return el && isHidden(el); })) wake.current();
+    });
+    if (box.current) rehidden.observe(box.current, { subtree: true, attributes: true, attributeFilter: ["style"] });
+    window.addEventListener("click", onTap, true);
+    window.addEventListener("keydown", onTap, true);
     const refresh = () => {
       dirty = false;
       startTransition(() => setSt((s) => {
@@ -424,6 +497,8 @@ function useWarmTabs(qc: QueryClient, st: State, setSt: (fn: (s: State) => State
           seen.add(q.queryHash);
           await q.fetch().catch(() => undefined);
         } else if (next && s.active !== next) {
+          const old = hosts.get(next);
+          if (old && prepped.has(next)) putAway(next, old);
           startTransition(() => setSt((c) => (c.active === next ? c : {
             ...c,
             mounted: c.mounted.includes(next) ? c.mounted : [...c.mounted, next],
@@ -435,6 +510,8 @@ function useWarmTabs(qc: QueryClient, st: State, setSt: (fn: (s: State) => State
         } else if (dirty) {
           refresh();
           await new Promise((r) => window.setTimeout(r, 400));
+        } else if (prepNext()) {
+          await new Promise((r) => window.setTimeout(r, 60));
         } else {
           await new Promise<void>((r) => { wake.current = r; }); // nothing to do: sleep until something changes
         }
@@ -444,6 +521,9 @@ function useWarmTabs(qc: QueryClient, st: State, setSt: (fn: (s: State) => State
     return () => {
       on = false;
       unsub();
+      rehidden.disconnect();
+      window.removeEventListener("click", onTap, true);
+      window.removeEventListener("keydown", onTap, true);
     };
-  }, [qc, setSt]);
+  }, [qc, setSt, box]);
 }
