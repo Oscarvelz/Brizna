@@ -1218,8 +1218,21 @@ function PuertaAsesor() {
   useEffect(() => {
     const el = areaRef.current;
     if (!el) return;
-    el.style.height = "auto";
-    el.style.height = Math.min(el.scrollHeight, 132) + "px";
+    const fit = () => {
+      if (!el.offsetWidth) return;
+      el.style.height = "auto";
+      el.style.height = Math.min(el.scrollHeight, 132) + "px";
+    };
+    fit();
+    // Mounted while Estudio is on screen it has no size yet: it is measured when it gets one.
+    let width = el.offsetWidth;
+    const seen = new ResizeObserver(() => {
+      if (el.offsetWidth === width) return;
+      width = el.offsetWidth;
+      fit();
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
   }, [texto]);
 
   const hacerPregunta = (raw: string) => {

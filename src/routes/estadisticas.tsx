@@ -2,7 +2,8 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { BarChart3, Compass } from "lucide-react";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { parkFlip, rideFlip } from "@/lib/study-flip";
 import { lazyNow, loadAsesor, loadCharts, loadInsights, whenIdle } from "@/lib/study-warm";
 // Charts load only when Estudio opens, so the app starts lighter.
 // 1.4.84: the shell warms these chunks once the app is idle (study-warm), so they are usually ready here.
@@ -91,15 +92,28 @@ function EstadisticasPage() {
       window.clearTimeout(t);
     };
   }, [other, otherReady]);
-  const setView = (v: StudyView) => {
+  // A tap on the toggle plays the same ride as a drag (lib/study-flip.ts): set here, played once the switch is in the page.
+  const rideFrom = useRef<number | null>(null);
+  const setView = (v: StudyView, ride = true) => {
+    parkFlip();
+    rideFrom.current = ride && v !== view && mounted[v] ? window.scrollY : null;
     setMounted((m) => (m[v] ? m : { ...m, [v]: true }));
     setViewState(v);
     try { localStorage.setItem(VIEW_KEY, v); } catch { /* private mode */ }
-    window.scrollTo({ top: 0 });
+    if (rideFrom.current === null) window.scrollTo({ top: 0 });
   };
+  const setLive = useRef(setView);
+  setLive.current = setView;
+  useLayoutEffect(() => {
+    const was = rideFrom.current;
+    rideFrom.current = null;
+    if (was === null) return;
+    window.scrollTo({ top: 0 });
+    rideFlip(document, was);
+  }, [view]);
   useEffect(() => {
-    const flip = () => setView(readView() === "asesor" ? "estudio" : "asesor");
-    const gotoAsesor = () => setView("asesor");
+    const flip = () => setLive.current(readView() === "asesor" ? "estudio" : "asesor", false); // the drag was the ride
+    const gotoAsesor = () => setLive.current("asesor");
     window.addEventListener("bz-study-swipe", flip);
     window.addEventListener("bz-study-goto-asesor", gotoAsesor);
     return () => {
