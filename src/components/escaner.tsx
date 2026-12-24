@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { invalidateLawn } from "@/components/job-card";
 import { useTx } from "@/lib/i18n";
 import { parseEntrada } from "@/lib/escaner/clave";
+import { decodeHeic, decodeTiff, sniffBlob } from "@/lib/escaner/formatos";
 import { dimensionDestino } from "@/lib/escaner/imagen";
 import { leerFotoEscaner } from "@/lib/escaner/lector";
 import { construirFilas, ordenRevision, planAsentamiento, precioDelLote } from "@/lib/escaner/revision";
@@ -29,18 +30,34 @@ type Paso = "modo" | "fotos" | "leyendo" | "revision" | "cerrado";
 const MAX_FOTOS = 10;
 
 /**
- * Toda foto de galería entra al lote por aquí: se decodifica y se regraba
- * como JPEG ya reducida al techo del lector. La que el navegador no sabe
- * decodificar (un HEIC de la galería, por ejemplo) NO entra: antes entraba
- * en su formato crudo, dejaba una miniatura rota en el lote y trababa la
- * lectura al llegarle el turno (cazado por Oscar en su teléfono, 1.9.03).
+ * Toda foto de galería entra al lote por aquí. Primero se huele su
+ * formato: el que el navegador no abre (HEIC del teléfono, TIFF) se
+ * convierte en el aparato con los decodificadores de la casa, el
+ * mecanismo de Faro para sus recibos; si la conversión falla se sigue
+ * con el archivo original, por si este navegador sí lo abre. Ya abierta,
+ * la foto se regraba como JPEG reducida al techo del lector.
+ * La que ni aun así se abre NO entra, y su formato vuelve nombrado
+ * («HEIC», «TIFF») para que el aviso lo diga: en la 1.9.03 esta puerta
+ * rechazó sin convertir las cuatro fotos del teléfono de Oscar.
  */
-function fotoNormalizada(file: File): Promise<string | null> {
-  return new Promise((resolve) => {
-    const url = URL.createObjectURL(file);
+async function fotoNormalizada(file: File): Promise<{ url: string | null; formato: string | null }> {
+  let work: Blob = file;
+  let formato: string | null = null;
+  const fmt = await sniffBlob(file).catch(() => "unknown" as const);
+  if (fmt === "heic" || fmt === "tiff") {
+    formato = fmt === "heic" ? "HEIC" : "TIFF";
+    try {
+      work = fmt === "heic" ? await decodeHeic(file) : await decodeTiff(file);
+      formato = null; // convertida: ya es un JPEG ordinario
+    } catch {
+      work = file; // que lo intente el navegador, como manda la puerta de Faro
+    }
+  }
+  const url = await new Promise<string | null>((resolve) => {
+    const obj = URL.createObjectURL(work);
     const img = new Image();
     img.onload = () => {
-      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(obj);
       try {
         const { ancho, alto } = dimensionDestino(img.naturalWidth || img.width, img.naturalHeight || img.height);
         const c = document.createElement("canvas");
@@ -58,11 +75,12 @@ function fotoNormalizada(file: File): Promise<string | null> {
       }
     };
     img.onerror = () => {
-      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(obj);
       resolve(null);
     };
-    img.src = url;
+    img.src = obj;
   });
+  return { url, formato: url ? null : formato };
 }
 
 export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -217,23 +235,36 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
     if (!files) return;
     const nuevas: string[] = [];
     let rechazadas = 0;
+    let formatoRechazado: string | null = null;
     for (const f of Array.from(files)) {
       if (fotos.length + nuevas.length >= MAX_FOTOS) break;
       const n = await fotoNormalizada(f);
-      if (n) nuevas.push(n);
-      else rechazadas++;
+      if (n.url) nuevas.push(n.url);
+      else {
+        rechazadas++;
+        if (n.formato) formatoRechazado = n.formato;
+      }
     }
     if (nuevas.length) setFotos((prev) => [...prev, ...nuevas].slice(0, MAX_FOTOS));
     if (rechazadas > 0) {
       toast.error(
-        tx(
-          rechazadas === 1
-            ? "Una foto no se pudo leer en este formato y no entró al lote."
-            : `${rechazadas} fotos no se pudieron leer en este formato y no entraron al lote.`,
-          rechazadas === 1
-            ? "One photo could not be read in this format and did not enter the batch."
-            : `${rechazadas} photos could not be read in this format and did not enter the batch.`,
-        ),
+        formatoRechazado
+          ? tx(
+              rechazadas === 1
+                ? `Una foto en formato ${formatoRechazado} no se pudo abrir ni convertir y no entró al lote.`
+                : `${rechazadas} fotos en formato ${formatoRechazado} no se pudieron abrir ni convertir y no entraron al lote.`,
+              rechazadas === 1
+                ? `One photo in ${formatoRechazado} format could not be opened or converted and did not enter the batch.`
+                : `${rechazadas} photos in ${formatoRechazado} format could not be opened or converted and did not enter the batch.`,
+            )
+          : tx(
+              rechazadas === 1
+                ? "Una foto no se pudo leer en este formato y no entró al lote."
+                : `${rechazadas} fotos no se pudieron leer en este formato y no entraron al lote.`,
+              rechazadas === 1
+                ? "One photo could not be read in this format and did not enter the batch."
+                : `${rechazadas} photos could not be read in this format and did not enter the batch.`,
+            ),
       );
     }
   };
