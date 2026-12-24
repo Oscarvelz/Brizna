@@ -29,32 +29,15 @@ type Paso = "modo" | "fotos" | "leyendo" | "revision" | "cerrado";
 
 const MAX_FOTOS = 10;
 
-/**
- * Toda foto de galería entra al lote por aquí. Primero se huele su
- * formato: el que el navegador no abre (HEIC del teléfono, TIFF) se
- * convierte en el aparato con los decodificadores de la casa, el
- * mecanismo de Faro para sus recibos; si la conversión falla se sigue
- * con el archivo original, por si este navegador sí lo abre. Ya abierta,
- * la foto se regraba como JPEG reducida al techo del lector.
- * La que ni aun así se abre NO entra, y su formato vuelve nombrado
- * («HEIC», «TIFF») para que el aviso lo diga: en la 1.9.03 esta puerta
- * rechazó sin convertir las cuatro fotos del teléfono de Oscar.
- */
-async function fotoNormalizada(file: File): Promise<{ url: string | null; formato: string | null }> {
-  let work: Blob = file;
-  let formato: string | null = null;
-  const fmt = await sniffBlob(file).catch(() => "unknown" as const);
-  if (fmt === "heic" || fmt === "tiff") {
-    formato = fmt === "heic" ? "HEIC" : "TIFF";
-    try {
-      const limite = (window as unknown as { __escanerConversionMs?: number }).__escanerConversionMs ?? LIMITE_CONVERSION_MS;
-      work = await conLimite(fmt === "heic" ? decodeHeic(file) : decodeTiff(file), limite);
-      formato = null; // convertida: ya es un JPEG ordinario
-    } catch {
-      work = file; // que lo intente el navegador, como manda la puerta de Faro
-    }
-  }
-  const url = await new Promise<string | null>((resolve) => {
+/** El límite de cada conversión, con su override de banco. */
+function limiteConversion(): number {
+  return (window as unknown as { __escanerConversionMs?: number }).__escanerConversionMs ?? LIMITE_CONVERSION_MS;
+}
+
+/** Abre un blob como foto y lo regraba como JPEG reducido al techo del
+ * lector; null si este navegador no lo puede ni dibujar. */
+async function decodificar(work: Blob): Promise<string | null> {
+  return new Promise<string | null>((resolve) => {
     let obj: string;
     try {
       obj = URL.createObjectURL(work);
@@ -87,7 +70,57 @@ async function fotoNormalizada(file: File): Promise<{ url: string | null; format
     };
     img.src = obj;
   });
-  return { url, formato: url ? null : formato };
+}
+
+/** Lo que el archivo declara ser, por su tipo o su nombre, cuando el
+ * olfato no alcanza: para que el aviso nombre algo verdadero. */
+function nombreDeclarado(file: File): string | null {
+  const t = (file.type || "").toLowerCase();
+  const n = (file.name || "").toLowerCase();
+  if (t.includes("heic") || t.includes("heif") || n.endsWith(".heic") || n.endsWith(".heif")) return "HEIC";
+  if (t.includes("tiff") || n.endsWith(".tif") || n.endsWith(".tiff")) return "TIFF";
+  return null;
+}
+
+/**
+ * Toda foto de galería entra al lote por aquí. Primero se huele su
+ * formato: el que el navegador no abre (HEIC del teléfono, TIFF) se
+ * convierte en el aparato con los decodificadores de la casa, el
+ * mecanismo de Faro para sus recibos; si la conversión falla se sigue
+ * con el archivo original, por si este navegador sí lo abre.
+ * Lo que el olfato no nombra y el navegador tampoco abre se intenta
+ * convertir igual, HEIC y luego TIFF, antes de rendirse: en la 1.9.05
+ * dos fotos del teléfono de Oscar cayeron en el aviso genérico porque
+ * el olfato no las clasificó, y la puerta se rindió sin intentarlo.
+ * La que ni aun así se abre NO entra, y su formato vuelve nombrado
+ * («HEIC», «TIFF») para que el aviso lo diga: en la 1.9.03 esta puerta
+ * rechazó sin convertir las cuatro fotos del teléfono de Oscar.
+ */
+async function fotoNormalizada(file: File): Promise<{ url: string | null; formato: string | null }> {
+  const fmt = await sniffBlob(file).catch(() => "unknown" as const);
+  if (fmt === "heic" || fmt === "tiff") {
+    const formato = fmt === "heic" ? "HEIC" : "TIFF";
+    try {
+      const conv = await conLimite(fmt === "heic" ? decodeHeic(file) : decodeTiff(file), limiteConversion());
+      const url = await decodificar(conv);
+      if (url) return { url, formato: null };
+    } catch { /* sigue con el archivo original */ }
+    const url = await decodificar(file);
+    return { url, formato: url ? null : formato };
+  }
+  const directa = await decodificar(file);
+  if (directa) return { url: directa, formato: null };
+  for (const intento of ["heic", "tiff"] as const) {
+    try {
+      const conv = await conLimite(
+        intento === "heic" ? decodeHeic(file) : decodeTiff(file),
+        intento === "heic" ? limiteConversion() : 20_000,
+      );
+      const url = await decodificar(conv);
+      if (url) return { url, formato: null };
+    } catch { /* al siguiente intento */ }
+  }
+  return { url: null, formato: nombreDeclarado(file) };
 }
 
 export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -102,6 +135,18 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
   const [resumen, setResumen] = useState<string | null>(null);
   const [pdfCargando, setPdfCargando] = useState(false);
   const [convirtiendo, setConvirtiendo] = useState<{ van: number; de: number } | null>(null);
+  const [detalleLectura, setDetalleLectura] = useState<string | null>(null);
+  const [segundos, setSegundos] = useState(0);
+  const [mitadesListas, setMitadesListas] = useState(0);
+
+  // El reloj de la lectura: mientras el paso es «leyendo», los segundos
+  // corren a la vista. Una pantalla que cuenta no parece congelada.
+  useEffect(() => {
+    if (paso !== "leyendo") return;
+    setSegundos(0);
+    const t = setInterval(() => setSegundos((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [paso]);
   const fileRef = useRef<HTMLInputElement>(null);
   const pdfRef = useRef<HTMLInputElement>(null);
 
@@ -328,23 +373,47 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
   const leer = async () => {
     setPaso("leyendo");
     setErrorLectura(null);
+    setProgreso(0);
+    setMitadesListas(0);
+    setDetalleLectura(null);
     try {
-      const paginas: PaginaLeida[] = [];
-      for (let i = 0; i < fotos.length; i++) {
-        setProgreso(i + 1);
-        const r = await leerFotoEscaner(fotos[i]);
-        if (!r.configurado) {
-          setErrorLectura("no-configurado");
-          setPaso("fotos");
-          return;
+      // Dos fotos a la vez: la espera de un lote es la de su foto más
+      // lenta por parejas, no la suma de todas (la palanca declarada en
+      // la 1.9.04). Cada foto cuenta su paso en cuanto se asienta.
+      const resultados: (PaginaLeida | null)[] = new Array(fotos.length).fill(null);
+      let siguiente = 0;
+      let hechas = 0;
+      let noConfigurado = false;
+      let primerError: string | null = null;
+      const trabajador = async () => {
+        while (siguiente < fotos.length) {
+          const i = siguiente++;
+          const r = await leerFotoEscaner(fotos[i], (e) => {
+            const mitad = e.mitad === 0 ? tx("de arriba", "top") : tx("de abajo", "bottom");
+            if (e.fase === "lista") setMitadesListas((c) => c + 1);
+            else if (e.fase === "reintenta") setDetalleLectura(tx(`Reintentando la mitad ${mitad} de la foto ${i + 1}…`, `Retrying the ${mitad} half of photo ${i + 1}…`));
+            else setDetalleLectura(tx(`Leyendo la mitad ${mitad} de la foto ${i + 1}…`, `Reading the ${mitad} half of photo ${i + 1}…`));
+          });
+          hechas++;
+          setProgreso(hechas);
+          if (!r.configurado) noConfigurado = true;
+          else if (!r.ok || !r.pagina) {
+            if (!primerError) primerError = r.error ?? "vacia";
+          } else resultados[i] = r.pagina;
         }
-        if (!r.ok || !r.pagina) {
-          setErrorLectura(r.error ?? "vacia");
-          setPaso("fotos");
-          return;
-        }
-        paginas.push(r.pagina);
+      };
+      await Promise.all([trabajador(), trabajador()]);
+      if (noConfigurado) {
+        setErrorLectura("no-configurado");
+        setPaso("fotos");
+        return;
       }
+      if (primerError) {
+        setErrorLectura(primerError);
+        setPaso("fotos");
+        return;
+      }
+      const paginas = resultados.filter((p): p is PaginaLeida => p !== null);
       const construidas = construirFilas(paginas, libro, modo);
       setFilas(ordenRevision(construidas));
       setPaso("revision");
@@ -574,8 +643,20 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
           <div className="mt-10 text-center">
             <ScanLine className="mx-auto h-10 w-10 animate-pulse" />
             <p className="mt-3 font-display text-lg font-semibold">
-              {tx(`Leyendo la foto ${progreso} de ${fotos.length}…`, `Reading photo ${progreso} of ${fotos.length}…`)}
+              {tx("Leyendo tus páginas…", "Reading your pages…")}
             </p>
+            <p className="mt-2 text-sm text-muted">
+              {tx(
+                `${progreso} de ${fotos.length} fotos · ${mitadesListas} de ${fotos.length * 2} mitades · van ${Math.floor(segundos / 60)}:${String(segundos % 60).padStart(2, "0")}`,
+                `${progreso} of ${fotos.length} photos · ${mitadesListas} of ${fotos.length * 2} halves · ${Math.floor(segundos / 60)}:${String(segundos % 60).padStart(2, "0")} in`,
+              )}
+            </p>
+            <div className="mt-3 flex items-center justify-center gap-1.5" aria-hidden>
+              {Array.from({ length: fotos.length * 2 }).map((_, i) => (
+                <span key={i} className={`h-2 w-2 rounded-full ${i < mitadesListas ? "bg-primary" : "bg-border"}`} />
+              ))}
+            </div>
+            {detalleLectura && <p className="mt-3 text-sm text-muted">{detalleLectura}</p>}
             <p className="mt-1 text-sm text-muted">{tx("Cada página se lee por mitades para no perder ninguna celda.", "Each page is read in halves so no day cell is lost.")}</p>
           </div>
         )}

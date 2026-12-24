@@ -34,6 +34,8 @@ test("heic por su marca ftyp: heic y mif1 entran; avif va por su nombre", () => 
   const ftyp = (marca: string) => junto(bytes(0, 0, 0, 24), texto("ftyp"), texto(marca), bytes(0, 0, 0, 0));
   assert.equal(sniffFormat(ftyp("heic")), "heic");
   assert.equal(sniffFormat(ftyp("mif1")), "heic");
+  assert.equal(sniffFormat(ftyp("mif3")), "heic");
+  assert.equal(sniffFormat(ftyp("heif")), "heic");
   assert.equal(sniffFormat(ftyp("avif")), "avif");
   assert.equal(sniffFormat(ftyp("mp42")), "unknown");
 });

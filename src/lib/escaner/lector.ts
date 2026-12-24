@@ -19,6 +19,14 @@
  * resolución entera del teléfono: una sola llamada trabada dejaba la
  * pantalla en «Leyendo…» para siempre. Una foto que el navegador no sabe
  * decodificar ya no revienta la lectura: vuelve como error «formato».
+ *
+ * 1.9.06 (la noche del 2026-12-23, medido contra la función viva): con
+ * Gemini lento, las mitades a 2000 px se cortaban a mitad de camino
+ * (~22-26 s, la conexión moría con la respuesta a medias) y una página
+ * de Oscar cayó así. Tres curas: la mitad sale a 1400 px de ancho como
+ * mucho (el corpus se leyó bien a 900), cada mitad caída se reintenta
+ * una vez, y el lector avisa de cada paso (empieza, reintenta, lista)
+ * para que la pantalla enseñe el trabajo mientras corre.
  */
 import { normalizarLecturaCruda, unirLecturas } from "./clave";
 import { dimensionDestino } from "./imagen";
@@ -51,9 +59,18 @@ function cargarImagen(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Dibuja la foto una sola vez, ya reducida al techo; las mitades se cortan de ahí. */
+/** El ancho al que viaja cada mitad: bastante para la letra manuscrita
+ * (el corpus se midió a 900) y la mitad de peso que el techo de entrada,
+ * para que la llamada no se corte a mitad de camino. */
+const ANCHO_LECTURA = 1400;
+
+/** Dibuja la foto una sola vez, ya reducida al ancho de lectura; las mitades se cortan de ahí. */
 function lienzoReducido(img: HTMLImageElement): HTMLCanvasElement {
-  const { ancho, alto } = dimensionDestino(img.naturalWidth || img.width, img.naturalHeight || img.height);
+  let { ancho, alto } = dimensionDestino(img.naturalWidth || img.width, img.naturalHeight || img.height);
+  if (ancho > ANCHO_LECTURA) {
+    alto = Math.round((alto * ANCHO_LECTURA) / ancho);
+    ancho = ANCHO_LECTURA;
+  }
   const canvas = document.createElement("canvas");
   canvas.width = ancho;
   canvas.height = alto;
@@ -138,7 +155,15 @@ async function leerMitad(imagen: string): Promise<RespuestaFuncion> {
   return { configurado: true, lectura: normalizarLecturaCruda(out.cruda), error: null };
 }
 
-export async function leerFotoEscaner(dataUrl: string): Promise<ResultadoLecturaFoto> {
+/** Lo que el lector cuenta mientras trabaja, para que la pantalla lo enseñe. */
+export type EventoLectura = { mitad: 0 | 1; fase: "empieza" | "reintenta" | "lista" };
+
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+export async function leerFotoEscaner(
+  dataUrl: string,
+  alProgreso?: (e: EventoLectura) => void,
+): Promise<ResultadoLecturaFoto> {
   // Modo banco: el banco inyecta las lecturas medidas de las fotos reales y
   // el flujo entero se prueba sin tocar la API.
   const fixture = (window as unknown as { __escanerFixture?: LecturaCruda[] }).__escanerFixture;
@@ -164,8 +189,22 @@ export async function leerFotoEscaner(dataUrl: string): Promise<ResultadoLectura
     [0.44, 1],
   ];
   // Las dos mitades a la vez: son independientes y en serie duplicaban
-  // la espera de cada página.
-  const resultados = await Promise.all(mitades.map(([desde, hasta]) => leerMitad(mitadBase64(lienzo, desde, hasta))));
+  // la espera de cada página. Cada mitad caída se reintenta una vez: la
+  // noche del 2026-12-23 la pasarela cortaba llamadas a mitad de camino
+  // y el reintento es lo que separa una página perdida de una lenta.
+  const leerUna = async (mitad: 0 | 1, desde: number, hasta: number): Promise<RespuestaFuncion> => {
+    alProgreso?.({ mitad, fase: "empieza" });
+    const imagen = mitadBase64(lienzo, desde, hasta);
+    let r = await leerMitad(imagen);
+    if (!r.lectura) {
+      alProgreso?.({ mitad, fase: "reintenta" });
+      await espera(1500);
+      r = await leerMitad(imagen);
+    }
+    alProgreso?.({ mitad, fase: "lista" });
+    return r;
+  };
+  const resultados = await Promise.all(mitades.map(([desde, hasta], i) => leerUna(i as 0 | 1, desde, hasta)));
   let configurado = true;
   const partes: LecturaCruda[] = [];
   for (const r of resultados) {

@@ -23,7 +23,7 @@
 export type ImageFormat = "jpeg" | "png" | "webp" | "gif" | "avif" | "heic" | "tiff" | "unknown";
 
 /** Marcas ISO-BMFF que llevan una foto fija HEIF/HEIC. */
-const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "mif2", "msf1"]);
+const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "mif2", "mif3", "msf1", "heif"]);
 
 function ascii(b: Uint8Array, at: number, n: number): string {
   let s = "";
