@@ -1,5 +1,5 @@
 // Brizna service worker: the app opens with no internet. VERSION is written by build.sh from package.json "version".
-const VERSION = "brizna-1.9.03";
+const VERSION = "brizna-1.9.04";
 const CORE = ["./", "./index.html", "./icon-192.png", "./icon-512.png", "./icon-180.png", "./precache.json"];
 
 self.addEventListener("install", (event) => {
@@ -32,6 +32,20 @@ self.addEventListener("fetch", (event) => {
       const hit = await cache.match(req);
       const net = fetch(req).then((res) => { if (res.ok || res.type === "opaque") cache.put(req, res.clone()); return res; }).catch(() => hit);
       return hit || net;
+    })());
+    return;
+  }
+  // The photo-format decoders (HEIC/TIFF) live outside the precache and,
+  // like the fonts, keep their own cache across updates: 1.4 MB that a
+  // version bump must not throw away (the Faro decoders-1 shape, 1.9.04).
+  if (url.origin === self.location.origin && url.pathname.includes("/decoders/")) {
+    event.respondWith((async () => {
+      const cache = await caches.open("brizna-decoders");
+      const hit = await cache.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok) cache.put(req, res.clone());
+      return res;
     })());
     return;
   }
