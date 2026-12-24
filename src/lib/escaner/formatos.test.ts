@@ -2,7 +2,7 @@
 // reales de cada formato. Solo bytes: ningún nombre ni foto de nadie.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sniffFormat } from "./formatos.ts";
+import { conLimite, sniffFormat } from "./formatos.ts";
 
 const bytes = (...xs: number[]) => new Uint8Array(xs);
 const texto = (s: string) => new Uint8Array([...s].map((c) => c.charCodeAt(0)));
@@ -42,4 +42,10 @@ test("lo que no se conoce se dice unknown, y lo corto no rompe", () => {
   assert.equal(sniffFormat(texto("esto no es una foto")), "unknown");
   assert.equal(sniffFormat(bytes(0xff)), "unknown");
   assert.equal(sniffFormat(new Uint8Array(0)), "unknown");
+});
+
+test("conLimite deja pasar lo que llega a tiempo y corta lo que no", async () => {
+  assert.equal(await conLimite(Promise.resolve(7), 1000), 7);
+  await assert.rejects(conLimite(new Promise(() => {}), 20), /conversion-tardo/);
+  await assert.rejects(conLimite(Promise.reject(new Error("propio")), 1000), /propio/);
 });

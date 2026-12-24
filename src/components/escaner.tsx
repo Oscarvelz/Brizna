@@ -8,14 +8,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { BookOpen, Camera, Check, FileText, ImagePlus, ScanLine, Trash2, X } from "lucide-react";
+import { BookOpen, Camera, Check, FileText, ImagePlus, Loader2, ScanLine, Trash2, X } from "lucide-react";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { invalidateLawn } from "@/components/job-card";
 import { useTx } from "@/lib/i18n";
 import { parseEntrada } from "@/lib/escaner/clave";
-import { decodeHeic, decodeTiff, sniffBlob } from "@/lib/escaner/formatos";
+import { LIMITE_CONVERSION_MS, conLimite, decodeHeic, decodeTiff, sniffBlob } from "@/lib/escaner/formatos";
 import { dimensionDestino } from "@/lib/escaner/imagen";
 import { leerFotoEscaner } from "@/lib/escaner/lector";
 import { construirFilas, ordenRevision, planAsentamiento, precioDelLote } from "@/lib/escaner/revision";
@@ -47,14 +47,21 @@ async function fotoNormalizada(file: File): Promise<{ url: string | null; format
   if (fmt === "heic" || fmt === "tiff") {
     formato = fmt === "heic" ? "HEIC" : "TIFF";
     try {
-      work = fmt === "heic" ? await decodeHeic(file) : await decodeTiff(file);
+      const limite = (window as unknown as { __escanerConversionMs?: number }).__escanerConversionMs ?? LIMITE_CONVERSION_MS;
+      work = await conLimite(fmt === "heic" ? decodeHeic(file) : decodeTiff(file), limite);
       formato = null; // convertida: ya es un JPEG ordinario
     } catch {
       work = file; // que lo intente el navegador, como manda la puerta de Faro
     }
   }
   const url = await new Promise<string | null>((resolve) => {
-    const obj = URL.createObjectURL(work);
+    let obj: string;
+    try {
+      obj = URL.createObjectURL(work);
+    } catch {
+      resolve(null);
+      return;
+    }
     const img = new Image();
     img.onload = () => {
       URL.revokeObjectURL(obj);
@@ -94,6 +101,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
   const [filas, setFilas] = useState<FilaRevision[]>([]);
   const [resumen, setResumen] = useState<string | null>(null);
   const [pdfCargando, setPdfCargando] = useState(false);
+  const [convirtiendo, setConvirtiendo] = useState<{ van: number; de: number } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const pdfRef = useRef<HTMLInputElement>(null);
 
@@ -233,19 +241,30 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
 
   const agregarFotos = async (files: FileList | null) => {
     if (!files) return;
-    const nuevas: string[] = [];
+    const lista = Array.from(files);
     let rechazadas = 0;
     let formatoRechazado: string | null = null;
-    for (const f of Array.from(files)) {
-      if (fotos.length + nuevas.length >= MAX_FOTOS) break;
-      const n = await fotoNormalizada(f);
-      if (n.url) nuevas.push(n.url);
-      else {
+    // La conversión se ve mientras corre y cada foto entra al terminar
+    // la suya: en la 1.9.04 el lote solo se pintaba al final del bucle
+    // entero, sin ningún aviso, y en el teléfono de Oscar la pantalla
+    // parecía muerta («no pasa absolutamente nada»).
+    setConvirtiendo({ van: 0, de: lista.length });
+    let van = 0;
+    for (const f of lista) {
+      if (fotos.length + van >= MAX_FOTOS) break;
+      // Ningún fallo de una foto puede matar el bucle en silencio: lo
+      // que lance se cuenta como su rechazo y el resto sigue.
+      const n = await fotoNormalizada(f).catch(() => ({ url: null, formato: null }));
+      if (n.url) {
+        van++;
+        setFotos((prev) => [...prev, n.url!].slice(0, MAX_FOTOS));
+      } else {
         rechazadas++;
         if (n.formato) formatoRechazado = n.formato;
       }
+      setConvirtiendo({ van: van + rechazadas, de: lista.length });
     }
-    if (nuevas.length) setFotos((prev) => [...prev, ...nuevas].slice(0, MAX_FOTOS));
+    setConvirtiendo(null);
     if (rechazadas > 0) {
       toast.error(
         formatoRechazado
@@ -462,7 +481,8 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                   <button
                     type="button"
                     onClick={() => setCamara(true)}
-                    className="flex flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 shadow-card"
+                    disabled={!!convirtiendo}
+                    className="flex flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 shadow-card disabled:opacity-50"
                   >
                     <Camera className="h-5 w-5" />
                     <span className="text-sm font-semibold">{tx("Cámara", "Camera")}</span>
@@ -470,7 +490,8 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                   <button
                     type="button"
                     onClick={() => fileRef.current?.click()}
-                    className="flex flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 shadow-card"
+                    disabled={!!convirtiendo}
+                    className="flex flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 shadow-card disabled:opacity-50"
                   >
                     <ImagePlus className="h-5 w-5" />
                     <span className="text-sm font-semibold">{tx("Galería", "Gallery")}</span>
@@ -478,13 +499,22 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                   <button
                     type="button"
                     onClick={() => pdfRef.current?.click()}
-                    disabled={pdfCargando}
+                    disabled={pdfCargando || !!convirtiendo}
                     className="flex flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 shadow-card disabled:opacity-50"
                   >
                     <FileText className="h-5 w-5" />
                     <span className="text-sm font-semibold">{pdfCargando ? tx("Abriendo…", "Opening…") : tx("PDF", "PDF")}</span>
                   </button>
                 </div>
+                {convirtiendo && (
+                  <p className="mt-3 flex items-center gap-1.5 text-sm text-muted">
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                    {tx(
+                      `Convirtiendo tus fotos… (${convirtiendo.van} de ${convirtiendo.de})`,
+                      `Converting your photos… (${convirtiendo.van} of ${convirtiendo.de})`,
+                    )}
+                  </p>
+                )}
                 {fotos.length > 0 && (
                   <div className="mt-3 grid grid-cols-3 gap-2">
                     {fotos.map((f, i) => (
@@ -516,7 +546,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                 </p>
                 <div className="mt-5 flex gap-2">
                   <Button variant="outline" onClick={() => setPaso("modo")}>{tx("Atrás", "Back")}</Button>
-                  <Button className="flex-1" disabled={fotos.length === 0} onClick={() => void leer()}>
+                  <Button className="flex-1" disabled={fotos.length === 0 || !!convirtiendo} onClick={() => void leer()}>
                     {tx("Leer páginas", "Read pages")}
                   </Button>
                 </div>

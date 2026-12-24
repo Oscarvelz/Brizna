@@ -127,6 +127,26 @@ function loadTiff(): Promise<Utif> {
   return tiffP;
 }
 
+/** El límite de una conversión. En la 1.9.04 la conversión corría sin
+ * límite y sin aviso: si el decodificador se trababa en un teléfono, la
+ * pantalla quedaba muda para siempre, igual que la lectura colgada de
+ * la 1.9.02. Pasado el límite, la conversión se da por fallida y el
+ * llamador sigue con el archivo original y el aviso con nombre. */
+export const LIMITE_CONVERSION_MS = 90_000;
+
+/** Una promesa con límite: si no se asienta en `ms`, rechaza. La
+ * promesa original puede seguir corriendo por debajo; su resultado
+ * tardío se ignora. */
+export function conLimite<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((ok, no) => {
+    const t = setTimeout(() => no(new Error("conversion-tardo")), ms);
+    p.then(
+      (v) => { clearTimeout(t); ok(v); },
+      (e) => { clearTimeout(t); no(e); },
+    );
+  });
+}
+
 /** Una foto TIFF vuelta un JPEG ordinario, en el aparato: su primera
  * página, dibujada píxel a píxel sobre un lienzo. Lanza igual que
  * decodeHeic, y por la misma razón. */
