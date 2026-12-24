@@ -16,6 +16,11 @@
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <!-- android-4: "Dictar" (asked only when tapped; the microphone is open only while Brizna listens). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- android-22: the notebook scanner's camera (asked only when it is opened). Not required: tablets without a
+         camera still install Brizna. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <queries>
         <!-- Android 11+ hides other apps' services: the phone's speech recognizer must be declared to be reachable. -->
         <intent><action android:name="android.speech.RecognitionService" /></intent>

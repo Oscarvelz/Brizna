@@ -44,6 +44,8 @@ export type BriznaNativeBridge = {
   requestBattery?(): void;
   requestExact?(): void;
   openAppSettings?(): void;
+  /** android-22: "granted" / "denied". Its presence means the shell answers the page's camera request; before it, never. */
+  cameraState?(): string;
   testNotify?(delayMs: number, title: string, body: string): void;
   setWidget?(json: string): string;
   /** android-3: Spanish → English with ML Kit on the phone; replies with CustomEvent "briznanative-translate". */

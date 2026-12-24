@@ -23,6 +23,9 @@ Web releases arrive on their own (the page is loaded live; the service worker ke
   service: the installed recognition services are enumerated and Google's is bound explicitly ahead of the
   phone's default (on Samsung phones the default is Samsung's service, which fails third-party callers and
   silently absorbed the old plan's three steps); the failure reply also carries the recognizer's error code.
+- Camera (android-22): the notebook scanner's viewfinder is the page's own `getUserMedia({video})`, granted in
+  `onPermissionRequest` to Brizna's pages only (CAMERA asked the first time; `cameraState`). With CAMERA in the
+  manifest, `ACTION_IMAGE_CAPTURE` needs the grant too, so `pickFiles` asks before opening the phone's camera.
 - APK: arm64-v8a only, native libraries compressed (android-3 with 4 ABIs was 70.8 MB).
 - Build: `.github/workflows/android.yml` on the `source` branch (only when `android/` changes). versionCode = `android/version.txt`.
 - Signing: the key is private and never committed. `android.yml` has two jobs: `build` (no secrets; always uploads

@@ -1,7 +1,7 @@
 /**
  * Escáner de cuadernos (1.9.0): la puerta vive en la pantalla de añadir
  * cliente, sin puertas nuevas. El flujo: modo del lote → fotos por lote
- * (hasta 10, visibles mientras se sigue fotografiando) → lectura por
+ * (hasta 12, visibles mientras se sigue fotografiando) → lectura por
  * mitades → cola de revisión con la duda primero → asentamiento solo de lo
  * aceptado. Nada se asienta en silencio: cada fila se acepta o se descarta.
  */
@@ -12,6 +12,7 @@ import { BookOpen, Camera, Check, FileText, ImagePlus, Loader2, ScanLine, Trash2
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { CamaraEscaner } from "@/components/escaner-camara";
 import { invalidateLawn } from "@/components/job-card";
 import { useTx } from "@/lib/i18n";
 import { parseEntrada } from "@/lib/escaner/clave";
@@ -27,7 +28,7 @@ import { cn } from "@/lib/utils";
 
 type Paso = "modo" | "fotos" | "leyendo" | "revision" | "cerrado";
 
-const MAX_FOTOS = 10;
+const MAX_FOTOS = 12;
 
 /** El límite de cada conversión, con su override de banco. */
 function limiteConversion(): number {
@@ -160,36 +161,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
     [clientesQ.data],
   );
   const [camara, setCamara] = useState(false);
-  const [camaraError, setCamaraError] = useState(false);
   const [viendo, setViendo] = useState<number | null>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-
-  // Cámara propia de la app (orden de Oscar, 1.9.02): el visor vive dentro
-  // del diálogo y el lote se va viendo mientras se fotografía, sin salir a
-  // la cámara del sistema foto a foto. Al cerrar el visor se apaga el flujo.
-  useEffect(() => {
-    if (!camara) return;
-    let stream: MediaStream | null = null;
-    let vivo = true;
-    setCamaraError(false);
-    navigator.mediaDevices
-      ?.getUserMedia({ video: { facingMode: "environment" }, audio: false })
-      .then((s) => {
-        if (!vivo) {
-          s.getTracks().forEach((t) => t.stop());
-          return;
-        }
-        stream = s;
-        if (videoRef.current) videoRef.current.srcObject = s;
-      })
-      .catch(() => {
-        if (vivo) setCamaraError(true);
-      });
-    return () => {
-      vivo = false;
-      stream?.getTracks().forEach((t) => t.stop());
-    };
-  }, [camara]);
 
   // TODOS los hooks van antes del corte `if (!open)`: un hook tras el corte
   // corre solo al abrir y React lo cuenta como hook de más (error #310,
@@ -266,22 +238,8 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
     setErrorLectura(null);
     setResumen(null);
     setCamara(false);
-    setCamaraError(false);
     setViendo(null);
     onClose();
-  };
-
-  const capturar = () => {
-    const v = videoRef.current;
-    if (!v || !v.videoWidth || fotos.length >= MAX_FOTOS) return;
-    const { ancho, alto } = dimensionDestino(v.videoWidth, v.videoHeight);
-    const c = document.createElement("canvas");
-    c.width = ancho;
-    c.height = alto;
-    const ctx = c.getContext("2d");
-    if (!ctx) return;
-    ctx.drawImage(v, 0, 0, ancho, alto);
-    setFotos((prev) => [...prev, c.toDataURL("image/jpeg", 0.85)].slice(0, MAX_FOTOS));
   };
 
   const agregarFotos = async (files: FileList | null) => {
@@ -466,7 +424,8 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
           </div>
           <button
             type="button"
-            onClick={cerrar}
+            // Con la cámara abierta, la X vuelve al lote: cerrar todo se llevaría las fotos.
+            onClick={camara ? () => setCamara(false) : cerrar}
             aria-label={tx("Cerrar", "Close")}
             className="rounded-full border border-border bg-surface p-2 text-foreground shadow-card"
           >
@@ -512,34 +471,15 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
               </div>
             )}
             {camara ? (
-              <div>
-                {camaraError ? (
-                  <div className="rounded-xl border border-border bg-surface p-4 text-sm shadow-card">
-                    {tx("La cámara no se pudo abrir aquí. Puedes traer las fotos desde la galería.", "The camera could not open here. You can bring the photos from the gallery.")}
-                  </div>
-                ) : (
-                  <video ref={videoRef} autoPlay playsInline muted className="aspect-[3/4] w-full rounded-xl bg-black object-cover" />
-                )}
-                {fotos.length > 0 && (
-                  <div className="mt-2 flex gap-2 overflow-x-auto pb-1">
-                    {fotos.map((f, i) => (
-                      <img key={i} src={f} alt={`${tx("Página", "Page")} ${i + 1}`} className="h-14 w-11 shrink-0 rounded-md border border-border object-cover" />
-                    ))}
-                  </div>
-                )}
-                <div className="mt-3 flex items-center justify-between gap-2">
-                  <Button variant="outline" onClick={() => setCamara(false)}>{tx("Terminar", "Done")}</Button>
-                  <button
-                    type="button"
-                    onClick={capturar}
-                    disabled={camaraError || fotos.length >= MAX_FOTOS}
-                    aria-label={tx("Fotografiar esta página", "Photograph this page")}
-                    className="h-16 w-16 shrink-0 rounded-full border-4 border-foreground/60 bg-surface shadow-card disabled:opacity-40"
-                  />
-                  <p className="w-20 text-right text-sm text-muted">{fotos.length} / {MAX_FOTOS}</p>
-                </div>
-                <p className="mt-2 text-center text-sm text-muted">{tx("Fotografía cada página sin salir de aquí; el lote se va viendo arriba.", "Photograph each page without leaving; the batch builds up above.")}</p>
-              </div>
+              // Cámara propia de la app (orden de Oscar, 1.9.02; motor de Faro desde la 1.9.07).
+              <CamaraEscaner
+                fotos={fotos}
+                max={MAX_FOTOS}
+                onFoto={(url) => setFotos((prev) => [...prev, url].slice(0, MAX_FOTOS))}
+                onQuitar={(i) => setFotos((prev) => prev.filter((_, j) => j !== i))}
+                onSalir={() => setCamara(false)}
+                onGaleria={() => { setCamara(false); fileRef.current?.click(); }}
+              />
             ) : (
               <>
                 <div className="flex items-center justify-between">
@@ -611,7 +551,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                 )}
                 <p className="mt-3 flex items-center gap-1.5 text-sm text-muted">
                   <BookOpen className="h-4 w-4 shrink-0" />
-                  {tx("Las páginas en orden, hasta 10 por lote. Toca una foto para verla en grande.", "Pages in order, up to 10 per batch. Tap a photo to see it large.")}
+                  {tx(`Las páginas en orden, hasta ${MAX_FOTOS} por lote. Toca una foto para verla en grande.`, `Pages in order, up to ${MAX_FOTOS} per batch. Tap a photo to see it large.`)}
                 </p>
                 <div className="mt-5 flex gap-2">
                   <Button variant="outline" onClick={() => setPaso("modo")}>{tx("Atrás", "Back")}</Button>

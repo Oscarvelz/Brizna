@@ -11,6 +11,7 @@ import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricPrompt
@@ -121,6 +122,8 @@ class MainActivity : Activity() {
     private var micAsk: Pair<String, String>? = null
     private var dictId: String? = null
     private var webMicAsk: PermissionRequest? = null
+    /** android-22: the page's camera request, waiting for the answer to the phone's permission dialog. */
+    private var webCamAsk: PermissionRequest? = null
     // Ola 5 (BZ-8): la señal de cancelación de cada prompt de huella vivo, por id.
     private val authSignals = ConcurrentHashMap<String, CancellationSignal>()
     // Ola 5 (BZ-7): cuándo salió el selector de contactos; onResume lo usa
@@ -149,6 +152,8 @@ class MainActivity : Activity() {
         private const val RQ_WEBMIC = 12
         private const val RQ_SPEECH = 13
         private const val RQ_CONTACTS = 14
+        private const val RQ_WEBCAM = 15
+        private const val RQ_CAMFILE = 16
         private const val HOST = "oscarvelz.github.io"
         private const val AUTH = BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL
         private const val REPO_RELEASES = "https://api.github.com/repos/Oscarvelz/Brizna/releases?per_page=30"
@@ -293,9 +298,17 @@ class MainActivity : Activity() {
             }
             // android-4, second path: getUserMedia({audio}) from Brizna's own pages only, once Android's microphone
             // permission is granted (asked here if not). Every other origin and every other resource is refused.
+            // android-22: the same door for the picture ({video}), which the notebook scanner's camera asks for. Until
+            // now it was refused here every time. The page asks for one or the other, never both at once.
             override fun onPermissionRequest(req: PermissionRequest) {
                 runOnUiThread {
                     val own = req.origin?.scheme == "https" && req.origin?.host == HOST
+                    if (own && req.resources.contentEquals(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE))) {
+                        if (camGranted()) { req.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)); return@runOnUiThread }
+                        webCamAsk?.deny(); webCamAsk = req
+                        requestPermissions(arrayOf(Manifest.permission.CAMERA), RQ_WEBCAM)
+                        return@runOnUiThread
+                    }
                     val wantsAudio = req.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE)
                     if (!own || !wantsAudio) { req.deny(); return@runOnUiThread }
                     if (micGranted()) { req.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)); return@runOnUiThread }
@@ -304,7 +317,12 @@ class MainActivity : Activity() {
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), RQ_WEBMIC)
                 }
             }
-            override fun onPermissionRequestCanceled(req: PermissionRequest) { if (webMicAsk === req) webMicAsk = null }
+            override fun onPermissionRequestCanceled(req: PermissionRequest) {
+                if (webMicAsk === req) webMicAsk = null
+                if (webCamAsk === req) webCamAsk = null
+            }
+            // WebView's own poster is a big grey play button, stretched over the viewfinder while the camera opens.
+            override fun getDefaultVideoPoster(): Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
             // target=_blank / window.open: Brizna pages stay here, everything else opens in its own app or the browser.
             override fun onCreateWindow(v: WebView, dialog: Boolean, gesture: Boolean, msg: Message): Boolean {
                 val probe = WebView(this@MainActivity)
@@ -433,19 +451,24 @@ class MainActivity : Activity() {
 
     /* ---------- files: camera, pictures, backups ---------- */
 
+    private fun takePhoto() {
+        val dir = File(cacheDir, "camera").apply { mkdirs() }
+        dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000L) it.delete() }
+        val f = File(dir, "Brizna-${System.currentTimeMillis()}.jpg")
+        val uri = FileProvider.getUriForFile(this, "com.oscarvelz.brizna.files", f)
+        camUri = uri
+        val cam = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivityForResult(cam, RQ_CAMERA)
+    }
+
     private fun pickFiles(p: WebChromeClient.FileChooserParams) {
         val accept = p.acceptTypes.flatMap { it.split(',') }.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         val imagesOnly = accept.isNotEmpty() && accept.all { it.startsWith("image/") || it in setOf(".jpg", ".jpeg", ".png", ".webp", ".heic") }
         val multiple = p.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
         if (p.isCaptureEnabled && imagesOnly) {
-            val dir = File(cacheDir, "camera").apply { mkdirs() }
-            dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000L) it.delete() }
-            val f = File(dir, "Brizna-${System.currentTimeMillis()}.jpg")
-            val uri = FileProvider.getUriForFile(this, "com.oscarvelz.brizna.files", f)
-            camUri = uri
-            val cam = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
-                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            startActivityForResult(cam, RQ_CAMERA)
+            // With CAMERA in the manifest, Android demands it for the phone's own camera app too.
+            if (camGranted()) takePhoto() else requestPermissions(arrayOf(Manifest.permission.CAMERA), RQ_CAMFILE)
             return
         }
         val intent = if (imagesOnly && Build.VERSION.SDK_INT >= 33) {
@@ -518,6 +541,14 @@ class MainActivity : Activity() {
             RQ_WEBMIC -> {
                 val r = webMicAsk; webMicAsk = null
                 if (granted) r?.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE)) else r?.deny()
+            }
+            RQ_WEBCAM -> {
+                val r = webCamAsk; webCamAsk = null
+                if (granted) r?.grant(arrayOf(PermissionRequest.RESOURCE_VIDEO_CAPTURE)) else r?.deny()
+            }
+            RQ_CAMFILE -> {
+                val ok = granted && runCatching { takePhoto() }.isSuccess
+                if (!ok) { fileCb?.onReceiveValue(null); fileCb = null }
             }
         }
     }
@@ -854,6 +885,9 @@ class MainActivity : Activity() {
             runOnUiThread { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) }
         }
 
+        /** android-22: the camera permission. Its presence tells the page that this shell answers its camera request. */
+        @JavascriptInterface fun cameraState(): String = if (trusted && camGranted()) "granted" else "denied"
+
         @JavascriptInterface fun testNotify(delayMs: Int, title: String, body: String) {
             if (!trusted) return
             Notify.channels(this@MainActivity)
@@ -871,6 +905,8 @@ class MainActivity : Activity() {
     }
 
     private fun micGranted() = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    private fun camGranted() = checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
 
     /** After a refusal: "denied" when Android will ask again next time, "blocked" when only the app's settings can allow it. */
     private fun micRefusal() = if (shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) "denied" else "blocked"
