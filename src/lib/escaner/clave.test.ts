@@ -75,6 +75,12 @@ test("mes y año en inglés y en español, con año fuera de rango rechazado", (
   assert.deepEqual(parseMesAnio("Not visible"), { mes: null, anio: null });
 });
 
+test("unirLecturas: el mismo nombre leído distinto en dos trozos entra con duda", () => {
+  const parte = (...textos: string[]) => ({ mes: 7, anio: 2026, celdas: [{ dia: 7, entradas: textos.map((texto) => ({ texto, duda: false, tachada: false })) }], margenes: [] });
+  const [celda] = unirLecturas([parte("Alfa 2 pg", "Beta 1 pg", "Beta 3 pg"), parte("Alfa 2pg", "Coco 1 pg")]).celdas;
+  assert.deepEqual(celda.entradas.map((x) => [x.texto, x.duda]), [["Alfa 2 pg", false], ["Beta 1 pg", false], ["Beta 3 pg", false], ["Alfa 2pg", true], ["Coco 1 pg", false]]);
+});
+
 test("unirLecturas: el traslape no duplica y la fecha se compone", () => {
   const p = unirLecturas([
     { mes: 7, anio: 2026, celdas: [{ dia: 7, entradas: [{ texto: "Alfa 2 pg", duda: false, tachada: false }] }], margenes: [] },

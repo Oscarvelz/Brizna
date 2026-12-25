@@ -18,7 +18,7 @@ import { useTx } from "@/lib/i18n";
 import { parseEntrada } from "@/lib/escaner/clave";
 import { LIMITE_CONVERSION_MS, calentarHeic, conLimite, decodeHeic, decodeTiff, sniffBlob } from "@/lib/escaner/formatos";
 import { dimensionDestino } from "@/lib/escaner/imagen";
-import { leerFotoEscaner, olvidarLecturas } from "@/lib/escaner/lector";
+import { esLectorViejo, leerFotoEscaner, olvidarLecturas } from "@/lib/escaner/lector";
 import { construirFilas, ordenRevision, planAsentamiento, precioDelLote } from "@/lib/escaner/revision";
 import type { FilaRevision, ModoLote, PaginaLeida } from "@/lib/escaner/tipos";
 import { createClientsBulk, createPadPage, listClients, recordPayment, savePad } from "@/lib/server/lawn";
@@ -147,7 +147,10 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
   const [detalleLectura, setDetalleLectura] = useState<string | null>(null);
   const [segundos, setSegundos] = useState(0);
   const [mitadesListas, setMitadesListas] = useState(0);
-  const [leidasAntes, setLeidasAntes] = useState(0);
+  /** La última lectura incompleta: sus fotos y, en el mismo orden, sus páginas (null la que no se pudo). */
+  const [parcial, setParcial] = useState<{ fotos: string[]; paginas: (PaginaLeida | null)[] } | null>(null);
+  /** Fotos que quedan por leer cuando se revisa solo una parte del lote. */
+  const [faltan, setFaltan] = useState<string[]>([]);
 
   // El reloj de la lectura: mientras el paso es «leyendo», los segundos
   // corren a la vista. Una pantalla que cuenta no parece congelada.
@@ -243,6 +246,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
   const cerrar = () => {
     setPaso("modo");
     olvidarLecturas();
+    setFaltan([]);
     setFotos([]);
     setFilas([]);
     setErrorLectura(null);
@@ -338,7 +342,29 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
     }
   };
 
+  const revisar = (resultados: (PaginaLeida | null)[]) => {
+    const paginas = resultados.filter((p): p is PaginaLeida => p !== null);
+    setFaltan(fotos.filter((_, i) => !resultados[i]));
+    setFilas(ordenRevision(construirFilas(paginas, libro, modo)));
+    setPaso("revision");
+  };
+
+  // Ya asentada la parte leída, el lote se queda solo con lo que faltó.
+  const seguirConLasQueFaltan = () => {
+    setFotos(faltan);
+    setFaltan([]);
+    setFilas([]);
+    setErrorLectura(null);
+    setPaso("fotos");
+  };
+
+  // Con una foto añadida o quitada, lo leído ya no corresponde una a una.
+  const paginasLeidas = parcial?.fotos === fotos ? parcial.paginas : [];
+  const leidasYa = paginasLeidas.filter(Boolean).length;
+  const fallidas = paginasLeidas.flatMap((p, i) => (p ? [] : [i + 1])).join(", ");
+
   const leer = async () => {
+    setParcial(null);
     setPaso("leyendo");
     setErrorLectura(null);
     setProgreso(0);
@@ -360,6 +386,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
             const mitad = e.mitad === 0 ? tx("de arriba", "top") : tx("de abajo", "bottom");
             if (e.fase === "lista") setMitadesListas((c) => c + 1);
             else if (e.fase === "reintenta") setDetalleLectura(tx(`Reintentando la mitad ${mitad} de la foto ${i + 1}…`, `Retrying the ${mitad} half of photo ${i + 1}…`));
+            else if (e.fase === "divide") setDetalleLectura(tx(`La mitad ${mitad} de la foto ${i + 1} viene muy llena: va en dos trozos…`, `The ${mitad} half of photo ${i + 1} is very full: reading it in two pieces…`));
             else setDetalleLectura(tx(`Leyendo la mitad ${mitad} de la foto ${i + 1}…`, `Reading the ${mitad} half of photo ${i + 1}…`));
           });
           hechas++;
@@ -377,15 +404,12 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
         return;
       }
       if (primerError) {
-        setLeidasAntes(resultados.filter(Boolean).length);
+        setParcial({ fotos, paginas: resultados });
         setErrorLectura(primerError);
         setPaso("fotos");
         return;
       }
-      const paginas = resultados.filter((p): p is PaginaLeida => p !== null);
-      const construidas = construirFilas(paginas, libro, modo);
-      setFilas(ordenRevision(construidas));
-      setPaso("revision");
+      revisar(resultados);
     } catch {
       // La red de la pantalla: ningún fallo de lectura deja el paso en
       // «leyendo» para siempre (el cuelgue de la 1.9.02 en el teléfono
@@ -480,11 +504,16 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                         ? tx("Una foto del lote no se pudo leer en este formato. Quítala e inténtalo de nuevo.", "One photo in the batch could not be read in this format. Remove it and try again.")
                         : errorLectura === "corte" || errorLectura === "sin-conexion"
                           ? tx("Se cortó la conexión con el lector. Revisa el internet e inténtalo de nuevo.", "The connection to the reader dropped. Check your internet and try again.")
-                          : tx(`El lector no pudo con una página (código: ${errorLectura}). Inténtalo de nuevo.`, `The reader could not handle a page (code: ${errorLectura}). Try again.`)}
-                {errorLectura !== "no-configurado" && leidasAntes > 0 && (
-                  <span className="mt-1 block">
-                    {tx(`${leidasAntes} de ${fotos.length} fotos ya están leídas y guardadas: solo se leerá lo que falta.`, `${leidasAntes} of ${fotos.length} photos are already read and kept: only the rest will be read.`)}
-                  </span>
+                          : tx(`El lector no pudo con una página (código: ${errorLectura}${esLectorViejo() ? ", lector sin actualizar" : ""}). Inténtalo de nuevo.`, `The reader could not handle a page (code: ${errorLectura}${esLectorViejo() ? ", outdated reader" : ""}). Try again.`)}
+                {errorLectura !== "no-configurado" && leidasYa > 0 && (
+                  <>
+                    <span className="mt-1 block">
+                      {tx(`${leidasYa} de ${fotos.length} fotos ya están leídas. Falta: foto ${fallidas}.`, `${leidasYa} of ${fotos.length} photos are already read. Missing: photo ${fallidas}.`)}
+                    </span>
+                    <Button className="mt-3 w-full" onClick={() => revisar(paginasLeidas)}>
+                      {tx(leidasYa === 1 ? "Revisar la que ya se leyó" : `Revisar las ${leidasYa} que ya se leyeron`, leidasYa === 1 ? "Review the one already read" : `Review the ${leidasYa} already read`)}
+                    </Button>
+                  </>
                 )}
               </div>
             )}
@@ -574,7 +603,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                 <div className="mt-5 flex gap-2">
                   <Button variant="outline" onClick={() => setPaso("modo")}>{tx("Atrás", "Back")}</Button>
                   <Button className="flex-1" disabled={fotos.length === 0 || !!convirtiendo} onClick={() => void leer()}>
-                    {tx("Leer páginas", "Read pages")}
+                    {errorLectura && leidasYa > 0 ? tx("Leer lo que falta", "Read the rest") : tx("Leer páginas", "Read pages")}
                   </Button>
                 </div>
               </>
@@ -695,7 +724,12 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
             <Check className="mx-auto h-10 w-10 text-emerald-600" />
             <p className="mt-3 font-display text-lg font-semibold">{tx("Lote asentado", "Batch settled")}</p>
             <p className="mt-1 text-sm text-muted">{resumen}</p>
-            <Button className="mt-5" onClick={cerrar}>{tx("Terminar", "Done")}</Button>
+            {faltan.length > 0 && (
+              <Button className="mt-5 mr-2" onClick={seguirConLasQueFaltan}>
+                {tx(faltan.length === 1 ? "Seguir con la foto que falta" : `Seguir con las ${faltan.length} fotos que faltan`, faltan.length === 1 ? "Continue with the missing photo" : `Continue with the ${faltan.length} missing photos`)}
+              </Button>
+            )}
+            <Button className="mt-5" variant={faltan.length > 0 ? "outline" : "primary"} onClick={cerrar}>{tx("Terminar", "Done")}</Button>
           </div>
         )}
       </div>

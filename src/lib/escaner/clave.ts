@@ -128,7 +128,10 @@ export function unirLecturas(partes: LecturaCruda[]): PaginaLeida {
   const vistos = new Set<string>();
   const claveEntrada = (e: EntradaCruda) =>
     e.texto.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, " ").trim();
-  for (const parte of partes) {
+  // El mismo nombre el mismo día en dos trozos puede ser la misma línea leída
+  // dos veces con otra letra: entra con duda, para no cobrarla doble a ciegas.
+  const parteDe = new Map<string, number>();
+  for (const [n, parte] of partes.entries()) {
     if (mes === null && parte.mes !== null) mes = parte.mes;
     if (anio === null && parte.anio !== null) anio = parte.anio;
     for (const celda of parte.celdas) {
@@ -137,7 +140,10 @@ export function unirLecturas(partes: LecturaCruda[]): PaginaLeida {
         const k = `${celda.dia}|${claveEntrada(e)}`;
         if (vistos.has(k)) continue;
         vistos.add(k);
-        lista.push(e);
+        const quien = `${celda.dia}|${claveEntrada({ ...e, texto: nombreDe(e.texto) })}`;
+        const antes = parteDe.get(quien);
+        if (antes === undefined) parteDe.set(quien, n);
+        lista.push(antes !== undefined && antes !== n ? { ...e, duda: true } : e);
       }
       porDia.set(celda.dia, lista);
     }

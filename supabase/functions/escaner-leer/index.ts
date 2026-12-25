@@ -26,8 +26,11 @@ const CORS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
+/** Edición de esta función: la app la usa para saber si habla con una vieja. */
+const EDICION = 2;
+
+function json(body: Record<string, unknown>, status = 200): Response {
+  return new Response(JSON.stringify({ ...body, edicion: EDICION }), {
     status,
     headers: { ...CORS, "Content-Type": "application/json" },
   });
@@ -60,7 +63,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // sin tocar código con el secreto ESCANER_PENSAR (MINIMAL, LOW, MEDIUM, HIGH).
   const pensar = Deno.env.get("ESCANER_PENSAR")?.trim().toUpperCase() || "LOW";
   // Solo la familia 3 acepta niveles; las anteriores responden con un error.
-  const thinking = modelo.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: pensar } } : {};
+  // Y con la familia 3 no se toca la temperatura: Google avisa de que por
+  // debajo de 1 puede entrar en bucle. Con temperatura 0, las páginas llenas
+  // de Oscar volvían tras un minuto con el JSON roto (2026-12-25).
+  const ajuste = modelo.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: pensar } } : { temperature: 0 };
   const inicio = Date.now();
 
   let resp: Response;
@@ -70,7 +76,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
         contents: [{ parts: [{ text: PROMPT_MITAD }, { inline_data: { mime_type: mimeOk, data: imagen } }] }],
-        generationConfig: { temperature: 0, responseMimeType: "application/json", maxOutputTokens: 32768, ...thinking },
+        generationConfig: { responseMimeType: "application/json", maxOutputTokens: 32768, ...ajuste },
       }),
       signal: AbortSignal.timeout(110_000),
     });
