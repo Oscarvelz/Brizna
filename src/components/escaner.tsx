@@ -16,9 +16,9 @@ import { CamaraEscaner } from "@/components/escaner-camara";
 import { invalidateLawn } from "@/components/job-card";
 import { useTx } from "@/lib/i18n";
 import { parseEntrada } from "@/lib/escaner/clave";
-import { LIMITE_CONVERSION_MS, conLimite, decodeHeic, decodeTiff, sniffBlob } from "@/lib/escaner/formatos";
+import { LIMITE_CONVERSION_MS, calentarHeic, conLimite, decodeHeic, decodeTiff, sniffBlob } from "@/lib/escaner/formatos";
 import { dimensionDestino } from "@/lib/escaner/imagen";
-import { leerFotoEscaner } from "@/lib/escaner/lector";
+import { leerFotoEscaner, olvidarLecturas } from "@/lib/escaner/lector";
 import { construirFilas, ordenRevision, planAsentamiento, precioDelLote } from "@/lib/escaner/revision";
 import type { FilaRevision, ModoLote, PaginaLeida } from "@/lib/escaner/tipos";
 import { createClientsBulk, createPadPage, listClients, recordPayment, savePad } from "@/lib/server/lawn";
@@ -33,6 +33,29 @@ const MAX_FOTOS = 12;
 /** El límite de cada conversión, con su override de banco. */
 function limiteConversion(): number {
   return (window as unknown as { __escanerConversionMs?: number }).__escanerConversionMs ?? LIMITE_CONVERSION_MS;
+}
+
+/** Dibuja una foto ya abierta como JPEG reducido al techo del lector. */
+function grabarReducida(img: CanvasImageSource, w: number, h: number): string | null {
+  const { ancho, alto } = dimensionDestino(w, h);
+  const c = document.createElement("canvas");
+  c.width = ancho;
+  c.height = alto;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, ancho, alto);
+  return c.toDataURL("image/jpeg", 0.85);
+}
+
+/** Convierte un HEIC en el aparato; lanza si no se puede leer o si tarda demasiado. */
+async function heicReducida(file: Blob): Promise<string | null> {
+  const bmp = await conLimite(decodeHeic(file), limiteConversion());
+  try {
+    return grabarReducida(bmp, bmp.width, bmp.height);
+  } finally {
+    bmp.close();
+  }
 }
 
 /** Abre un blob como foto y lo regraba como JPEG reducido al techo del
@@ -50,17 +73,7 @@ async function decodificar(work: Blob): Promise<string | null> {
     img.onload = () => {
       URL.revokeObjectURL(obj);
       try {
-        const { ancho, alto } = dimensionDestino(img.naturalWidth || img.width, img.naturalHeight || img.height);
-        const c = document.createElement("canvas");
-        c.width = ancho;
-        c.height = alto;
-        const ctx = c.getContext("2d");
-        if (!ctx) {
-          resolve(null);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, ancho, alto);
-        resolve(c.toDataURL("image/jpeg", 0.85));
+        resolve(grabarReducida(img, img.naturalWidth || img.width, img.naturalHeight || img.height));
       } catch {
         resolve(null);
       }
@@ -87,8 +100,9 @@ function nombreDeclarado(file: File): string | null {
  * Toda foto de galería entra al lote por aquí. Primero se huele su
  * formato: el que el navegador no abre (HEIC del teléfono, TIFF) se
  * convierte en el aparato con los decodificadores de la casa, el
- * mecanismo de Faro para sus recibos; si la conversión falla se sigue
- * con el archivo original, por si este navegador sí lo abre.
+ * mecanismo de Faro para sus recibos. Antes se prueba el archivo tal
+ * cual: donde el navegador ya abre HEIC (Safari) es inmediato, y donde
+ * no, falla al instante.
  * Lo que el olfato no nombra y el navegador tampoco abre se intenta
  * convertir igual, HEIC y luego TIFF, antes de rendirse: en la 1.9.05
  * dos fotos del teléfono de Oscar cayeron en el aviso genérico porque
@@ -101,23 +115,17 @@ async function fotoNormalizada(file: File): Promise<{ url: string | null; format
   const fmt = await sniffBlob(file).catch(() => "unknown" as const);
   if (fmt === "heic" || fmt === "tiff") {
     const formato = fmt === "heic" ? "HEIC" : "TIFF";
+    let url = await decodificar(file);
     try {
-      const conv = await conLimite(fmt === "heic" ? decodeHeic(file) : decodeTiff(file), limiteConversion());
-      const url = await decodificar(conv);
-      if (url) return { url, formato: null };
-    } catch { /* sigue con el archivo original */ }
-    const url = await decodificar(file);
+      if (!url) url = fmt === "heic" ? await heicReducida(file) : await decodificar(await conLimite(decodeTiff(file), limiteConversion()));
+    } catch { /* sin conversión: el aviso nombra el formato */ }
     return { url, formato: url ? null : formato };
   }
   const directa = await decodificar(file);
   if (directa) return { url: directa, formato: null };
   for (const intento of ["heic", "tiff"] as const) {
     try {
-      const conv = await conLimite(
-        intento === "heic" ? decodeHeic(file) : decodeTiff(file),
-        intento === "heic" ? limiteConversion() : 20_000,
-      );
-      const url = await decodificar(conv);
+      const url = intento === "heic" ? await heicReducida(file) : await decodificar(await conLimite(decodeTiff(file), 20_000));
       if (url) return { url, formato: null };
     } catch { /* al siguiente intento */ }
   }
@@ -139,6 +147,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
   const [detalleLectura, setDetalleLectura] = useState<string | null>(null);
   const [segundos, setSegundos] = useState(0);
   const [mitadesListas, setMitadesListas] = useState(0);
+  const [leidasAntes, setLeidasAntes] = useState(0);
 
   // El reloj de la lectura: mientras el paso es «leyendo», los segundos
   // corren a la vista. Una pantalla que cuenta no parece congelada.
@@ -233,6 +242,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
 
   const cerrar = () => {
     setPaso("modo");
+    olvidarLecturas();
     setFotos([]);
     setFilas([]);
     setErrorLectura(null);
@@ -367,6 +377,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
         return;
       }
       if (primerError) {
+        setLeidasAntes(resultados.filter(Boolean).length);
         setErrorLectura(primerError);
         setPaso("fotos");
         return;
@@ -467,7 +478,14 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                       ? tx("La lectura tardó demasiado y se detuvo. Las fotos se quedan aquí; inténtalo de nuevo.", "The reading took too long and stopped. The photos stay here; try again.")
                       : errorLectura === "formato"
                         ? tx("Una foto del lote no se pudo leer en este formato. Quítala e inténtalo de nuevo.", "One photo in the batch could not be read in this format. Remove it and try again.")
-                        : tx("Una página no se pudo leer. Revisa la foto o vuelve a intentarlo.", "A page could not be read. Check the photo or try again.")}
+                        : errorLectura === "corte" || errorLectura === "sin-conexion"
+                          ? tx("Se cortó la conexión con el lector. Revisa el internet e inténtalo de nuevo.", "The connection to the reader dropped. Check your internet and try again.")
+                          : tx(`El lector no pudo con una página (código: ${errorLectura}). Inténtalo de nuevo.`, `The reader could not handle a page (code: ${errorLectura}). Try again.`)}
+                {errorLectura !== "no-configurado" && leidasAntes > 0 && (
+                  <span className="mt-1 block">
+                    {tx(`${leidasAntes} de ${fotos.length} fotos ya están leídas y guardadas: solo se leerá lo que falta.`, `${leidasAntes} of ${fotos.length} photos are already read and kept: only the rest will be read.`)}
+                  </span>
+                )}
               </div>
             )}
             {camara ? (
@@ -478,7 +496,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                 onFoto={(url) => setFotos((prev) => [...prev, url].slice(0, MAX_FOTOS))}
                 onQuitar={(i) => setFotos((prev) => prev.filter((_, j) => j !== i))}
                 onSalir={() => setCamara(false)}
-                onGaleria={() => { setCamara(false); fileRef.current?.click(); }}
+                onGaleria={() => { setCamara(false); calentarHeic(); fileRef.current?.click(); }}
               />
             ) : (
               <>
@@ -498,7 +516,7 @@ export function EscanerCuaderno({ open, onClose }: { open: boolean; onClose: () 
                   </button>
                   <button
                     type="button"
-                    onClick={() => fileRef.current?.click()}
+                    onClick={() => { calentarHeic(); fileRef.current?.click(); }}
                     disabled={!!convirtiendo}
                     className="flex flex-col items-center gap-1 rounded-xl border border-border bg-surface px-2 py-3 shadow-card disabled:opacity-50"
                   >

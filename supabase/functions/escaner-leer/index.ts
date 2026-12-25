@@ -55,6 +55,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const mimeOk = mime === "image/png" ? "image/png" : "image/jpeg";
   const modelo = Deno.env.get("ESCANER_MODELO")?.trim() || "gemini-3-flash-preview";
 
+  // Transcribir no es razonar: sin este ajuste Gemini 3 Flash piensa al
+  // nivel MÁXIMO en cada mitad, y ese es el grueso de la espera. Se cambia
+  // sin tocar código con el secreto ESCANER_PENSAR (MINIMAL, LOW, MEDIUM, HIGH).
+  const pensar = Deno.env.get("ESCANER_PENSAR")?.trim().toUpperCase() || "LOW";
+  // Solo la familia 3 acepta niveles; las anteriores responden con un error.
+  const thinking = modelo.startsWith("gemini-3") ? { thinkingConfig: { thinkingLevel: pensar } } : {};
+  const inicio = Date.now();
+
   let resp: Response;
   try {
     resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent`, {
@@ -62,17 +70,33 @@ Deno.serve(async (req: Request): Promise<Response> => {
       headers: { "Content-Type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
         contents: [{ parts: [{ text: PROMPT_MITAD }, { inline_data: { mime_type: mimeOk, data: imagen } }] }],
-        generationConfig: { temperature: 0, responseMimeType: "application/json", maxOutputTokens: 32768 },
+        generationConfig: { temperature: 0, responseMimeType: "application/json", maxOutputTokens: 32768, ...thinking },
       }),
+      signal: AbortSignal.timeout(110_000),
     });
+  } catch (e) {
+    const tardo = (e as { name?: string }).name === "TimeoutError";
+    return json({ configurado: true, cruda: null, error: tardo ? "tardo" : "sin-conexion" });
+  }
+  if (resp.status === 429) return json({ configurado: true, cruda: null, error: "limite" });
+  if (!resp.ok) {
+    console.error("gemini", modelo, resp.status, (await resp.text().catch(() => "")).slice(0, 300));
+    return json({ configurado: true, cruda: null, error: `http-${resp.status}` });
+  }
+
+  let out: {
+    candidates?: { finishReason?: string; content?: { parts?: { text?: string; thought?: boolean }[] } }[];
+    usageMetadata?: { thoughtsTokenCount?: number; candidatesTokenCount?: number };
+  };
+  try {
+    out = await resp.json();
   } catch {
     return json({ configurado: true, cruda: null, error: "sin-conexion" });
   }
-  if (resp.status === 429) return json({ configurado: true, cruda: null, error: "limite" });
-  if (!resp.ok) return json({ configurado: true, cruda: null, error: `http-${resp.status}` });
-
-  const out = (await resp.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-  const texto = out.candidates?.[0]?.content?.parts?.[0]?.text;
+  const cand = out.candidates?.[0];
+  // Solo medidas, nunca lo que dice el cuaderno.
+  console.log("lectura", modelo, pensar, `${Date.now() - inicio}ms`, "piensa", out.usageMetadata?.thoughtsTokenCount ?? 0, "escribe", out.usageMetadata?.candidatesTokenCount ?? 0, cand?.finishReason ?? "");
+  const texto = cand?.content?.parts?.filter((p) => !p.thought).map((p) => p.text ?? "").join("");
   if (!texto) return json({ configurado: true, cruda: null, error: "vacia" });
   try {
     const cruda = JSON.parse(texto) as unknown;

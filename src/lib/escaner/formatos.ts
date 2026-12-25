@@ -10,8 +10,8 @@
  *
  * El formato se huele por los primeros bytes del archivo, antes de
  * intentar nada. Lo que tiene decodificador en la casa se convierte en
- * el aparato a un JPEG ordinario: HEIC por libheif en WebAssembly
- * (heic2any, ~1,35 MB) y TIFF por UTIF.js (~58 KB, con pako). Los
+ * el aparato: HEIC por libheif en WebAssembly (heic-to, ~3,2 MB,
+ * 0,8 MB por la red) y TIFF por UTIF.js (~58 KB, con pako). Los
  * decodificadores viven en spa-public/decoders/, perezosos: se bajan
  * solo cuando una foto los necesita y el service worker los guarda en
  * su propia caché («brizna-decoders»), fuera del precache. Si la
@@ -70,36 +70,43 @@ function loadScript(name: string): Promise<void> {
   });
 }
 
-type Heic2Any = (o: { blob: Blob; toType?: string; quality?: number }) => Promise<Blob | Blob[]>;
+type HeicTo = (o: { blob: Blob; type: "bitmap" }) => Promise<ImageBitmap>;
 
-let decoderP: Promise<Heic2Any> | null = null;
+let decoderP: Promise<HeicTo> | null = null;
 
 /** Carga el decodificador HEIC una sola vez (un script clásico que deja
- * su función en window.heic2any). Una carga fallida se olvida, para que
- * el próximo intento vuelva a probar. */
-function loadDecoder(): Promise<Heic2Any> {
+ * su función en window.HeicTo). Una carga fallida se olvida, para que
+ * el próximo intento vuelva a probar. El nombre lleva la versión porque
+ * el service worker guarda esta carpeta para siempre: un decodificador
+ * nuevo necesita un nombre nuevo para llegar al teléfono. */
+function loadDecoder(): Promise<HeicTo> {
   if (!decoderP) {
     decoderP = (async () => {
-      await loadScript("heic2any.min.js");
-      const fn = (window as unknown as { heic2any?: unknown }).heic2any;
+      await loadScript("heic-to-1.6.7.js");
+      const fn = (window as unknown as { HeicTo?: unknown }).HeicTo;
       if (typeof fn !== "function") throw new Error("heic-sin-fabrica");
-      return fn as Heic2Any;
+      return fn as HeicTo;
     })();
     decoderP.catch(() => { decoderP = null; });
   }
   return decoderP;
 }
 
-/** Una foto HEIC vuelta un JPEG ordinario, en el aparato. Un archivo de
- * varias fotos da su primera foto. Lanza cuando el decodificador no
- * puede correr o no puede leer el archivo: el llamador sigue entonces
- * con el archivo original. */
-export async function decodeHeic(file: Blob): Promise<Blob> {
+/** Baja el decodificador mientras la persona elige sus fotos. */
+export function calentarHeic(): void {
+  void loadDecoder().catch(() => {});
+}
+
+/** Una foto HEIC ya abierta, en el aparato y a tamaño entero: quien llama
+ * la dibuja reducida y la cierra. Hasta la 1.9.07 esto lo hacía heic2any
+ * (libheif de 2023): lavaba el papel y con fotos de 10 bits devolvía una
+ * imagen verde ilegible SIN lanzar error, y además grababa un JPEG a
+ * tamaño entero que se volvía a abrir enseguida. */
+export async function decodeHeic(file: Blob): Promise<ImageBitmap> {
   const convert = await loadDecoder();
-  const out = await convert({ blob: file, toType: "image/jpeg", quality: 0.92 });
-  const blob = Array.isArray(out) ? out[0] : out;
-  if (!blob) throw new Error("heic-vacio");
-  return blob;
+  const bmp = await convert({ blob: file, type: "bitmap" });
+  if (!bmp?.width || !bmp.height) throw new Error("heic-vacio");
+  return bmp;
 }
 
 type UtifImage = { width: number; height: number };

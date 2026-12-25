@@ -114,6 +114,7 @@ async function leerMitad(imagen: string): Promise<RespuestaFuncion> {
     control.abort();
   }, limiteMs());
   let resp: Response;
+  let out: { configurado?: unknown; cruda?: unknown; error?: unknown } | null = null;
   try {
     resp = await fetch(`${SUPABASE_URL}/functions/v1/escaner-leer`, {
       method: "POST",
@@ -125,29 +126,32 @@ async function leerMitad(imagen: string): Promise<RespuestaFuncion> {
       body: JSON.stringify({ imagen, mime: "image/jpeg" }),
       signal: control.signal,
     });
+    // El cuerpo entra en el mismo límite: hasta la 1.9.07 el reloj se
+    // apagaba al llegar las cabeceras y una respuesta a medias podía colgarse.
+    if (resp.ok) {
+      out = await resp.json().catch((e: unknown) => {
+        if (e instanceof SyntaxError) return null;
+        throw e;
+      });
+    }
   } catch {
-    clearTimeout(temporizador);
     // El límite manda sobre cualquier otra lectura del fallo: si el
     // temporizador cortó la llamada, lo que pasó es que tardó demasiado.
     if (expiro) return { configurado: true, lectura: null, error: "tardo" };
     // Sin red de verdad, el aparato lo sabe (onLine) y se dice sin-conexion.
-    // Con red y la llamada muerta, lo que falta es la función: la pasarela
-    // de Supabase responde su 404 sin cabeceras CORS y el navegador lo
-    // bloquea como un fallo de red (medido en banco el 2026-12-23), así que
-    // ese es el rostro honesto de «lector no configurado». Ya desplegada,
-    // la función responde con CORS y este camino no se toca.
+    // Con red y la llamada muerta, la conexión se cortó o la pasarela
+    // respondió sin CORS. Hasta la 1.9.07 esto se anunciaba como «lector no
+    // configurado», que era falso con la función ya desplegada.
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       return { configurado: true, lectura: null, error: "sin-conexion" };
     }
-    return { configurado: false, lectura: null, error: null };
+    return { configurado: true, lectura: null, error: "corte" };
+  } finally {
+    clearTimeout(temporizador);
   }
-  clearTimeout(temporizador);
   // La función aún no desplegada: el lector no está configurado, sin vueltas.
   if (resp.status === 404) return { configurado: false, lectura: null, error: null };
   if (!resp.ok) return { configurado: true, lectura: null, error: `http-${resp.status}` };
-  const out = (await resp.json().catch(() => null)) as
-    | { configurado?: unknown; cruda?: unknown; error?: unknown }
-    | null;
   if (!out) return { configurado: true, lectura: null, error: "json" };
   if (out.configurado !== true) return { configurado: false, lectura: null, error: null };
   if (typeof out.error === "string" && out.error) return { configurado: true, lectura: null, error: out.error };
@@ -157,6 +161,11 @@ async function leerMitad(imagen: string): Promise<RespuestaFuncion> {
 
 /** Lo que el lector cuenta mientras trabaja, para que la pantalla lo enseñe. */
 export type EventoLectura = { mitad: 0 | 1; fase: "empieza" | "reintenta" | "lista" };
+
+/** Las mitades ya leídas de este lote, por foto. Si una falla, al volver
+ * a intentarlo solo se lee lo que falta; antes se perdía el lote entero. */
+const leidas = new Map<string, LecturaCruda>();
+export const olvidarLecturas = () => leidas.clear();
 
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -193,14 +202,24 @@ export async function leerFotoEscaner(
   // noche del 2026-12-23 la pasarela cortaba llamadas a mitad de camino
   // y el reintento es lo que separa una página perdida de una lenta.
   const leerUna = async (mitad: 0 | 1, desde: number, hasta: number): Promise<RespuestaFuncion> => {
+    const llave = `${mitad}${dataUrl}`;
+    const previa = leidas.get(llave);
+    if (previa) {
+      alProgreso?.({ mitad, fase: "lista" });
+      return { configurado: true, lectura: previa, error: null };
+    }
     alProgreso?.({ mitad, fase: "empieza" });
     const imagen = mitadBase64(lienzo, desde, hasta);
     let r = await leerMitad(imagen);
-    if (!r.lectura) {
+    // Reintentar lo que ya agotó dos minutos solo los duplica, y sin lector
+    // no hay a quién preguntar. Con el límite por minuto de Google, 1,5 s
+    // chocaban otra vez contra el mismo límite.
+    if (!r.lectura && r.configurado && r.error !== "tardo") {
       alProgreso?.({ mitad, fase: "reintenta" });
-      await espera(1500);
+      await espera(r.error === "limite" ? 15_000 : 1500);
       r = await leerMitad(imagen);
     }
+    if (r.lectura) leidas.set(llave, r.lectura);
     alProgreso?.({ mitad, fase: "lista" });
     return r;
   };
